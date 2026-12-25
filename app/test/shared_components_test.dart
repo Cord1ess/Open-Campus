@@ -243,7 +243,7 @@ void main() {
       final text = tester.widget<Text>(find.text('Due'));
       final p = AppTheme.light().extension<AppPalette>()!;
       expect(text.style?.color, p.onContainer);
-      expect(contrastRatio(p.onContainer, p.warningTint),
+      expect(contrastRatio(p.onContainer, p.container(Hue.lemon)),
           greaterThanOrEqualTo(4.5));
     });
   });

@@ -1,20 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
+import '../auth/password_note.dart';
 
 /// First-run walkthrough: a centred card with three pages (How it works, Data
 /// privacy, Features), each with a simple static illustration. Follows the
 /// user's theme.
-class OnboardingScreen extends StatefulWidget {
+class OnboardingScreen extends ConsumerStatefulWidget {
   final VoidCallback onDone;
   const OnboardingScreen({super.key, required this.onDone});
 
   @override
-  State<OnboardingScreen> createState() => _OnboardingScreenState();
+  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends State<OnboardingScreen> {
+class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
   final _controller = PageController();
   int _index = 0;
 
@@ -32,6 +34,51 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   void dispose() {
     _controller.dispose();
     super.dispose();
+  }
+
+  /// The pages, as tall as the longest one needs at the current text size.
+  Widget _pages() {
+    final cards = [
+      const _Card(
+        illustration: _HowItWorksArt(),
+        title: 'How it works',
+        body: 'Open Campus is a cleaner window into your UCAM portal. You sign '
+            'in with your own account; it fetches your results, attendance, '
+            'routine and dues live and shows them clearly organised.',
+      ),
+      _Card(
+        illustration: const _PrivacyArt(),
+        title: 'Your data stays yours',
+        body: 'Everything is fetched live from your own account, and our '
+            'servers keep none of it. ${ref.watch(passwordNoteProvider)}',
+      ),
+      const _Card(
+        illustration: _FeaturesArt(),
+        title: 'Everything in one place',
+        body: 'Results, attendance, routine, dues, notices and planning tools, '
+            'with light and dark themes.',
+      ),
+    ];
+    return Stack(
+      children: [
+        const SizedBox(height: 340),
+        for (final c in cards)
+          Visibility(
+            visible: false,
+            maintainSize: true,
+            maintainAnimation: true,
+            maintainState: true,
+            child: _Card(title: c.title, body: c.body),
+          ),
+        Positioned.fill(
+          child: PageView(
+            controller: _controller,
+            onPageChanged: (i) => setState(() => _index = i),
+            children: cards,
+          ),
+        ),
+      ],
+    );
   }
 
   @override
@@ -64,39 +111,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                                 child: const Text('Skip')),
                         ],
                       ),
-                      SizedBox(
-                        height: 340,
-                        child: PageView(
-                          controller: _controller,
-                          onPageChanged: (i) => setState(() => _index = i),
-                          children: const [
-                            _Card(
-                              illustration: _HowItWorksArt(),
-                              title: 'How it works',
-                              body:
-                                  'Open Campus is a cleaner window into your UCAM '
-                                  'portal. You sign in with your own account; it '
-                                  'fetches your results, attendance, routine and '
-                                  'dues live and shows them clearly organised.',
-                            ),
-                            _Card(
-                              illustration: _PrivacyArt(),
-                              title: 'Your data stays yours',
-                              body:
-                                  'Your password is never stored, and our servers '
-                                  'keep none of your data. Everything is fetched '
-                                  'live from your own account and shown only to you.',
-                            ),
-                            _Card(
-                              illustration: _FeaturesArt(),
-                              title: 'Everything in one place',
-                              body:
-                                  'Results, attendance, routine, dues, notices and '
-                                  'planning tools, with light and dark themes.',
-                            ),
-                          ],
-                        ),
-                      ),
+                      _pages(),
                       const SizedBox(height: Spacing.lg),
                       _Dots(count: _count, index: _index),
                       const SizedBox(height: Spacing.xl),
@@ -118,11 +133,11 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
 /// A single onboarding page: illustration, title, body.
 class _Card extends StatelessWidget {
-  final Widget illustration;
+  final Widget? illustration;
   final String title;
   final String body;
   const _Card({
-    required this.illustration,
+    this.illustration,
     required this.title,
     required this.body,
   });
@@ -164,16 +179,11 @@ class _HowItWorksArt extends StatelessWidget {
           child: Stack(
             alignment: Alignment.center,
             children: [
-              IdleSpin(
+              SpinningShape(
+                size: 64,
+                color: p.container(hue),
+                kind: kind,
                 period: Duration(seconds: secs),
-                child: Container(
-                  width: 64,
-                  height: 64,
-                  decoration: ShapeDecoration(
-                    color: p.container(hue),
-                    shape: ExpressiveShapeBorder(kind),
-                  ),
-                ),
               ),
               Icon(icon, size: 26, color: p.onContainer),
             ],
@@ -187,15 +197,18 @@ class _HowItWorksArt extends StatelessWidget {
             borderRadius: BorderRadius.circular(Radii.full),
           ),
         );
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        node(AppIcons.device, Hue.peach, ExpressiveShapeKind.cookie, 22),
-        line(),
-        node(AppIcons.server, Hue.sky, ExpressiveShapeKind.clover, 18),
-        line(),
-        node(AppIcons.academics, Hue.mint, ExpressiveShapeKind.flower, 26),
-      ],
+    return FittedBox(
+      fit: BoxFit.scaleDown,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          node(AppIcons.device, Hue.peach, ExpressiveShapeKind.cookie, 22),
+          line(),
+          node(AppIcons.server, Hue.sky, ExpressiveShapeKind.clover, 18),
+          line(),
+          node(AppIcons.academics, Hue.mint, ExpressiveShapeKind.flower, 26),
+        ],
+      ),
     );
   }
 }
@@ -213,28 +226,17 @@ class _PrivacyArt extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          IdleSpin(
+          SpinningShape(
+            size: 120,
+            color: p.container(Hue.lavender),
             period: const Duration(seconds: 24),
-            child: Container(
-              width: 120,
-              height: 120,
-              decoration: ShapeDecoration(
-                color: p.container(Hue.lavender),
-                shape: const ExpressiveShapeBorder(ExpressiveShapeKind.cookie),
-              ),
-            ),
           ),
-          IdleSpin(
+          SpinningShape(
+            size: 72,
+            color: p.accent,
+            kind: ExpressiveShapeKind.clover,
             period: const Duration(seconds: 16),
             reverse: true,
-            child: Container(
-              width: 72,
-              height: 72,
-              decoration: ShapeDecoration(
-                color: p.accent,
-                shape: const ExpressiveShapeBorder(ExpressiveShapeKind.clover),
-              ),
-            ),
           ),
           Icon(AppIcons.privacy, size: 34, color: p.onAccent),
         ],

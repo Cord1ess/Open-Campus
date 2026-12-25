@@ -18,16 +18,14 @@ const int kLabFreeAbsences = 1;
 /// Marks deducted per absence beyond the free threshold (same for theory & lab).
 const double kDeductionPerExtraAbsence = 0.25;
 
-/// How we decide a course is a lab from its attendance row. Labs at UIU usually
-/// carry a "lab"/"sessional" marker in the title (course codes vary by program),
-/// so we match on the title text. Adjust here if the signal changes.
-bool isLabCourse({String? title, String? courseCode}) {
-  final t = (title ?? '').toLowerCase();
-  final c = (courseCode ?? '').toLowerCase();
-  return t.contains('lab') ||
-      t.contains('sessional') ||
-      c.contains('lab');
-}
+// Whole words only: "Labor Economics" is not a lab.
+final _labWord =
+    RegExp(r'\b(lab|labs|laboratory|sessional)\b', caseSensitive: false);
+
+/// Whether a course is a lab, going by the "lab"/"sessional" marker UIU puts in
+/// the title (course codes vary by program).
+bool isLabCourse({String? title, String? courseCode}) =>
+    _labWord.hasMatch(title ?? '') || _labWord.hasMatch(courseCode ?? '');
 
 /// The attendance "budget" for one course: how the free-absence threshold and
 /// per-miss deduction apply given how many classes have been missed so far.

@@ -5,9 +5,6 @@ import '../../shared/widgets.dart';
 import '../common/course_names.dart';
 import 'section_catalog_model.dart';
 
-/// Short day label, e.g. "Saturday" -> "Sat".
-String shortDay(String day) => day.length >= 3 ? day.substring(0, 3) : day;
-
 /// Credits without a trailing ".0" (3.0 -> "3", 1.5 -> "1.5").
 String _credits(double c) =>
     c == c.roundToDouble() ? c.toStringAsFixed(0) : c.toString();
@@ -20,20 +17,18 @@ String scheduleSummary(CatalogSection s) {
   return '$days · ${to12h(first.start)} – ${to12h(first.end)}';
 }
 
+extension CourseSearch on CatalogCourse {
+  /// Whether the name or code contains [query], given in upper case.
+  bool matches(String query) =>
+      formalCode.toUpperCase().contains(query) ||
+      (name?.toUpperCase().contains(query) ?? false);
+}
+
 /// One course with all its sections: a section heading (course name, count
-/// summary), the code + credits line, then a bordered group of [SectionRow]s.
-/// Optionally each section is selectable (simulator's manual pick).
+/// summary), the code + credits line, then a bordered group of its sections.
 class CourseSectionsCard extends StatelessWidget {
   final CatalogCourse course;
-  final void Function(CatalogSection)? onPickSection;
-  final String? selectedSection;
-
-  const CourseSectionsCard({
-    super.key,
-    required this.course,
-    this.onPickSection,
-    this.selectedSection,
-  });
+  const CourseSectionsCard({super.key, required this.course});
 
   @override
   Widget build(BuildContext context) {
@@ -73,82 +68,43 @@ class CourseSectionsCard extends StatelessWidget {
           Text('No sections listed for this course.',
               style: context.text.bodySmall)
         else
-          RowGroup(
-            children: [
-              for (final s in sections)
-                SectionRow(
-                  section: s,
-                  selected:
-                      selectedSection != null && s.section == selectedSection,
-                  onTap: onPickSection == null ? null : () => onPickSection!(s),
-                ),
-            ],
-          ),
+          RowGroup(children: [for (final s in sections) _SectionRow(s)]),
       ],
     );
   }
 }
 
-/// One section line: section badge, faculty, schedule + room, capacity, and a
-/// radio-style indicator when selectable.
-class SectionRow extends StatelessWidget {
+/// One section line: section badge, faculty, schedule + room, and capacity.
+class _SectionRow extends StatelessWidget {
   final CatalogSection section;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  const SectionRow({
-    super.key,
-    required this.section,
-    this.selected = false,
-    this.onTap,
-  });
+  const _SectionRow(this.section);
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final p = context.palette;
-    final sub = [
-      scheduleSummary(section),
-      if (section.room != null) 'Room ${section.room}',
-    ].join(' · ');
-
-    final trailing = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (section.capacity != null)
-          Tooltip(
-            message: 'Section size (not live seats)',
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(AppIcons.seat, size: 14, color: scheme.onSurfaceVariant),
-                const SizedBox(width: Spacing.xs),
-                Text('${section.capacity}',
-                    style: context.text.labelMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                        fontFeatures: tabularFigures)),
-              ],
-            ),
-          ),
-        if (onTap != null) ...[
-          const SizedBox(width: Spacing.md),
-          Icon(
-            selected ? AppIcons.selected : AppIcons.unselected,
-            size: 20,
-            color: selected ? p.accentInk : scheme.outline,
-          ),
-        ],
-      ],
-    );
-
+    final muted = context.scheme.onSurfaceVariant;
     return ListRow(
       leading:
           StatusBadge('Sec ${section.section ?? '?'}', tone: StatusTone.accent),
       title: section.facultyName ?? section.facultyCode ?? 'TBA',
-      subtitle: sub,
-      trailing: trailing,
-      chevron: false,
-      onTap: onTap,
+      subtitle: [
+        scheduleSummary(section),
+        if (section.room != null) 'Room ${section.room}',
+      ].join(' · '),
+      trailing: section.capacity == null
+          ? null
+          : Tooltip(
+              message: 'Section size (not live seats)',
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(AppIcons.seat, size: 14, color: muted),
+                  const SizedBox(width: Spacing.xs),
+                  Text('${section.capacity}',
+                      style: context.text.labelMedium?.copyWith(
+                          color: muted, fontFeatures: tabularFigures)),
+                ],
+              ),
+            ),
     );
   }
 }

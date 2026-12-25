@@ -17,9 +17,6 @@ class SimpleTable extends StatelessWidget {
   final bool emphasizeLast;
   final double minColumnWidth;
 
-  /// Optional per-row text colour override (e.g. a failed grade).
-  final Color? Function(int row)? rowColor;
-
   const SimpleTable({
     super.key,
     required this.columns,
@@ -27,7 +24,6 @@ class SimpleTable extends StatelessWidget {
     this.numeric,
     this.emphasizeLast = false,
     this.minColumnWidth = 72,
-    this.rowColor,
   });
 
   @override
@@ -53,7 +49,6 @@ class SimpleTable extends StatelessWidget {
 
     TableRow bodyRow(int r) {
       final last = emphasizeLast && r == rows.length - 1;
-      final color = rowColor?.call(r);
       return TableRow(
         decoration: last
             ? BoxDecoration(
@@ -65,7 +60,7 @@ class SimpleTable extends StatelessWidget {
               context,
               c < rows[r].length ? rows[r][c] : '',
               style: context.text.bodyMedium?.copyWith(
-                color: color ?? scheme.onSurface,
+                color: scheme.onSurface,
                 fontWeight: last || (isNum[c] && c == n - 1)
                     ? FontWeight.w600
                     : (c == 0 ? FontWeight.w500 : FontWeight.w400),

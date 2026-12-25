@@ -1,14 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/domain/term_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../common/course_names.dart';
 import '../dashboard/dashboard_controller.dart';
 import 'marks_model.dart';
-
-/// Strips a leading "[261] " term code from a trimester label. Compiled once.
-final _termCodePrefix = RegExp(r'^\[(\d+)\]\s*');
 
 /// Item-wise marks: pick a trimester, then each course loads independently and
 /// fills in as its marks arrive. Each course shows a small marks table.
@@ -46,8 +44,8 @@ class _MarksPageState extends ConsumerState<MarksPage> {
                       value: _trimester,
                       options: [
                         for (final o in opts)
-                          SegmentOption<String?>(o.value,
-                              o.label.replaceFirst(_termCodePrefix, '')),
+                          SegmentOption<String?>(
+                              o.value, stripTermCode(o.label)),
                       ],
                       onChanged: (v) => setState(() => _trimester = v),
                     ),

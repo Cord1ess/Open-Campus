@@ -7,55 +7,27 @@ import '../../shared/widgets.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
 import 'bill_model.dart';
+import 'bill_totals.dart';
 import 'payment_history_page.dart';
 
 /// Balance & Dues: the live balance, totals, and the current term's
 /// installment plan. Transaction history lives on Payment History.
 /// Data from /student/bill.
-class BillPage extends ConsumerStatefulWidget {
+class BillPage extends ConsumerWidget {
   const BillPage({super.key});
 
   @override
-  ConsumerState<BillPage> createState() => _BillPageState();
-}
-
-class _BillPageState extends ConsumerState<BillPage> {
-  @override
-  void initState() {
-    super.initState();
-    // First fetch once, after mount — not in build().
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(billProvider.notifier).ensureLoaded();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(billProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     return PageScaffold(
       title: 'Balance & Dues',
-      onRefresh: () => ref.read(billProvider.notifier).load(force: true),
-      body: ResourceBody<BillData>(
-        state: state,
+      onRefresh: () => ref.refreshAll([billProvider]),
+      body: ResourceView(
+        provider: billProvider,
         loadingLabel: 'Loading your balance…',
-        onRetry: () => ref.read(billProvider.notifier).load(force: true),
-        builder: (d) => _Content(d),
+        builder: _Content.new,
       ),
     );
   }
-}
-
-/// Thousands separator, compiled once.
-final _thousands = RegExp(r'(\d)(?=(\d{3})+$)');
-
-String bdt(double? v, {bool signed = false}) {
-  if (v == null) return '—';
-  final neg = v < 0;
-  final n = v.abs();
-  final s =
-      n.toStringAsFixed(0).replaceAllMapped(_thousands, (m) => '${m[1]},');
-  final sign = signed && neg ? '-' : '';
-  return '$sign৳ $s';
 }
 
 class _Content extends StatelessWidget {
@@ -64,43 +36,19 @@ class _Content extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final groups = d.byTrimester;
     // Current-term tuition + trimester fee = the CHARGE rows of the most recent
     // trimester (not payments, not waiver adjustments).
     final currentTerm = d.currentTrimester;
     final currentFee = currentTerm == null
         ? 0.0
-        : (groups[currentTerm] ?? const [])
-            .where((i) => i.kind == BillKind.charge)
-            .fold<double>(0, (s, i) => s + (i.amount ?? 0));
+        : d.items
+            .where((i) =>
+                i.kind == BillKind.charge && i.trimester?.trim() == currentTerm)
+            .fold<double>(0, (sum, i) => sum + (i.amount ?? 0));
 
-    final waived = d.totalDiscount != null && d.totalDiscount != 0
-        ? d.totalDiscount!.abs()
-        : null;
     final leftItems = <Widget>[
       _BalanceHero(d),
-      StatStrip(items: [
-        StatBlock(
-          label: 'Total billed',
-          value: bdt(d.totalBilled),
-          numeric: d.totalBilled,
-          format: bdt,
-          hue: Hue.peach,
-        ),
-        StatBlock(
-          label: 'Total paid',
-          value: bdt(d.totalPaid),
-          secretId: d.totalPaid != null ? Secrets.totalPaid : null,
-          hue: Hue.mint,
-        ),
-        StatBlock(
-          label: 'Waived',
-          value: waived != null ? bdt(waived) : '—',
-          numeric: waived,
-          format: bdt,
-          hue: Hue.sky,
-        ),
-      ]),
+      BillTotals(d),
       if (currentFee > 0)
         _InstallmentSection(fee: currentFee, term: currentTerm),
     ];
@@ -149,19 +97,9 @@ class _BalanceHero extends StatelessWidget {
             Positioned(
               right: -22,
               top: -22,
-              child: ExcludeSemantics(
-                child: IdleSpin(
-                  period: const Duration(seconds: 30),
-                  child: Container(
-                    width: 132,
-                    height: 132,
-                    decoration: ShapeDecoration(
-                      color: Colors.white.withValues(alpha: 0.45),
-                      shape: const ExpressiveShapeBorder(
-                          ExpressiveShapeKind.cookie),
-                    ),
-                  ),
-                ),
+              child: SpinningShape(
+                size: 132,
+                color: Colors.white.withValues(alpha: 0.45),
               ),
             ),
             Padding(
@@ -216,14 +154,18 @@ class _BalanceHero extends StatelessWidget {
 
 /// Installment breakdown for the current term's tuition + trimester fee
 /// (40/70/100 with a ৳500 fine each; +৳20k registration for 252+ students).
-class _InstallmentSection extends StatelessWidget {
+class _InstallmentSection extends ConsumerWidget {
   final double fee;
   final String? term;
   const _InstallmentSection({required this.fee, this.term});
 
   @override
-  Widget build(BuildContext context) {
-    final plan = buildInstallmentPlan(fee, is252OrLater: true);
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Until the ID is known, assume a recent student.
+    final admitted = admissionTerm(
+        ref.watch(homeProvider.select((s) => s.dataOrNull?.roll)));
+    final plan =
+        buildInstallmentPlan(fee, is252OrLater: (admitted ?? 252) >= 252);
     return Section(
       title: 'Installment plan',
       trailing: term != null ? Text(term!) : null,
@@ -342,8 +284,7 @@ class _HistoryLink extends StatelessWidget {
           hue: Hue.sky,
           title: 'Payment history',
           subtitle: 'All bills and payments, by trimester',
-          onTap: () =>
-              Navigator.of(context).push(appRoute(const PaymentHistoryPage())),
+          onTap: () => context.push(const PaymentHistoryPage()),
         ),
       ],
     );

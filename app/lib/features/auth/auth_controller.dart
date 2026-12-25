@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/auth/session_state.dart';
 import '../../core/providers.dart';
+import '../academics/calendar_reminders.dart';
 
 /// Auth state for the app.
 sealed class AuthState {
@@ -14,22 +17,21 @@ class AuthLoading extends AuthState {
 }
 
 class AuthSignedOut extends AuthState {
-  /// Optional message to show on the login screen (e.g. after a forced logout).
+  /// Why the user is on the login screen, if it wasn't their own choice.
   final String? message;
   const AuthSignedOut({this.message});
 }
 
 class AuthSignedIn extends AuthState {
+  /// Empty after restoring a bare token, until the home page loads.
   final String roll;
 
-  /// True when this state came from an interactive login THIS session (vs. a
-  /// silently restored session on cold app-start). A fresh login should always
-  /// run the blocking bootstrap (wait for all data) so the dashboard never
-  /// appears empty and fills in card-by-card; a restored session can use the
-  /// instant-shell path (show cached data immediately, refresh behind it).
-  final bool fromLogin;
+  /// Whether to hold the shell back until the first data load. True after an
+  /// interactive login or when nothing is cached; false when saved data can be
+  /// shown right away and refreshed behind it.
+  final bool needsBootstrap;
 
-  const AuthSignedIn(this.roll, {this.fromLogin = false});
+  const AuthSignedIn(this.roll, {this.needsBootstrap = false});
 }
 
 final authControllerProvider =
@@ -41,99 +43,86 @@ class AuthController extends StateNotifier<AuthState> {
   AuthController(this._ref) : super(const AuthLoading());
   final Ref _ref;
 
-  /// Restore the session on app start. Never throws — any storage failure just
-  /// lands the user on the login screen instead of a blank app.
+  static const _endedMessage = 'Your session ended. Please log in again.';
+
+  /// A session that dies this soon after being renewed is not worth renewing
+  /// again; the user is asked to log in instead.
+  static const _minSessionLife = Duration(minutes: 5);
+  static const _retryDelay = Duration(seconds: 30);
+
+  Future<SessionRenewal>? _renewal;
+  DateTime? _renewedAt;
+  DateTime? _nextRenewal;
+  Future<void>? _signingOut;
+
+  /// Restore the session on app start. Never throws: a storage failure lands
+  /// the user on the login screen.
   ///
-  /// "Keep me signed in for 30 days" means exactly that: no re-login tap. Our
-  /// backend token / UCAM session only lives ~60 min, so a restored JWT is
-  /// almost always dead on a cold start — trusting it would show the app, then
-  /// bounce the user to the session-expired overlay. Instead, if the user opted
-  /// in and saved credentials exist (on-device, <=30 days), we SILENTLY log in
-  /// again in the background to get a live session, and land the user straight
-  /// in the app — cached data shows instantly, live data swaps in when ready.
-  ///
-  /// Only when there are no saved credentials do we fall back to the old
-  /// restore-token path (or the login screen).
+  /// The server session lives about an hour, so a stored token is usually dead
+  /// on a cold start. Users who chose to be remembered are therefore logged in
+  /// again; if their data is on the device they see it immediately and the login
+  /// happens behind it.
   Future<void> restore() async {
     try {
+      final cache = _ref.read(localCacheProvider);
       final saved = await _ref.read(credentialStoreProvider).read();
       if (saved != null) {
-        // Silent auto-login. On success we are genuinely signed in with a fresh
-        // live session; on failure we surface the login screen (prefilled) with
-        // a reason, and — if the password was actually rejected — the saved
-        // creds are cleared so it can't loop.
-        await _silentLogin(saved.id, saved.password);
+        if (await cache.isOwnedBy(saved.id) && await cache.hasStudentData()) {
+          state = AuthSignedIn(saved.id);
+          unawaited(renewSession());
+        } else {
+          await _loginWithSaved(saved.id, saved.password);
+        }
         return;
       }
 
-      // No saved credentials: best-effort restore of an existing token. The
-      // first data fetch validates it; if the session died, screens surface the
-      // re-login overlay.
-      final storage = _ref.read(tokenStorageProvider);
-      final token = await storage.read();
+      final token = await _ref.read(tokenStorageProvider).read();
       if (token == null || token.isEmpty) {
+        // Nobody is signed in or remembered (e.g. the browser tab was closed),
+        // so nothing of theirs stays behind either.
+        await cache.clearStudentData();
         state = const AuthSignedOut();
         return;
       }
+      final cached = await cache.hasStudentData();
       _ref.read(tokenProvider.notifier).state = token;
-      state = const AuthSignedIn('');
+      state = AuthSignedIn('', needsBootstrap: !cached);
     } catch (_) {
       state = const AuthSignedOut();
     }
   }
 
-  /// Background re-login using stored credentials (the "keep me signed in" path).
-  /// Unlike an interactive [login], a success here is marked `fromLogin: false`
-  /// so the launch flow uses the instant-shell path (show cached data, refresh
-  /// behind it) rather than the blocking bootstrap screen — the user shouldn't
-  /// see a full-screen loader just for reopening an app they never logged out of.
-  Future<void> _silentLogin(String studentId, String password) async {
-    final api = _ref.read(apiClientProvider);
-    final result = await api.login(studentId, password);
+  Future<void> _loginWithSaved(String studentId, String password) async {
+    final result =
+        await _ref.read(apiClientProvider).login(studentId, password);
     switch (result) {
       case ApiOk(:final data):
-        await _ref.read(tokenStorageProvider).save(data.token);
-        // Refresh the saved-credentials expiry window on a successful auto-login
-        // so an actively-used app stays remembered, rolling 30 days forward.
-        await _ref.read(credentialStoreProvider).save(studentId, password);
-        _ref.read(tokenProvider.notifier).state = data.token;
-        _ref.read(sessionProvider.notifier).reset();
-        state = AuthSignedIn(data.roll, fromLogin: false);
-      case ApiUnauthorized():
-        // The saved password no longer works (changed / reset). Clear it so we
-        // don't retry a doomed login every launch, and ask the user to sign in.
-        await _ref.read(credentialStoreProvider).clear();
-        state = const AuthSignedOut(
-            message: 'Your saved password no longer works. Please sign in.');
+        await _begin(studentId, data.token);
+        state = AuthSignedIn(data.roll, needsBootstrap: true);
       case ApiUnavailable(:final message):
-        // Backend/network problem — keep the saved creds (they may be fine) and
-        // let the user retry from the prefilled login screen.
+        // The saved password may be fine: keep it and let the user retry from
+        // the prefilled login screen.
         state = AuthSignedOut(message: message);
-      case ApiSessionExpired():
-        state = const AuthSignedOut(message: 'Please sign in again.');
+      case _:
+        await _savedPasswordRejected();
     }
   }
 
-  /// Returns an error message on failure, or null on success. When [remember]
-  /// is true the credentials are saved on-device for 30 days (local only).
+  /// Returns an error message on failure, or null on success. With [remember]
+  /// the credentials are saved on this device for 30 days.
   Future<String?> login(String studentId, String password,
       {bool remember = false}) async {
     state = const AuthLoading();
-    final api = _ref.read(apiClientProvider);
-    final result = await api.login(studentId, password);
+    final result =
+        await _ref.read(apiClientProvider).login(studentId, password);
     switch (result) {
       case ApiOk(:final data):
-        await _ref.read(tokenStorageProvider).save(data.token);
-        final creds = _ref.read(credentialStoreProvider);
-        if (remember) {
-          await creds.save(studentId, password);
-        } else {
-          await creds.clear();
-        }
-        _ref.read(tokenProvider.notifier).state = data.token;
-        // Fresh, live session — clear any lingering "expired" flag.
-        _ref.read(sessionProvider.notifier).reset();
-        state = AuthSignedIn(data.roll, fromLogin: true);
+        await _begin(studentId, data.token);
+        final credentials = _ref.read(credentialStoreProvider);
+        await _quietly(() => remember
+            ? credentials.save(studentId, password)
+            : credentials.clear());
+        state = AuthSignedIn(data.roll, needsBootstrap: true);
         return null;
       case ApiUnauthorized():
         state = const AuthSignedOut();
@@ -147,23 +136,149 @@ class AuthController extends StateNotifier<AuthState> {
     }
   }
 
+  /// Take over the app for [account]: nothing cached or in memory from another
+  /// student survives this.
+  Future<void> _begin(String account, String token) async {
+    _ref.read(sessionEpochProvider.notifier).state++;
+    await _quietly(() async {
+      final replaced = await _ref.read(localCacheProvider).claim(account);
+      if (replaced) await _clearReminders();
+    });
+    await _useToken(token);
+    _renewedAt = null;
+    _nextRenewal = null;
+  }
+
+  Future<void> _useToken(String token) async {
+    _ref.read(tokenProvider.notifier).state = token;
+    _ref.read(sessionProvider.notifier).reset();
+    await _quietly(() => _ref.read(tokenStorageProvider).save(token));
+  }
+
+  /// Get a new token with the saved credentials after the session died, if the
+  /// user opted into saving them. All callers share one login, at most one is
+  /// made per expiry, and failures back off, so this can never loop.
+  Future<SessionRenewal> renewSession() =>
+      _renewal ??= _renew().whenComplete(() => _renewal = null);
+
+  Future<SessionRenewal> _renew() async {
+    if (state is! AuthSignedIn) return SessionRenewal.impossible;
+    final epoch = _ref.read(sessionEpochProvider);
+    bool stale() => !mounted || _ref.read(sessionEpochProvider) != epoch;
+
+    final saved = await _ref.read(credentialStoreProvider).read();
+    if (saved == null || stale()) return SessionRenewal.impossible;
+
+    final now = DateTime.now();
+    final renewedAt = _renewedAt;
+    if (renewedAt != null && now.difference(renewedAt) < _minSessionLife) {
+      return SessionRenewal.impossible;
+    }
+    final next = _nextRenewal;
+    if (next != null && now.isBefore(next)) return SessionRenewal.unavailable;
+
+    final result =
+        await _ref.read(apiClientProvider).login(saved.id, saved.password);
+    if (stale()) {
+      if (result case ApiOk(:final data)) {
+        unawaited(_ref.read(apiClientProvider).logout(data.token));
+      }
+      return SessionRenewal.impossible;
+    }
+    switch (result) {
+      case ApiOk(:final data):
+        _renewedAt = DateTime.now();
+        _nextRenewal = null;
+        await _useToken(data.token);
+        if (stale()) {
+          // Logged out while saving it: the write may have landed after the wipe.
+          if (_ref.read(tokenProvider) == null) {
+            await _quietly(() => _ref.read(tokenStorageProvider).clear());
+          }
+          return SessionRenewal.impossible;
+        }
+        return SessionRenewal.renewed;
+      case ApiUnavailable(:final retryAfter):
+        _nextRenewal = DateTime.now().add(retryAfter ?? _retryDelay);
+        return SessionRenewal.unavailable;
+      case _:
+        await _savedPasswordRejected();
+        return SessionRenewal.impossible;
+    }
+  }
+
+  Future<void> _savedPasswordRejected() => _signOut(
+      message: 'Your saved password no longer works. Please sign in.',
+      forget: true);
+
+  /// The user's own "Log out": forgets everything about them on this device.
   Future<void> logout({String? message}) async {
-    final api = _ref.read(apiClientProvider);
-    await api.logout();
-    await _ref.read(tokenStorageProvider).clear();
-    await _ref.read(credentialStoreProvider).clear(); // forget saved password
-    await _ref.read(localCacheProvider).clearAll(); // clear on-device data
+    await _signOut(message: message, forget: true);
+    await _quietly(_clearReminders);
+  }
+
+  Future<void> _clearReminders() =>
+      _ref.read(calendarRemindersProvider.notifier).clear();
+
+  /// The server no longer knows our session and it couldn't be renewed.
+  Future<void> sessionEnded() => _signOut(message: _endedMessage);
+
+  /// The "Log in again" action of the session-expired overlay. Renews in place
+  /// when possible, otherwise goes to the login screen.
+  Future<void> relogin() async {
+    _renewedAt = null;
+    switch (await renewSession()) {
+      case SessionRenewal.renewed:
+        // Resources that failed with the old session reload themselves.
+        break;
+      case SessionRenewal.unavailable || SessionRenewal.impossible:
+        await sessionEnded();
+    }
+  }
+
+  /// Signs out locally first, so it is instant and works offline; the server is
+  /// told in the background. Concurrent calls share one run.
+  ///
+  /// With [forget] everything about the student is wiped. Otherwise someone who
+  /// chose to be remembered keeps the saved login and the data behind it.
+  Future<void> _signOut({String? message, bool forget = false}) {
+    if (state is AuthSignedOut) return Future.value();
+    return _signingOut ??=
+        _doSignOut(message, forget).whenComplete(() => _signingOut = null);
+  }
+
+  Future<void> _doSignOut(String? message, bool forget) async {
+    // Before any await: from here on no request may use the token, and replies
+    // still in flight are ignored.
+    final token = _ref.read(tokenProvider);
     _ref.read(tokenProvider.notifier).state = null;
+    _ref.read(sessionEpochProvider.notifier).state++;
+    if (token != null && token.isNotEmpty) {
+      unawaited(_ref.read(apiClientProvider).logout(token));
+    }
+
+    final keep =
+        !forget && await _ref.read(credentialStoreProvider).read() != null;
+    if (keep) {
+      await _quietly(() => _ref.read(tokenStorageProvider).clear());
+    } else {
+      await _forgetSecrets();
+      await _quietly(() => _ref.read(localCacheProvider).clearStudentData());
+    }
     _ref.read(sessionProvider.notifier).reset();
     state = AuthSignedOut(message: message);
   }
 
-  /// Triggered from the session-expired overlay. The UCAM session is dead, so
-  /// the honest, safe action is a full sign-out: drop the stale token AND the
-  /// stale on-device cache (so no out-of-date data survives), then send the user
-  /// to the login screen. A fresh login refetches everything live. Saved
-  /// credentials (if opted in) make the re-login one tap on the login screen.
-  Future<void> relogin() async {
-    await logout(message: 'Your session expired. Please log in again.');
+  Future<void> _forgetSecrets() async {
+    await _quietly(() => _ref.read(tokenStorageProvider).clear());
+    await _quietly(() => _ref.read(credentialStoreProvider).clear());
+  }
+
+  /// Storage can fail (private browsing, a locked keystore). That must neither
+  /// block signing in nor leave a sign-out half done.
+  static Future<void> _quietly(Future<void> Function() action) async {
+    try {
+      await action();
+    } catch (_) {}
   }
 }

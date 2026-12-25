@@ -1,12 +1,6 @@
-// Marks model — mirrors GET /student/marks?trimester=<v>.
+// Marks models: GET /student/marks/{trimesters,courses,course}.
 
-double? _numN(dynamic v) => v is num
-    ? v.toDouble()
-    : (v is String ? double.tryParse(v.replaceAll(',', '')) : null);
-int? _intN(dynamic v) => v is num
-    ? v.toInt()
-    : (v is String ? int.tryParse(v.replaceAll(',', '')) : null);
-String? _strN(dynamic v) => v?.toString();
+import '../../core/json/json_read.dart';
 
 class MarkComponent {
   final String name;
@@ -19,14 +13,14 @@ class MarkComponent {
       : 0;
 
   factory MarkComponent.fromJson(Map<String, dynamic> j) => MarkComponent(
-        name: _strN(j['name']) ?? '',
-        obtained: _numN(j['obtained']),
-        max: _numN(j['max']),
+        name: readString(j['name']) ?? '',
+        obtained: readDouble(j['obtained']),
+        max: readDouble(j['max']),
       );
-
-  Map<String, dynamic> toJson() =>
-      {'name': name, 'obtained': obtained, 'max': max};
 }
+
+final _courseCode = RegExp(r'^([A-Z]{2,4}\s*\d{3,4})');
+final _courseCodePrefix = RegExp(r'^([A-Z]{2,4}\s*\d{3,4}:\s*)+');
 
 class CourseMarks {
   final String? course;
@@ -50,14 +44,14 @@ class CourseMarks {
   /// "CSE 2217: Data Structure (A)" -> code "CSE 2217", rest as title.
   String get code {
     final c = course ?? '';
-    final m = RegExp(r'^([A-Z]{2,4}\s*\d{3,4})').firstMatch(c);
+    final m = _courseCode.firstMatch(c);
     return m?.group(1) ?? c;
   }
 
   String get title {
     final c = course ?? '';
     // Drop a leading "CODE: CODE:" duplication UCAM sometimes emits.
-    var s = c.replaceFirst(RegExp(r'^([A-Z]{2,4}\s*\d{3,4}:\s*)+'), '');
+    var s = c.replaceFirst(_courseCodePrefix, '');
     return s.isEmpty ? c : s;
   }
 
@@ -66,42 +60,14 @@ class CourseMarks {
       : 0;
 
   factory CourseMarks.fromJson(Map<String, dynamic> j) => CourseMarks(
-        course: _strN(j['course']),
-        trimester: _strN(j['trimester']),
-        totalClass: _intN(j['total_class']),
-        present: _intN(j['present']),
-        components: ((j['components'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => MarkComponent.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-        totalObtained: _numN(j['total_obtained']),
-        totalMax: _numN(j['total_max']),
+        course: readString(j['course']),
+        trimester: readString(j['trimester']),
+        totalClass: readInt(j['total_class']),
+        present: readInt(j['present']),
+        components: readList(j['components'], MarkComponent.fromJson),
+        totalObtained: readDouble(j['total_obtained']),
+        totalMax: readDouble(j['total_max']),
       );
-
-  Map<String, dynamic> toJson() => {
-        'course': course,
-        'trimester': trimester,
-        'total_class': totalClass,
-        'present': present,
-        'components': components.map((e) => e.toJson()).toList(),
-        'total_obtained': totalObtained,
-        'total_max': totalMax,
-      };
-}
-
-class MarksData {
-  final List<CourseMarks> courses;
-  const MarksData({this.courses = const []});
-
-  factory MarksData.fromJson(Map<String, dynamic> j) => MarksData(
-        courses: ((j['courses'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => CourseMarks.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-      );
-
-  Map<String, dynamic> toJson() =>
-      {'courses': courses.map((e) => e.toJson()).toList()};
 }
 
 class TrimesterOption {
@@ -110,7 +76,7 @@ class TrimesterOption {
   const TrimesterOption({required this.value, required this.label});
 
   factory TrimesterOption.fromJson(Map<String, dynamic> j) => TrimesterOption(
-        value: _strN(j['value']) ?? '',
-        label: _strN(j['label']) ?? '',
+        value: readString(j['value']) ?? '',
+        label: readString(j['label']) ?? '',
       );
 }

@@ -27,7 +27,8 @@ const _items = <_Destination>[
 /// Top-level navigation. Phones: a floating dark pill bar whose selected tab
 /// expands into a light pill with its label. Medium/expanded widths: a pill
 /// sidebar (icons only below 1200 px, icons + labels above). Tabs live in an
-/// IndexedStack so each keeps its scroll position and data.
+/// IndexedStack so each keeps its scroll position and data; a tab is built the
+/// first time it is opened, and its animations pause while another is showing.
 class AppShell extends ConsumerStatefulWidget {
   const AppShell({super.key});
 
@@ -37,6 +38,7 @@ class AppShell extends ConsumerStatefulWidget {
 
 class _AppShellState extends ConsumerState<AppShell> {
   int _index = 0;
+  final _visited = <int>{0};
 
   @override
   void initState() {
@@ -59,7 +61,10 @@ class _AppShellState extends ConsumerState<AppShell> {
 
   void _select(int i) {
     if (i == _index) return;
-    setState(() => _index = i);
+    setState(() {
+      _index = i;
+      _visited.add(i);
+    });
   }
 
   @override
@@ -69,7 +74,13 @@ class _AppShellState extends ConsumerState<AppShell> {
     final body = IndexedStack(
       index: _index,
       sizing: StackFit.expand,
-      children: _pages,
+      children: [
+        for (var i = 0; i < _pages.length; i++)
+          TickerMode(
+            enabled: i == _index,
+            child: _visited.contains(i) ? _pages[i] : const SizedBox.shrink(),
+          ),
+      ],
     );
 
     if (width >= Breakpoints.medium) {

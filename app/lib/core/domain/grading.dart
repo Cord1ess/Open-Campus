@@ -1,6 +1,5 @@
-// UIU grading domain — the custom grade scale, GPA/CGPA math, and goal
-// projection. Single source of truth so the calculator, projections, and charts
-// all agree. See memory: uiu-grading-finance-rules.
+// UIU grading domain — the custom grade scale and GPA/CGPA math. Single source of
+// truth so the calculator, projections, and charts all agree. See memory: uiu-grading-finance-rules.
 
 import 'dart:math' as math;
 
@@ -30,10 +29,7 @@ const uiuGrades = <Grade>[
   Grade('F', 0.00, 0, 54, 'Fail'),
 ];
 
-/// Highest and lowest attainable grade points (excluding F for "passing").
 const double maxGradePoint = 4.0;
-const double minPassGradePoint = 1.0; // D
-const double degreeMinCgpa = 2.0;
 
 /// A course the user is planning (credit + an optional target grade point).
 class PlannedCourse {
@@ -75,40 +71,6 @@ Grade nearestGradeAtOrAbove(double point) {
     best = g;
   }
   return best;
-}
-
-/// Convert a marks percentage to its letter grade.
-Grade gradeForMarks(num marks) {
-  for (final g in uiuGrades) {
-    if (marks >= g.minMark) return g;
-  }
-  return uiuGrades.last;
-}
-
-/// Result of a whole-degree goal projection.
-class GoalProjection {
-  final double goalCgpa;
-  final double currentCgpa;
-  final double completedCredits;
-  final double remainingCredits;
-
-  /// The average grade point needed across ALL remaining credits to hit the
-  /// goal. May exceed 4.0 (then [reachable] is false).
-  final double neededAvg;
-  final bool reachable;
-
-  /// If unreachable, the highest CGPA still attainable (all-A remaining).
-  final double maxReachableCgpa;
-
-  const GoalProjection({
-    required this.goalCgpa,
-    required this.currentCgpa,
-    required this.completedCredits,
-    required this.remainingCredits,
-    required this.neededAvg,
-    required this.reachable,
-    required this.maxReachableCgpa,
-  });
 }
 
 /// Required-GPA analysis for a SINGLE upcoming trimester (the reference app's
@@ -215,44 +177,5 @@ RetakeImpact retakeImpact({
     newPoint: newPoint,
     credit: credit,
     countedImprovement: delta * credit,
-  );
-}
-
-/// Project what average grade point is needed across the remaining credits to
-/// reach [goalCgpa], given current standing. CGPA is credit-weighted, so:
-///   goal = (currentCgpa*completed + neededAvg*remaining) / (completed+remaining)
-/// → neededAvg = (goal*(completed+remaining) - currentCgpa*completed) / remaining
-GoalProjection projectGoal({
-  required double goalCgpa,
-  required double currentCgpa,
-  required double completedCredits,
-  required double remainingCredits,
-}) {
-  final total = completedCredits + remainingCredits;
-  final maxReachable = remainingCredits <= 0
-      ? currentCgpa
-      : (currentCgpa * completedCredits + maxGradePoint * remainingCredits) /
-          total;
-  if (remainingCredits <= 0) {
-    return GoalProjection(
-      goalCgpa: goalCgpa,
-      currentCgpa: currentCgpa,
-      completedCredits: completedCredits,
-      remainingCredits: 0,
-      neededAvg: 0,
-      reachable: currentCgpa >= goalCgpa - 1e-9,
-      maxReachableCgpa: currentCgpa,
-    );
-  }
-  final needed =
-      (goalCgpa * total - currentCgpa * completedCredits) / remainingCredits;
-  return GoalProjection(
-    goalCgpa: goalCgpa,
-    currentCgpa: currentCgpa,
-    completedCredits: completedCredits,
-    remainingCredits: remainingCredits,
-    neededAvg: needed,
-    reachable: needed <= maxGradePoint + 1e-9,
-    maxReachableCgpa: math.min(maxGradePoint, maxReachable),
   );
 }

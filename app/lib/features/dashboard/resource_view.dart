@@ -1,51 +1,75 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../shared/widgets.dart';
 import 'dashboard_controller.dart';
 
-/// Renders a [ResourceState]: loading → [LoadingState], error → [ErrorState],
-/// data → [builder], with a [FreshnessLine] above cached data so the user can
-/// see they are looking at an on-device copy (and why, if a refresh failed).
-class ResourceBody<T> extends StatelessWidget {
-  final ResourceState<T> state;
+/// Loads [provider] when it first appears and shows its state: a loader, an
+/// error with a retry, or [builder] with the data. Cached data gets a
+/// [FreshnessLine] above it, which says why if a refresh failed.
+class ResourceView<T> extends ConsumerStatefulWidget {
+  final ResourceProvider<T> provider;
   final Widget Function(T data) builder;
-  final VoidCallback? onRetry;
   final String? loadingLabel;
+  final String errorTitle;
   final bool showFreshness;
-  final String? errorTitle;
 
-  const ResourceBody({
+  const ResourceView({
     super.key,
-    required this.state,
+    required this.provider,
     required this.builder,
-    this.onRetry,
     this.loadingLabel,
+    this.errorTitle = 'Couldn’t load',
     this.showFreshness = true,
-    this.errorTitle,
   });
 
   @override
+  ConsumerState<ResourceView<T>> createState() => _ResourceViewState<T>();
+}
+
+class _ResourceViewState<T> extends ConsumerState<ResourceView<T>> {
+  @override
+  void initState() {
+    super.initState();
+    ref.ensureLoaded([widget.provider]);
+  }
+
+  @override
   Widget build(BuildContext context) {
-    return switch (state) {
-      ResLoading<T>() => LoadingState(label: loadingLabel),
+    void retry() => ref.refreshAll([widget.provider]);
+    return switch (ref.watch(widget.provider)) {
+      ResLoading<T>() => LoadingState(label: widget.loadingLabel),
       ResError<T>(:final message) => ErrorState(
-          title: errorTitle ?? 'Couldn’t load',
-          message: message,
-          onRetry: onRetry,
-        ),
+          title: widget.errorTitle, message: message, onRetry: retry),
       ResData<T>(:final loaded, :final staleReason) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (showFreshness && loaded.freshness == Freshness.cached)
+            if (widget.showFreshness && loaded.freshness == Freshness.cached)
               FreshnessLine(
                 at: loaded.syncedAt,
                 error: staleReason,
-                onRetry: staleReason != null ? onRetry : null,
+                onRetry: staleReason != null ? retry : null,
               ),
-            builder(loaded.data),
+            widget.builder(loaded.data),
           ],
         ),
     };
   }
+}
+
+extension LoadResources on WidgetRef {
+  /// For initState: loads what isn't loaded yet, after the first frame.
+  void ensureLoaded(List<ResourceProvider<Object?>> providers) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!context.mounted) return;
+      for (final p in providers) {
+        read(p.notifier).ensureLoaded();
+      }
+    });
+  }
+
+  /// For pull-to-refresh and retry buttons: always asks the server.
+  Future<void> refreshAll(List<ResourceProvider<Object?>> providers) =>
+      Future.wait([for (final p in providers) read(p.notifier).load(force: true)]);
 }

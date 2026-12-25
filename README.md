@@ -17,7 +17,7 @@ Your data. Your credentials. Nothing stored on our servers.
 
 [![Flutter](https://img.shields.io/badge/Flutter-3.5%2B-02569B?logo=flutter&logoColor=white)](https://flutter.dev)
 [![Dart](https://img.shields.io/badge/Dart-3.5%2B-0175C2?logo=dart&logoColor=white)](https://dart.dev)
-[![FastAPI](https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.168-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Python](https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white)](https://www.python.org)
 
 [![Version](https://img.shields.io/badge/version-0.5.0%20Beta-orange)](https://github.com/Cord1ess/Open-Campus/releases)
@@ -93,12 +93,13 @@ Open Campus is built so that there is, quite literally, **nothing to leak**.
 
 | Guarantee | How it is enforced |
 |-----------|--------------------|
-| Your password is never stored | It is used once to log into UCAM, then discarded. Only the short-lived UCAM session cookie is held in memory while you are active. |
+| Our server never stores your password | It is used once to log into UCAM, then discarded. Only the short-lived UCAM session cookie is held in memory while you are active. |
+| Saving it on your phone is your choice | The Android app can remember your login for 30 days in the phone's encrypted storage, only if you tick "Keep me signed in". The web app never saves it; your browser's own password manager can. |
 | No database, no student records | The backend is stateless. There is no persistence layer of any kind for user data. |
 | Everything is live | Each screen is fetched fresh from your own UCAM session and forgotten after it is returned. |
 | You see only your own data | UCAM authorizes every request by your own session. The backend never trusts a client-supplied identity, it reads your ID from the authenticated page itself. |
 | On-device cache, cleared on logout | The app keeps your last view on your own device only, so it launches instantly. Logging out wipes it. |
-| Good-citizen behaviour toward UCAM | Humane request pacing and per-IP login rate limiting, so the proxy never floods the university's servers. |
+| Good-citizen behaviour toward UCAM | Humane request pacing and login rate limiting, so the proxy never floods the university's servers. |
 
 A transparency endpoint (`GET /transparency`) states, in plain language, exactly
 what the server does and does not keep, and the app surfaces it to you in the UI.
@@ -129,7 +130,7 @@ what the server does and does not keep, and the app surfaces it to you in the UI
 
 **Experience**
 
-- Clean, minimal Material 3 interface with contrast-checked colours, light / dark / AMOLED themes and custom accents
+- Material 3 Expressive interface with contrast-checked colours, light / dark / AMOLED themes and custom accents
 - Instant launch via on-device caching
 - Responsive layouts for phone and desktop web
 - On-device reminders for calendar events and installment deadlines
@@ -195,9 +196,9 @@ apps keep working off cache in the meantime.
 | Layer | Technology |
 |-------|------------|
 | Frontend | Flutter, Dart, Riverpod, dio, fl_chart |
-| Design | Material 3, custom design tokens (Inter, semantic colour palette, shared components) |
+| Design | Material 3 Expressive, custom design tokens (Google Sans Flex, semantic colour palette, shared components) |
 | Backend | Python, FastAPI, httpx, selectolax |
-| Auth | Signed app token (JWT), in-memory UCAM session, no password storage |
+| Auth | Signed app token (JWT), in-memory UCAM session, no server-side password storage |
 | Storage | None server side. On-device cache via shared_preferences; token in secure storage |
 | Web renderer | WebAssembly (skwasm) with a dart2js / CanvasKit fallback |
 | Hosting | GitHub Pages (web), Docker-portable backend (free tier or a small VPS) |
@@ -219,10 +220,12 @@ Open-Campus/
 │   ├── app/
 │   │   ├── api/          auth, student, calendar, transparency routes
 │   │   ├── auth/         session store, rate limiting, dependencies
+│   │   ├── core/         caching and response compression
 │   │   ├── ucam/         UCAM login + page/endpoint parsers (the brittle coupling)
 │   │   └── schemas/      Pydantic response models
-│   └── tests/    offline parsing, security-guard, and status-mapping tests
-├── tools/        beta_check.py (pre-release scan for personal data / secrets)
+│   └── tests/    offline route, parsing and security tests against a fake portal
+├── tools/        beta_check.py (scan for personal data), add_web_csp.py (web security policy),
+│                 deep_capture.py (inspect a portal page with your own login)
 └── .github/      CI workflows (test, deploy-web, keepalive)
 ```
 
@@ -242,7 +245,7 @@ cp .env.example .env        # then set OC_SESSION_SECRET (see Configuration)
 uvicorn app.main:app --reload
 ```
 
-Open `http://127.0.0.1:8000/docs` for the interactive API. The backend is
+With `OC_DEBUG=true`, `http://127.0.0.1:8000/docs` serves the interactive API. The backend is
 Docker-ready and honors `$PORT`, so it deploys to Render, Fly, or any container
 host unchanged. See [backend/README.md](backend/README.md) for the Render blueprint.
 
@@ -257,14 +260,19 @@ flutter pub get
 flutter run
 
 # Build the web app
-flutter build web --release --dart-define=OC_API_BASE=https://<your-host>
+flutter build web --wasm --release --dart-define=OC_API_BASE=https://<your-host>
+python ../tools/add_web_csp.py --api https://<your-host>
 
 # Build an Android APK
 flutter build apk --release --dart-define=OC_API_BASE=https://<your-host>
 ```
 
-Run `python tools/beta_check.py` before any distributable build. It fails if any
-personal data, `.env`, or capture directory is present in the tree.
+A release APK needs a signing key described in `app/android/key.properties`; without one
+the build stops. To try one locally, set `ORG_GRADLE_PROJECT_allowDebugSigning=true`.
+
+Run `python tools/beta_check.py --release` before any distributable build. It fails
+if personal data, captures or HAR files are present in the tree. The comment at its
+top explains how to list your own identifiers for it without publishing them.
 
 ---
 
@@ -278,7 +286,7 @@ Backend settings are environment driven (prefix `OC_`). Copy `.env.example` to
 | `OC_SESSION_SECRET` | Yes (prod) | dev placeholder | Signs the app token. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. The server refuses to start in non-debug mode with the placeholder. |
 | `OC_SESSION_TTL_MINUTES` | No | `60` | App token lifetime. |
 | `OC_PER_USER_MIN_INTERVAL_SECONDS` | No | `1.0` | Minimum spacing between a session's UCAM requests. |
-| `OC_TRUST_FORWARDED_FOR` | No | `false` | Trust `X-Forwarded-For` only behind a proxy that overwrites it. |
+| `OC_TRUSTED_PROXY_HOPS` | No | `0` | How many trusted proxies stand in front of the server, for per-visitor limits. Confirm it as described in [backend/README.md](backend/README.md). |
 | `OC_CORS_ORIGINS` | Web only | `[]` | JSON list of allowed web origins. Never `"*"`. |
 | `OC_DEBUG` | No | `false` | Local dev only. Bypasses the production-safety gate. |
 
@@ -297,10 +305,9 @@ cd backend && python -m pytest
 cd app && flutter analyze && flutter test
 ```
 
-Parsing tests use the exact JSON and HTML shapes captured from UCAM, so they
-double as a regression guard if the portal's format ever changes. Security-guard
-tests lock down the SSRF host-pinning, injection guards, session-expiry mapping,
-and rate limiting. Both suites run in CI on every push and pull request, and the
+Parsing tests use the JSON and HTML shapes seen on UCAM, and route tests run the
+whole backend against a fake portal, including expired sessions and outages. Security
+tests lock down the host pinning, session-expiry mapping and rate limiting. Both suites run in CI on every push and pull request, and the
 web deploy is gated on them passing.
 
 ---
@@ -314,7 +321,7 @@ web deploy is gated on them passing.
 - [x] Stateless backend with on-device caching
 - [ ] iOS build (App Store)
 - [ ] Opt-in push notifications (v2)
-- [ ] Item-wise marks fixtures and broader widget/integration test coverage
+- [ ] Broader widget and integration test coverage
 
 ---
 

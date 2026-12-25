@@ -1,15 +1,14 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:shared_preferences/shared_preferences.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../../core/notifications/notification_service.dart';
-import '../../core/notifications/web_notify.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../dashboard/resource_view.dart';
 import 'calendar_model.dart';
+import 'calendar_reminders.dart';
+import 'date_tile.dart';
 import 'google_calendar.dart';
 import 'ics_export.dart';
 
@@ -27,76 +26,34 @@ class CalendarPage extends ConsumerStatefulWidget {
 }
 
 class _CalendarPageState extends ConsumerState<CalendarPage> {
-  final Set<String> _reminders = {};
-  static const _prefsKey = 'oc_calendar_reminders';
   int? _selected; // index into the calendars list; null = auto default
   CalendarEvent? _selectedEvent; // desktop: event shown in the right panel
 
-  @override
-  void initState() {
-    super.initState();
-    _loadReminders();
+  /// Set after the first frame with data: rows scrolled to later don't wait
+  /// for their turn in the entrance.
+  bool _entered = false;
+
+  Future<void> _setReminder(CalendarEvent e, bool on) async {
+    final reminders = ref.read(calendarRemindersProvider.notifier);
+    if (!on) return reminders.disable(e);
+    final message = switch (await reminders.enable(e)) {
+      ReminderResult.scheduled => null,
+      ReminderResult.trackedOnly =>
+        'Reminder saved in the app. Browsers can’t notify you on the day.',
+      ReminderResult.permissionDenied => kIsWeb
+          ? 'Allow notifications in your browser to get reminders.'
+          : 'Enable notifications to get reminders.',
+      ReminderResult.tooLate =>
+        'Too late for a reminder: they arrive at 9am on the day.',
+      ReminderResult.failed => 'Couldn’t set the reminder. Please try again.',
+    };
+    if (message == null || !mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _loadReminders() async {
-    final prefs = await SharedPreferences.getInstance();
-    if (mounted) {
-      setState(() => _reminders.addAll(prefs.getStringList(_prefsKey) ?? []));
-    }
-  }
-
-  Future<void> _toggle(CalendarEvent e, bool on) async {
-    setState(() => on ? _reminders.add(e.id) : _reminders.remove(e.id));
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_prefsKey, _reminders.toList());
-
-    if (!on) {
-      await NotificationService.instance.cancel(e.notificationId);
-      return;
-    }
-
-    final detail =
-        e.detail != null && e.detail!.isNotEmpty ? ' · ${e.detail}' : '';
-
-    if (kIsWeb) {
-      // Web: request browser permission and fire an immediate confirmation.
-      // (Day-of scheduled firing needs a service worker we don't ship; the
-      // reminder is still tracked in the in-app list.)
-      final shown = await showWebConfirmation(
-          'Reminder set: ${e.title}', '${e.dateText}$detail');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(shown
-              ? 'Reminder set — we’ll notify you in the browser.'
-              : 'Allow notifications in your browser to get reminders.'),
-        ));
-      }
-      return;
-    }
-
-    // Mobile/desktop: schedule a real local notification for 9am on the day.
-    final granted = await NotificationService.instance.requestPermission();
-    if (!granted && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-          content: Text('Enable notifications to get reminders.')));
-    }
-    final when = DateTime(e.date.year, e.date.month, e.date.day, 9);
-    await NotificationService.instance.scheduleAt(
-      id: e.notificationId,
-      title: e.title,
-      body: '${e.dateText}$detail',
-      when: when,
-    );
-  }
-
-  Future<void> _open(String url) async {
-    final ok =
-        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open the link.')));
-    }
-  }
+  void _addToGoogle(CalendarEvent e, String calName) => openExternal(
+      context, GoogleCalendar.eventUrl(e, calendarName: calName));
 
   /// Export the whole calendar as an .ics (download on web, OS hand-off on
   /// mobile). The file is strictly RFC 5545–compliant.
@@ -115,73 +72,67 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   void _showEvent(CalendarEvent e, String calName) {
     showModalBottomSheet<void>(
       context: context,
-      builder: (sheetCtx) {
-        final on = _reminders.contains(e.id);
-        return SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                Spacing.lg, 0, Spacing.lg, Spacing.lg),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                _EventHeader(e),
-                const SizedBox(height: Spacing.lg),
-                if (!e.isPast)
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: on,
-                    title: const Text('Remind me'),
-                    subtitle: const Text('Notification at 9am on the day'),
-                    onChanged: (v) {
-                      _toggle(e, v);
-                      Navigator.of(sheetCtx).pop();
-                    },
-                  ),
-                const SizedBox(height: Spacing.sm),
-                FormWidth(
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: FilledButton.icon(
-                      onPressed: () {
-                        Navigator.of(sheetCtx).pop();
-                        _open(
-                            GoogleCalendar.eventUrl(e, calendarName: calName));
-                      },
-                      icon: const Icon(AppIcons.calendar, size: 18),
-                      label: const Text('Add to Google Calendar'),
-                    ),
-                  ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding:
+              const EdgeInsets.fromLTRB(Spacing.lg, 0, Spacing.lg, Spacing.lg),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _EventHeader(e),
+              const SizedBox(height: Spacing.lg),
+              if (!e.isPast)
+                _ReminderSwitch(
+                  event: e,
+                  onChanged: (on) {
+                    _setReminder(e, on);
+                    Navigator.of(sheetCtx).pop();
+                  },
                 ),
-              ],
-            ),
+              const SizedBox(height: Spacing.sm),
+              FormWidth(
+                child: SizedBox(
+                  width: double.infinity,
+                  child: _GoogleButton(onPressed: () {
+                    Navigator.of(sheetCtx).pop();
+                    _addToGoogle(e, calName);
+                  }),
+                ),
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
-    final async = ref.watch(academicCalendarProvider);
-    return async.when(
-      loading: () => const PageScaffold(
+    return switch (ref.watch(academicCalendarProvider)) {
+      ResLoading() => const PageScaffold(
         title: _title,
         body: LoadingState(label: 'Loading the academic calendar…'),
       ),
-      error: (e, _) => PageScaffold(
+      ResError() => PageScaffold(
         title: _title,
         body: ErrorState(
           title: 'Couldn’t load the calendar',
           message: 'Check your connection and try again.',
-          onRetry: () => ref.invalidate(academicCalendarProvider),
+          onRetry: () => ref.refreshAll([academicCalendarProvider]),
         ),
       ),
-      data: (data) => _body(context, data),
-    );
+      ResData(:final loaded) => _body(context, loaded.data),
+    };
   }
 
   Widget _body(BuildContext context, AcademicCalendarData data) {
+    if (!_entered) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _entered = true);
+    }
+    // Which events are past depends on the date.
+    final today = ref.watch(todayProvider);
+    final reminders = ref.watch(calendarRemindersProvider);
     final cals = data.calendars;
     if (cals.isEmpty) {
       return const PageScaffold(
@@ -213,15 +164,10 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
 
     // Focal figures: how many events are ahead, how soon the next one is, and
     // how many reminders are set in this calendar.
-    final nextDays = upcoming.isEmpty
-        ? null
-        : DateTime(upcoming.first.date.year, upcoming.first.date.month,
-                upcoming.first.date.day)
-            .difference(DateTime(
-                DateTime.now().year, DateTime.now().month, DateTime.now().day))
-            .inDays;
+    final nextDays =
+        upcoming.isEmpty ? null : daysBetween(today, upcoming.first.date);
     final reminderCount =
-        cal.events.where((e) => _reminders.contains(e.id)).length;
+        cal.events.where((e) => reminders.contains(e.id)).length;
     final figures = StatStrip(items: [
       StatBlock(
         label: 'Upcoming',
@@ -301,12 +247,11 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
               children: [
                 Expanded(
                   flex: 3,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      for (var i = 0; i < rows.length; i++)
-                        _rowWidget(rows, i, calName),
-                    ],
+                  child: LazyColumn(
+                    chunk: 16,
+                    itemCount: rows.length,
+                    itemBuilder: (_, i) =>
+                        _rowWidget(rows, i, calName, reminders),
                   ),
                 ),
                 const SizedBox(width: Spacing.xl),
@@ -317,12 +262,10 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
                     child: _DetailPanel(
                       key: ValueKey(_selectedEvent?.id),
                       event: _selectedEvent,
-                      reminderOn: _selectedEvent != null &&
-                          _reminders.contains(_selectedEvent!.id),
-                      onToggleReminder: (on) => _toggle(_selectedEvent!, on),
-                      onAddToGoogle: () => _open(GoogleCalendar.eventUrl(
-                          _selectedEvent!,
-                          calendarName: calName)),
+                      onToggleReminder: (on) =>
+                          _setReminder(_selectedEvent!, on),
+                      onAddToGoogle: () =>
+                          _addToGoogle(_selectedEvent!, calName),
                     ),
                   ),
                 ),
@@ -342,7 +285,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         SliverToBoxAdapter(child: Reveal(index: 1, child: controls)),
         SliverList.builder(
           itemCount: rows.length,
-          itemBuilder: (context, i) => _rowWidget(rows, i, calName),
+          itemBuilder: (_, i) => _rowWidget(rows, i, calName, reminders),
         ),
       ],
     );
@@ -351,7 +294,8 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
   /// One row (section heading or event). Event rows are separated by hairlines;
   /// headings carry the section gap above them. On desktop, tapping selects the
   /// event into the right panel; on phones it opens the bottom sheet.
-  Widget _rowWidget(List<_Row> rows, int i, String calName) {
+  Widget _rowWidget(
+      List<_Row> rows, int i, String calName, Set<String> reminders) {
     final row = rows[i];
     if (row.header != null) {
       return Padding(
@@ -372,7 +316,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
       bottom: nextIsEvent ? Radius.zero : r,
     );
     final tile = Material(
-      color: selected ? context.palette.accentTint : context.scheme.surface,
+      color: selected ? context.palette.container(Hue.peach) : context.scheme.surface,
       borderRadius: radius,
       clipBehavior: Clip.antiAlias,
       child: Column(
@@ -382,12 +326,12 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
             const Divider(
                 height: 1, indent: Spacing.lg + 4, endIndent: Spacing.lg + 4),
           ListRow(
-            leading: _DateTile(e, muted: row.past),
+            leading: DateTile(e, muted: row.past),
             title: e.title,
             subtitle: _subtitle(e),
             muted: row.past,
             chevron: !wide,
-            trailing: _reminders.contains(e.id)
+            trailing: reminders.contains(e.id)
                 ? Icon(AppIcons.reminderOn,
                     size: 18, color: context.palette.accentInk)
                 : null,
@@ -402,7 +346,7 @@ class _CalendarPageState extends ConsumerState<CalendarPage> {
         ],
       ),
     );
-    return Reveal(index: i.clamp(0, 10) + 2, child: tile);
+    return Reveal(index: _entered ? 0 : i.clamp(0, 10) + 2, child: tile);
   }
 }
 
@@ -458,67 +402,6 @@ class _CalendarPicker extends StatelessWidget {
   }
 }
 
-/// Pastel date tile (day over month), coloured by the event type: exams rose,
-/// payments lemon, holidays mint, registration peach, class days sky.
-class _DateTile extends StatelessWidget {
-  final CalendarEvent e;
-  final bool muted;
-  const _DateTile(this.e, {this.muted = false});
-
-  static const _months = [
-    'Jan',
-    'Feb',
-    'Mar',
-    'Apr',
-    'May',
-    'Jun',
-    'Jul',
-    'Aug',
-    'Sep',
-    'Oct',
-    'Nov',
-    'Dec'
-  ];
-
-  static Hue hueFor(CalendarEventType t) => switch (t) {
-        CalendarEventType.exam => Hue.rose,
-        CalendarEventType.payment => Hue.lemon,
-        CalendarEventType.holiday => Hue.mint,
-        CalendarEventType.registration => Hue.peach,
-        CalendarEventType.classDay => Hue.sky,
-        CalendarEventType.other => Hue.lavender,
-      };
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final scheme = context.scheme;
-    final bg =
-        muted ? scheme.surfaceContainerHigh : p.container(hueFor(e.type));
-    final fg = muted ? scheme.onSurfaceVariant : p.onContainer;
-    return Container(
-      width: 48,
-      constraints: const BoxConstraints(minHeight: 52),
-      padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-      decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(Radii.sm + 2),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          Text('${e.date.day}',
-              style: context.text.titleMedium?.copyWith(
-                  color: fg, height: 1.05, fontFeatures: tabularFigures)),
-          Text(_months[e.date.month - 1],
-              style: context.text.labelSmall?.copyWith(color: fg)),
-        ],
-      ),
-    );
-  }
-}
-
 /// Date column + title + date line, shared by the sheet and the detail panel.
 class _EventHeader extends StatelessWidget {
   final CalendarEvent e;
@@ -529,7 +412,7 @@ class _EventHeader extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        _DateTile(e),
+        DateTile(e),
         const SizedBox(width: Spacing.md),
         Expanded(
           child: Column(
@@ -546,17 +429,46 @@ class _EventHeader extends StatelessWidget {
   }
 }
 
+/// "Remind me", on while a reminder is set for [event].
+class _ReminderSwitch extends ConsumerWidget {
+  final CalendarEvent event;
+  final ValueChanged<bool> onChanged;
+  const _ReminderSwitch({required this.event, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        value: ref.watch(calendarRemindersProvider
+            .select((ids) => ids.contains(event.id))),
+        title: const Text('Remind me'),
+        subtitle: const Text(kIsWeb
+            ? 'Marked here in the app only'
+            : 'Notification at 9am on the day'),
+        onChanged: onChanged,
+      );
+}
+
+class _GoogleButton extends StatelessWidget {
+  final VoidCallback onPressed;
+  const _GoogleButton({required this.onPressed});
+
+  @override
+  Widget build(BuildContext context) => FilledButton.icon(
+        onPressed: onPressed,
+        icon: const Icon(AppIcons.calendar, size: 18),
+        label: const Text('Add to Google Calendar'),
+      );
+}
+
 /// Desktop right-hand panel: details of the selected event with reminder +
 /// add-to-Google actions. Shows an empty state until an event is picked.
 class _DetailPanel extends StatelessWidget {
   final CalendarEvent? event;
-  final bool reminderOn;
   final ValueChanged<bool> onToggleReminder;
   final VoidCallback onAddToGoogle;
   const _DetailPanel({
     super.key,
     required this.event,
-    required this.reminderOn,
     required this.onToggleReminder,
     required this.onAddToGoogle,
   });
@@ -579,26 +491,12 @@ class _DetailPanel extends StatelessWidget {
                 _EventHeader(e),
                 const SizedBox(height: Spacing.lg),
                 if (!e.isPast) ...[
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: reminderOn,
-                    title: const Text('Remind me'),
-                    // On native we schedule a real OS notification at 9am on
-                    // the day; on web it's a browser confirmation only.
-                    subtitle: const Text(kIsWeb
-                        ? 'Browser notification'
-                        : 'Notification at 9am on the day'),
-                    onChanged: onToggleReminder,
-                  ),
+                  _ReminderSwitch(event: e, onChanged: onToggleReminder),
                   const SizedBox(height: Spacing.sm),
                 ],
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: FilledButton.icon(
-                    onPressed: onAddToGoogle,
-                    icon: const Icon(AppIcons.calendar, size: 18),
-                    label: const Text('Add to Google Calendar'),
-                  ),
+                  child: _GoogleButton(onPressed: onAddToGoogle),
                 ),
               ],
             ),

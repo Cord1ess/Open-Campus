@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
+import '../../core/auth/session_state.dart';
+import '../../core/cache/local_cache.dart';
+import '../../core/json/json_read.dart';
 import '../../core/providers.dart';
 import '../../shared/widgets.dart';
 import '../academics/advising_model.dart';
@@ -15,7 +18,7 @@ import 'home_model.dart';
 import 'models.dart';
 import 'notices_model.dart';
 
-/// A resource's loaded state: the parsed data + where it came from.
+/// A resource's parsed data and where it came from.
 class Loaded<T> {
   final T data;
   final Freshness freshness;
@@ -23,10 +26,14 @@ class Loaded<T> {
   const Loaded(this.data, this.freshness, this.syncedAt);
 }
 
-/// One screen-state for a resource: loading / loaded(live|cached) / needsRelogin
-/// / error. The UI renders cached data underneath a re-login banner when needed.
+/// One screen-state for a resource.
 sealed class ResourceState<T> {
   const ResourceState();
+
+  T? get dataOrNull => switch (this) {
+        ResData<T>(:final loaded) => loaded.data,
+        _ => null,
+      };
 }
 
 class ResLoading<T> extends ResourceState<T> {
@@ -35,383 +42,301 @@ class ResLoading<T> extends ResourceState<T> {
 
 class ResData<T> extends ResourceState<T> {
   final Loaded<T> loaded;
-  /// True when the live fetch failed because the UCAM session expired and we're
-  /// showing the device cache.
+
+  /// The live fetch failed because the UCAM session expired; this is the
+  /// on-device copy.
   final bool sessionExpired;
-  /// When a live refresh FAILED and the on-device copy is being shown instead,
-  /// the reason (network / portal error). Null for a fresh cached read within
-  /// the freshness window or for live data. Surfaced by the freshness line.
+
+  /// Why a live refresh failed, when the on-device copy is shown instead. Null
+  /// for live data and for a copy that is still fresh.
   final String? staleReason;
   const ResData(this.loaded, {this.sessionExpired = false, this.staleReason});
 }
 
 class ResError<T> extends ResourceState<T> {
   final String message;
-  /// Distinguishes "your token died, go to login" from a transient error.
+
+  /// "Your token died, go to login", as opposed to a transient error.
   final bool unauthorized;
   const ResError(this.message, {this.unauthorized = false});
 }
 
-/// Generic loader: try live → on failure, fall back to device cache.
+/// Loads one resource: the on-device copy first, then the live version unless
+/// that copy is still fresh. If the live fetch fails the copy stays on screen.
 class ResourceController<T> extends StateNotifier<ResourceState<T>> {
   ResourceController(
     this._ref, {
     required this.resource,
     required this.path,
     required this.parse,
-    required this.toJson,
     this.freshFor = const Duration(minutes: 15),
-  }) : super(const ResLoading());
+    this.shared = false,
+  }) : super(ResLoading<T>()) {
+    // What failed because the session was gone reloads once it is back.
+    _ref.listen(sessionProvider, (previous, next) {
+      if (previous != SessionStatus.expired || next != SessionStatus.active) {
+        return;
+      }
+      if (mounted && _failedOnSession) load(force: true);
+    });
+  }
 
   final Ref _ref;
   final String resource;
   final String path;
   final T Function(Map<String, dynamic>) parse;
-  final Map<String, dynamic> Function(T) toJson;
 
-  /// How long an on-device cached copy is considered fresh. Within this window a
-  /// non-forced load (app launch, tab open, retry) serves the cache and SKIPS
-  /// the network call entirely — this is what takes redundant scrape load off
-  /// the backend, since reopening or revisiting the app no longer re-pulls UCAM
-  /// every time. A user-initiated pull-to-refresh always passes force:true to
-  /// bypass this and fetch live. The server stays stateless; the throttle lives
-  /// entirely on the device.
+  /// How long a copy counts as fresh. Within this window opening the app or a
+  /// tab doesn't touch the network, which keeps scrape load off UCAM;
+  /// pull-to-refresh (force) always does.
   final Duration freshFor;
 
-  bool _loading = false;
-  bool _loadedOnce = false;
+  /// Public data, the same for every student: needs no session and survives
+  /// logout.
+  final bool shared;
 
-  /// Load only if we haven't successfully loaded yet (used by the shell to kick
-  /// off the first fetch after the UI mounts, without re-fetching on rebuilds).
+  static const _retryDelay = Duration(milliseconds: 600);
+
+  /// After a failure, merely opening a screen again doesn't retry for this long.
+  static const _failureCooldown = Duration(seconds: 30);
+
+  Future<void>? _inFlight;
+  bool _inFlightForced = false;
+  bool _failedOnSession = false;
+  DateTime? _failedAt;
+
+  /// Load unless that already happened or just failed. For screens, on mount.
   Future<void> ensureLoaded() async {
-    if (_loadedOnce || _loading) return;
+    if (_inFlight != null) return _inFlight;
+    final failedAt = _failedAt;
+    if (failedAt != null &&
+        DateTime.now().difference(failedAt) < _failureCooldown) {
+      return;
+    }
     await load();
   }
 
-  /// [force] = true bypasses the freshness window and always hits the network
-  /// (pull-to-refresh). Default false respects [freshFor].
+  /// [force] goes to the network even if the current data is fresh. Concurrent
+  /// calls share one load.
   Future<void> load({bool force = false}) async {
-    if (_loading) return; // coalesce concurrent calls
-    _loading = true;
-    try {
-      await _load(force: force);
-    } finally {
-      _loading = false;
+    while (_inFlight != null) {
+      final joinable = _inFlightForced || !force;
+      await _inFlight;
+      if (joinable || !mounted) return;
     }
+    _inFlightForced = force;
+    await (_inFlight = _load(force: force).whenComplete(() {
+      _inFlight = null;
+    }));
   }
 
-  Future<void> _load({bool force = false}) async {
+  Future<void> _load({required bool force}) async {
+    // Read up front: ref can't be used once this controller is disposed.
     final api = _ref.read(apiClientProvider);
     final cache = _ref.read(localCacheProvider);
 
-    // Cache-first: if we have a saved copy, show it INSTANTLY (no skeleton) while
-    // the live fetch happens behind it. Only show a skeleton on a true cold start.
-    final cached = await cache.get(resource);
-    if (cached != null) {
-      try {
-        state = ResData(
-            Loaded(parse(cached.data), Freshness.cached, cached.fetchedAt));
-        // Freshness throttle: if the cached copy is still within its window and
-        // this isn't a forced refresh, serve it and SKIP the network entirely.
-        // This is what removes redundant UCAM pulls — reopening the app or
-        // revisiting a tab won't re-scrape until the data is actually stale.
-        final age = DateTime.now().difference(cached.fetchedAt);
-        if (!force && age < freshFor) {
-          _loadedOnce = true;
-          return;
-        }
-      } catch (_) {/* corrupt cache — ignore, fall through to skeleton */}
+    if (state is! ResData<T>) {
+      final cached = await _readCache(cache);
+      if (!mounted) return;
+      state = cached == null ? ResLoading<T>() : ResData(cached);
     }
-    if (state is! ResData) {
-      state = const ResLoading();
+    if (!force) {
+      final current = state;
+      final at = current is ResData<T> ? current.loaded.syncedAt : null;
+      if (at != null && DateTime.now().difference(at) < freshFor) return;
     }
 
-    // Wait briefly for the auth token to be in memory. On app start the
-    // dashboard can build a tick before restore() has populated the token,
-    // which would make the first fetch fail and require a manual reload.
-    await _awaitToken();
-
-    // Transient failures (backend cold start, token-restore race) get one
-    // automatic retry so the user doesn't have to pull-to-refresh.
-    var result =
-        await api.getJson<T>(path, (j) => parse(j as Map<String, dynamic>));
-    if (result is ApiUnavailable<T>) {
-      await Future<void>.delayed(const Duration(milliseconds: 600));
-      result =
-          await api.getJson<T>(path, (j) => parse(j as Map<String, dynamic>));
+    var result = await _fetch(api);
+    if (!mounted) return;
+    if (result case ApiUnavailable(retryable: true)) {
+      await Future<void>.delayed(_retryDelay);
+      if (!mounted) return;
+      result = await _fetch(api);
+      if (!mounted) return;
     }
 
+    _failedAt = result is ApiOk ? null : DateTime.now();
+    _failedOnSession = result is ApiSessionExpired;
     switch (result) {
-      case ApiOk(:final data):
-        await cache.put(resource, toJson(data));
+      case ApiOk(data: (final data, final raw)):
         state = ResData(Loaded(data, Freshness.live, DateTime.now()));
-        _loadedOnce = true;
+        try {
+          await cache.put(resource, raw, shared: shared);
+        } catch (_) {/* storage full or blocked: the live data is on screen */}
       case ApiUnauthorized():
-        state = const ResError('Session ended. Please log in again.',
+        state = ResError<T>('Session ended. Please log in again.',
             unauthorized: true);
       case ApiSessionExpired():
-        await _fallbackToCache(sessionExpired: true);
+        _keepCopy('Your UCAM session expired', sessionExpired: true);
       case ApiUnavailable(:final message):
-        await _fallbackToCache(sessionExpired: false, errorMessage: message);
+        _keepCopy(message);
     }
   }
 
-  /// Poll briefly (up to ~2s) for the in-memory token to appear, so the very
-  /// first fetch after launch doesn't race token restoration.
-  Future<void> _awaitToken() async {
-    for (var i = 0; i < 20; i++) {
-      final t = _ref.read(tokenProvider);
-      if (t != null && t.isNotEmpty) return;
-      await Future<void>.delayed(const Duration(milliseconds: 100));
+  Future<ApiResult<(T, Map<String, dynamic>)>> _fetch(ApiClient api) =>
+      api.getJson(path, (j) {
+        final raw = j as Map<String, dynamic>;
+        return (parse(raw), raw);
+      }, auth: !shared);
+
+  /// The on-device copy, or null. An unreadable one is removed.
+  Future<Loaded<T>?> _readCache(LocalCache cache) async {
+    try {
+      final entry = await cache.get(resource, shared: shared);
+      if (entry == null) return null;
+      return Loaded(parse(entry.data), Freshness.cached, entry.fetchedAt);
+    } catch (_) {
+      try {
+        await cache.remove(resource, shared: shared);
+      } catch (_) {/* it will be overwritten by the next load */}
+      return null;
     }
   }
 
-  Future<void> _fallbackToCache(
-      {required bool sessionExpired, String? errorMessage}) async {
-    final cache = _ref.read(localCacheProvider);
-    final entry = await cache.get(resource);
-    if (entry != null) {
-      state = ResData(
-        Loaded(parse(entry.data), Freshness.cached, entry.fetchedAt),
-        sessionExpired: sessionExpired,
-        staleReason: sessionExpired
-            ? 'Your UCAM session expired'
-            : (errorMessage ?? 'Couldn’t reach the portal'),
-      );
-    } else {
-      state = ResError(errorMessage ??
-          'Couldn\'t reach the university portal, and no saved copy exists yet.');
-    }
+  void _keepCopy(String reason, {bool sessionExpired = false}) {
+    final current = state;
+    state = current is ResData<T>
+        ? ResData(
+            Loaded(
+                current.loaded.data, Freshness.cached, current.loaded.syncedAt),
+            sessionExpired: sessionExpired,
+            staleReason: reason,
+          )
+        : ResError<T>(reason);
   }
 }
 
-final resultsProvider =
-    StateNotifierProvider<ResourceController<ResultsData>, ResourceState<ResultsData>>(
-        (ref) {
-  return ResourceController<ResultsData>(
-    ref,
-    resource: 'results',
-    path: '/student/results',
-    parse: ResultsData.fromJson,
-    toJson: (d) => d.toJson(),
-    // Published grades change at most a few times a trimester.
-    freshFor: const Duration(minutes: 30),
-  );
-});
+typedef ResourceProvider<T>
+    = StateNotifierProvider<ResourceController<T>, ResourceState<T>>;
 
-final attendanceProvider = StateNotifierProvider<
-    ResourceController<AttendanceData>, ResourceState<AttendanceData>>((ref) {
-  return ResourceController<AttendanceData>(
-    ref,
-    resource: 'attendance',
-    path: '/student/attendance',
-    parse: AttendanceData.fromJson,
-    toJson: (d) => d.toJson(),
-    // Updated per class; refresh a bit more eagerly.
-    freshFor: const Duration(minutes: 10),
-  );
-});
+/// A resource of the signed-in student; starts over when the session changes.
+ResourceProvider<T> _studentResource<T>(
+  String resource,
+  String path,
+  T Function(Map<String, dynamic>) parse, {
+  Duration freshFor = const Duration(minutes: 15),
+}) =>
+    StateNotifierProvider((ref) {
+      ref.watch(sessionEpochProvider);
+      return ResourceController<T>(ref,
+          resource: resource, path: path, parse: parse, freshFor: freshFor);
+    });
 
-final homeProvider = StateNotifierProvider<ResourceController<HomeSummary>,
-    ResourceState<HomeSummary>>((ref) {
-  return ResourceController<HomeSummary>(
-    ref,
-    resource: 'home',
-    path: '/student/home',
-    parse: HomeSummary.fromJson,
-    toJson: (d) => d.toJson(),
-    // Profile/term summary is very stable.
-    freshFor: const Duration(minutes: 30),
-  );
-});
+final homeProvider = _studentResource(
+    'home', '/student/home', HomeSummary.fromJson,
+    freshFor: const Duration(minutes: 30));
 
-final noticesProvider = StateNotifierProvider<ResourceController<NoticesData>,
-    ResourceState<NoticesData>>((ref) {
-  return ResourceController<NoticesData>(
-    ref,
-    resource: 'notices',
-    path: '/student/notices',
-    parse: NoticesData.fromJson,
-    toJson: (d) => d.toJson(),
-  );
-});
+// Published grades change at most a few times a trimester.
+final resultsProvider = _studentResource(
+    'results', '/student/results', ResultsData.fromJson,
+    freshFor: const Duration(minutes: 30));
 
-final courseHistoryProvider = StateNotifierProvider<
-    ResourceController<CourseHistoryData>,
-    ResourceState<CourseHistoryData>>((ref) {
-  return ResourceController<CourseHistoryData>(
-    ref,
-    resource: 'course_history',
-    path: '/student/course-history',
-    parse: CourseHistoryData.fromJson,
-    toJson: (d) => d.toJson(),
-    // Full transcript — changes only at end of trimester.
-    freshFor: const Duration(hours: 1),
-  );
-});
+// Updated after every class.
+final attendanceProvider = _studentResource(
+    'attendance', '/student/attendance', AttendanceData.fromJson,
+    freshFor: const Duration(minutes: 10));
+
+final noticesProvider =
+    _studentResource('notices', '/student/notices', NoticesData.fromJson);
+
+// Changes only at the end of a trimester.
+final courseHistoryProvider = _studentResource(
+    'course_history', '/student/course-history', CourseHistoryData.fromJson,
+    freshFor: const Duration(hours: 1));
 
 final billProvider =
-    StateNotifierProvider<ResourceController<BillData>, ResourceState<BillData>>(
-        (ref) {
-  return ResourceController<BillData>(
-    ref,
-    resource: 'bill',
-    path: '/student/bill',
-    parse: BillData.fromJson,
-    toJson: (d) => d.toJson(),
-  );
-});
+    _studentResource('bill', '/student/bill', BillData.fromJson);
 
-final advisingProvider = StateNotifierProvider<ResourceController<AdvisingData>,
-    ResourceState<AdvisingData>>((ref) {
-  return ResourceController<AdvisingData>(
-    ref,
-    resource: 'advising',
-    path: '/student/advising',
-    parse: AdvisingData.fromJson,
-    toJson: (d) => d.toJson(),
-  );
-});
+final advisingProvider =
+    _studentResource('advising', '/student/advising', AdvisingData.fromJson);
 
-/// Shared section catalog (GET /catalog/sections). Public, not per-student, and
-/// changes only when the maintainer rebuilds it (once per trimester), so it's
-/// cached on-device for a long window — reopening the sections feature serves
-/// the cache instantly and skips re-downloading ~0.5 MB every time.
+/// Every course and section on offer. Rebuilt once per trimester, and ~0.5 MB,
+/// so the copy is kept for a long time.
 final sectionCatalogProvider = StateNotifierProvider<
     ResourceController<SectionCatalogData>,
     ResourceState<SectionCatalogData>>((ref) {
-  return ResourceController<SectionCatalogData>(
+  return ResourceController(ref,
+      resource: 'section_catalog',
+      path: '/catalog/sections',
+      parse: SectionCatalogData.fromJson,
+      freshFor: const Duration(hours: 12),
+      shared: true);
+});
+
+/// UIU's academic calendar. Loads itself as soon as anything watches it.
+final academicCalendarProvider = StateNotifierProvider<
+    ResourceController<AcademicCalendarData>,
+    ResourceState<AcademicCalendarData>>((ref) {
+  return ResourceController(ref,
+      resource: 'academic_calendar',
+      path: '/calendar/academic',
+      parse: AcademicCalendarData.fromJson,
+      freshFor: const Duration(hours: 12),
+      shared: true)
+    ..ensureLoaded();
+});
+
+/// GET for the FutureProviders below: throws an [ApiException] whose message can
+/// be shown as is. Everything but public data belongs to the current session.
+Future<T> _get<T>(Ref ref, String path, T Function(dynamic json) parse,
+    {bool auth = true}) async {
+  if (auth) ref.watch(sessionEpochProvider);
+  final result =
+      await ref.read(apiClientProvider).getJson(path, parse, auth: auth);
+  return result.orThrow;
+}
+
+List<TrimesterOption> _options(dynamic json) =>
+    readList(json as List, TrimesterOption.fromJson);
+
+/// Published exam-routine links (Google Sheets) by program.
+final examRoutineProvider = FutureProvider<ExamRoutineData>((ref) => _get(
     ref,
-    resource: 'section_catalog',
-    path: '/catalog/sections',
-    parse: SectionCatalogData.fromJson,
-    toJson: (d) => d.toJson(),
-    freshFor: const Duration(hours: 12),
-  );
-});
-
-/// Published exam-routine links (Google Sheets) by program. Fetched on demand.
-final examRoutineProvider = FutureProvider<ExamRoutineData>((ref) async {
-  final api = ref.read(apiClientProvider);
-  final res = await api.getJson<ExamRoutineData>(
     '/student/exam-routine',
-    (j) => ExamRoutineData.fromJson(j as Map<String, dynamic>),
-  );
-  return switch (res) {
-    ApiOk(:final data) => data,
-    ApiUnauthorized() => throw Exception('Session ended. Please log in again.'),
-    ApiSessionExpired() => throw Exception('UCAM session expired.'),
-    ApiUnavailable(:final message) => throw Exception(message),
-  };
-});
+    (j) => ExamRoutineData.fromJson(j as Map<String, dynamic>)));
 
-/// Public academic calendar (scraped from UIU, cached server-side). Read-only
-/// and not per-student, so a plain FutureProvider is fine.
-final academicCalendarProvider =
-    FutureProvider<AcademicCalendarData>((ref) async {
-  final api = ref.read(apiClientProvider);
-  final res = await api.getJson<AcademicCalendarData>(
-    '/calendar/academic',
-    (j) => AcademicCalendarData.fromJson(j as Map<String, dynamic>),
-  );
-  return switch (res) {
-    ApiOk(:final data) => data,
-    ApiUnavailable(:final message) => throw Exception(message),
-    _ => const AcademicCalendarData(calendars: []),
-  };
-});
+/// Public UIU notices, by page number.
+final uiuNoticesProvider = FutureProvider.family<UiuNoticesData, int>(
+    (ref, page) => _get(ref, '/calendar/notices/uiu?page=$page',
+        (j) => UiuNoticesData.fromJson(j as Map<String, dynamic>),
+        auth: false));
 
-/// Available trimesters for the item-wise marks picker.
-final markTrimestersProvider =
-    FutureProvider<List<TrimesterOption>>((ref) async {
-  final api = ref.read(apiClientProvider);
-  final res = await api.getJson<List<TrimesterOption>>(
-    '/student/marks/trimesters',
-    (j) => (j as List)
-        .whereType<Map>()
-        .map((e) => TrimesterOption.fromJson(e.cast<String, dynamic>()))
-        .toList(),
-  );
-  return switch (res) {
-    ApiOk(:final data) => data,
-    _ => <TrimesterOption>[],
-  };
-});
+// Marks are slow UCAM postbacks, so they load in steps — trimesters, then the
+// courses of one, then each course's marks — and stay loaded for the session.
 
-/// Public UIU notices, one page at a time (cached server-side). Keyed by page.
-/// keepAlive so paging back and forth (Newer/Older) doesn't re-scrape a page the
-/// user already loaded this session — the default autoDispose would drop each
-/// page the moment it's off-screen and re-fetch on return.
-final uiuNoticesProvider =
-    FutureProvider.family<UiuNoticesData, int>((ref, page) async {
-  ref.keepAlive();
-  final api = ref.read(apiClientProvider);
-  final res = await api.getJson<UiuNoticesData>(
-    '/calendar/notices/uiu?page=$page',
-    (j) => UiuNoticesData.fromJson(j as Map<String, dynamic>),
-  );
-  return switch (res) {
-    ApiOk(:final data) => data,
-    ApiUnavailable(:final message) => throw Exception(message),
-    _ => const UiuNoticesData(),
-  };
-});
+final markTrimestersProvider = FutureProvider<List<TrimesterOption>>(
+    (ref) => _get(ref, '/student/marks/trimesters', _options));
 
-/// The COURSE LIST for a trimester (no marks yet), so the app can show courses
-/// immediately and fetch each one's marks on demand. Keyed by trimester value.
 final markCoursesProvider =
-    FutureProvider.family<List<TrimesterOption>, String>((ref, trimester) async {
-  // keepAlive: the marks cascade is N+1 UCAM postbacks; toggling between two
-  // trimesters shouldn't re-walk a course list already fetched this session.
-  ref.keepAlive();
-  final api = ref.read(apiClientProvider);
-  final res = await api.getJson<List<TrimesterOption>>(
-    '/student/marks/courses?trimester=${Uri.encodeQueryComponent(trimester)}',
-    (j) => (j as List)
-        .whereType<Map>()
-        .map((e) => TrimesterOption.fromJson(e.cast<String, dynamic>()))
-        .toList(),
-  );
-  return switch (res) {
-    ApiOk(:final data) => data,
-    ApiUnauthorized() => throw Exception('Session ended. Please log in again.'),
-    ApiSessionExpired() => throw Exception('UCAM session expired.'),
-    ApiUnavailable(:final message) => throw Exception(message),
-  };
-});
+    FutureProvider.family<List<TrimesterOption>, String>(
+        (ref, trimester) => _get(
+            ref,
+            '/student/marks/courses'
+            '?trimester=${Uri.encodeQueryComponent(trimester)}',
+            _options));
 
-/// ONE course's marks. Keyed by (trimester, course) so each course loads (and
-/// pops in) independently. Null data = course has no marks entered yet.
 typedef MarkCourseKey = ({String trimester, String course});
 
-final markCourseProvider =
-    FutureProvider.family<CourseMarks?, MarkCourseKey>((ref, key) async {
-  // keepAlive: each course's marks are an expensive postback; re-opening a
-  // course (or trimester) already fetched this session should be instant.
-  ref.keepAlive();
-  final api = ref.read(apiClientProvider);
-  final res = await api.getJson<CourseMarks?>(
-    '/student/marks/course?trimester=${Uri.encodeQueryComponent(key.trimester)}'
-    '&course=${Uri.encodeQueryComponent(key.course)}',
-    (j) => j == null ? null : CourseMarks.fromJson(j as Map<String, dynamic>),
-  );
-  return switch (res) {
-    ApiOk(:final data) => data,
-    ApiUnauthorized() => throw Exception('Session ended. Please log in again.'),
-    ApiSessionExpired() => throw Exception('UCAM session expired.'),
-    ApiUnavailable(:final message) => throw Exception(message),
-  };
-});
+/// One course's marks. Null = none entered yet.
+final markCourseProvider = FutureProvider.family<CourseMarks?, MarkCourseKey>(
+    (ref, key) => _get(
+        ref,
+        '/student/marks/course'
+        '?trimester=${Uri.encodeQueryComponent(key.trimester)}'
+        '&course=${Uri.encodeQueryComponent(key.course)}',
+        (j) => j == null
+            ? null
+            : CourseMarks.fromJson(j as Map<String, dynamic>)));
 
-/// The student's profile photo bytes, proxied (with auth) through our backend.
-/// Null while loading or if unavailable — the UI shows a person icon instead.
+/// The student's profile photo, proxied through the backend. Null while loading
+/// or when there is none.
 ///
-/// Watches ONLY whether a photo exists (via select on photoUrl), not the whole
-/// home state — otherwise every home refresh (cached→live, pull-to-refresh) would
-/// re-run this and re-fetch the image, making the avatar flicker/reload.
+/// Watches only whether a photo exists, so refreshing the home data doesn't
+/// reload the image.
 final avatarProvider = FutureProvider<List<int>?>((ref) async {
-  final hasPhoto = ref.watch(homeProvider.select((s) =>
-      s is ResData<HomeSummary> && s.loaded.data.photoUrl != null));
+  ref.watch(sessionEpochProvider);
+  final hasPhoto =
+      ref.watch(homeProvider.select((s) => s.dataOrNull?.photoUrl != null));
   if (!hasPhoto) return null;
   return ref.read(apiClientProvider).getBytes('/student/avatar');
 });

@@ -1,20 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:url_launcher/url_launcher.dart';
 
+import '../../core/api/api_config.dart';
 import '../../shared/widgets.dart';
 
-/// The UCAM portal entry point. Features not mapped in the app deep-link here.
-const ucamPortalUrl = 'https://ucam.uiu.ac.bd';
-
-Future<void> openUcam(BuildContext context) async {
-  final uri = Uri.parse(ucamPortalUrl);
-  final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-  if (!ok && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Couldn’t open UCAM.')),
-    );
-  }
-}
+/// Opens the UCAM portal, for what the app can't do itself.
+Future<void> openUcam(BuildContext context) => openExternal(
+    context, ApiConfig.ucamUrl,
+    failure: 'Couldn’t open UCAM.');
 
 /// Placeholder for a feature that isn't wired yet: a short message and a way
 /// to do it on UCAM.

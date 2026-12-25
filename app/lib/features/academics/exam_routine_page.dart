@@ -1,11 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../dashboard/dashboard_controller.dart';
-import 'exam_routine_model.dart';
 
 /// Exam routines are published by UIU as Google Sheets, one per program. We
 /// list them and open the chosen one in the browser. Data from
@@ -60,7 +58,8 @@ class ExamRoutinePage extends ConsumerWidget {
                             ][i % 4],
                             title: r.label,
                             external: true,
-                            onTap: () => _open(context, r),
+                            onTap: () => openExternal(context, r.url,
+                                failure: 'Couldn’t open the routine.'),
                           ),
                       ],
                     ),
@@ -69,16 +68,5 @@ class ExamRoutinePage extends ConsumerWidget {
         ],
       ),
     );
-  }
-
-  Future<void> _open(BuildContext context, ExamRoutineLink routine) async {
-    final uri = Uri.tryParse(routine.url);
-    if (uri == null) return;
-    final ok = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Couldn’t open the routine.')),
-      );
-    }
   }
 }

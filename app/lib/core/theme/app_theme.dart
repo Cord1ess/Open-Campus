@@ -1,7 +1,11 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+
+import 'palette.dart';
+import 'tokens.dart';
+
+export 'palette.dart';
+export 'tokens.dart';
 
 /// A transparent system-bar overlay whose icon brightness follows the APP theme
 /// ([isDark]), not the OS setting, so the status/navigation bars show the app's
@@ -16,263 +20,6 @@ SystemUiOverlayStyle appBarOverlayStyle(bool isDark) => SystemUiOverlayStyle(
       systemNavigationBarIconBrightness:
           isDark ? Brightness.light : Brightness.dark,
     );
-
-/// Open Campus design tokens — a Material 3 Expressive interpretation.
-///
-/// The look: a soft off-white canvas, white rounded cards, and bold pastel
-/// COLOUR CONTAINERS (lavender, peach, sky, mint, pink, lemon) that carry the
-/// main takeaway of each screen, with near-black "ink" for text, the selected
-/// navigation item and primary chips. The brand orange and blue from the logo
-/// drive the accent fill and the peach/sky containers.
-class AppColors {
-  /// Brand orange (from the logo). The default accent fill.
-  static const orange = Color(0xFFFF8007);
-
-  /// Brand blue (from the logo).
-  static const blue = Color(0xFF05BADD);
-
-  /// Sentinel seed meaning "the brand orange + blue scheme".
-  static const customSeed = Color(0xFFFF8007);
-
-  /// Default seed.
-  static const seed = customSeed;
-}
-
-/// 4-pt spacing scale.
-class Spacing {
-  static const xxs = 2.0;
-  static const xs = 4.0;
-  static const sm = 8.0;
-  static const md = 12.0;
-  static const lg = 16.0;
-  static const xl = 24.0;
-  static const xxl = 32.0;
-}
-
-/// Expressive shape scale. Small controls use [sm]; tiles and inner blocks use
-/// [md]; cards use [lg]; hero containers use [xl]. Buttons, chips and the
-/// navigation bar are fully rounded ([full]).
-class Radii {
-  static const xs = 8.0;
-  static const sm = 12.0;
-  static const md = 20.0;
-  static const lg = 28.0;
-  static const xl = 32.0;
-  static const full = 999.0;
-}
-
-/// Motion durations (functional: selection, expand/collapse, theme change).
-class Motion {
-  static const emphasized = Curves.easeOutCubic;
-  static const emphasizedDecelerate = Cubic(0.05, 0.7, 0.1, 1.0);
-  static const fast = Duration(milliseconds: 180);
-  static const medium = Duration(milliseconds: 300);
-  static const slow = Duration(milliseconds: 450);
-}
-
-/// Semantic tone of a badge / note / status / tile.
-enum StatusTone { neutral, accent, info, success, warning, danger }
-
-/// Decorative-but-meaningful colour containers, used to colour-code features
-/// and to give each screen a focal block (Material 3 Expressive "mix
-/// primary/secondary/tertiary containers to highlight the main takeaway").
-enum Hue { lavender, peach, sky, mint, pink, lemon, aqua, rose }
-
-/// The app's palette as a theme extension: every colour with meaning comes
-/// from here.
-class AppPalette extends ThemeExtension<AppPalette> {
-  /// Accent fill (buttons, progress) and the readable text on it.
-  final Color accent, onAccent;
-
-  /// Contrast-safe text/icon colours on the page/card surface.
-  final Color accentInk, infoInk, successInk, warningInk, dangerInk;
-
-  /// Near-black ink for the navigation bar, selected chips and dark buttons,
-  /// and the text drawn on it.
-  final Color ink, onInk;
-
-  /// The pastel container colours (by [Hue]) and the dark text drawn on them.
-  final Map<Hue, Color> containers;
-  final Color onContainer;
-
-  /// Page canvas behind the white cards.
-  final Color canvas;
-
-  /// Chart / schedule series colours (pastel containers, dark text on top).
-  final List<Color> series;
-
-  const AppPalette({
-    required this.accent,
-    required this.onAccent,
-    required this.accentInk,
-    required this.infoInk,
-    required this.successInk,
-    required this.warningInk,
-    required this.dangerInk,
-    required this.ink,
-    required this.onInk,
-    required this.containers,
-    required this.onContainer,
-    required this.canvas,
-    required this.series,
-  });
-
-  Color container(Hue h) => containers[h]!;
-
-  /// The container hue that represents a semantic tone.
-  static Hue hueFor(StatusTone tone) => switch (tone) {
-        StatusTone.neutral => Hue.lavender,
-        StatusTone.accent => Hue.peach,
-        StatusTone.info => Hue.sky,
-        StatusTone.success => Hue.mint,
-        StatusTone.warning => Hue.lemon,
-        StatusTone.danger => Hue.rose,
-      };
-
-  // Legacy names (badges/notes use the pastel container as their "tint").
-  Color get accentTint => container(Hue.peach);
-  Color get infoTint => container(Hue.sky);
-  Color get successTint => container(Hue.mint);
-  Color get warningTint => container(Hue.lemon);
-  Color get dangerTint => container(Hue.rose);
-
-  /// Readable text/icon colour for a [tone] on the card surface.
-  Color inkFor(StatusTone tone, ColorScheme scheme) => switch (tone) {
-        StatusTone.neutral => scheme.onSurfaceVariant,
-        StatusTone.accent => accentInk,
-        StatusTone.info => infoInk,
-        StatusTone.success => successInk,
-        StatusTone.warning => warningInk,
-        StatusTone.danger => dangerInk,
-      };
-
-  /// Pastel background for a [tone].
-  Color tintFor(StatusTone tone, ColorScheme scheme) =>
-      tone == StatusTone.neutral
-          ? scheme.surfaceContainerHigh
-          : container(hueFor(tone));
-
-  /// Solid fill for a [tone] (progress bars, dots).
-  Color fillFor(StatusTone tone, ColorScheme scheme) => switch (tone) {
-        StatusTone.neutral => scheme.onSurfaceVariant,
-        StatusTone.accent => accent,
-        _ => inkFor(tone, scheme),
-      };
-
-  @override
-  AppPalette copyWith({List<Color>? series}) => AppPalette(
-        accent: accent,
-        onAccent: onAccent,
-        accentInk: accentInk,
-        infoInk: infoInk,
-        successInk: successInk,
-        warningInk: warningInk,
-        dangerInk: dangerInk,
-        ink: ink,
-        onInk: onInk,
-        containers: containers,
-        onContainer: onContainer,
-        canvas: canvas,
-        series: series ?? this.series,
-      );
-
-  @override
-  AppPalette lerp(ThemeExtension<AppPalette>? other, double t) {
-    if (other is! AppPalette) return this;
-    Color l(Color a, Color b) => Color.lerp(a, b, t)!;
-    return AppPalette(
-      accent: l(accent, other.accent),
-      onAccent: l(onAccent, other.onAccent),
-      accentInk: l(accentInk, other.accentInk),
-      infoInk: l(infoInk, other.infoInk),
-      successInk: l(successInk, other.successInk),
-      warningInk: l(warningInk, other.warningInk),
-      dangerInk: l(dangerInk, other.dangerInk),
-      ink: l(ink, other.ink),
-      onInk: l(onInk, other.onInk),
-      containers: {
-        for (final h in Hue.values) h: l(containers[h]!, other.containers[h]!),
-      },
-      onContainer: l(onContainer, other.onContainer),
-      canvas: l(canvas, other.canvas),
-      series: [
-        for (var i = 0; i < math.min(series.length, other.series.length); i++)
-          l(series[i], other.series[i]),
-      ],
-    );
-  }
-}
-
-/// Compatibility view for older `context.status` call sites.
-class StatusColors {
-  final Color good, goodContainer, warn, warnContainer, bad, badContainer;
-  final Color info, infoContainer;
-  const StatusColors({
-    required this.good,
-    required this.goodContainer,
-    required this.warn,
-    required this.warnContainer,
-    required this.bad,
-    required this.badContainer,
-    required this.info,
-    required this.infoContainer,
-  });
-
-  factory StatusColors.fromPalette(AppPalette p) => StatusColors(
-        good: p.successInk,
-        goodContainer: p.successTint,
-        warn: p.warningInk,
-        warnContainer: p.warningTint,
-        bad: p.dangerInk,
-        badContainer: p.dangerTint,
-        info: p.infoInk,
-        infoContainer: p.infoTint,
-      );
-}
-
-extension StatusX on BuildContext {
-  AppPalette get palette => Theme.of(this).extension<AppPalette>()!;
-  StatusColors get status => StatusColors.fromPalette(palette);
-  ColorScheme get scheme => Theme.of(this).colorScheme;
-  TextTheme get text => Theme.of(this).textTheme;
-}
-
-/// WCAG contrast ratio between two colours.
-double contrastRatio(Color a, Color b) {
-  final la = a.computeLuminance();
-  final lb = b.computeLuminance();
-  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
-}
-
-/// Near-black or white — whichever reads better on [fill].
-Color onColor(Color fill) {
-  const dark = Color(0xFF15161A);
-  return contrastRatio(dark, fill) >= contrastRatio(Colors.white, fill)
-      ? dark
-      : Colors.white;
-}
-
-/// Backwards-compatible name for [onColor].
-Color onAccent(Color accent) => onColor(accent);
-
-/// Darken (on light surfaces) or lighten (on dark ones) [base] until it reaches
-/// [min] contrast against [surface], keeping its hue.
-Color readableInk(Color base, Color surface, {double min = 4.5}) {
-  if (contrastRatio(base, surface) >= min) return base;
-  final hsl = HSLColor.fromColor(base);
-  final darken = surface.computeLuminance() > 0.5;
-  var l = hsl.lightness;
-  var c = base;
-  for (var i = 0; i < 60 && contrastRatio(c, surface) < min; i++) {
-    l = (darken ? l - 0.0125 : l + 0.0125).clamp(0.0, 1.0);
-    c = hsl.withLightness(l).toColor();
-  }
-  return c;
-}
-
-/// An opaque soft tint of [base] over [surface].
-Color tintOf(Color base, Color surface, {double alpha = 0.12}) =>
-    Color.alphaBlend(base.withValues(alpha: alpha), surface);
 
 class AppTheme {
   static const fontFamily = 'Google Sans Flex';
@@ -434,11 +181,11 @@ class AppTheme {
     scheme = scheme.copyWith(
       primary: p.accent,
       onPrimary: p.onAccent,
-      primaryContainer: p.accentTint,
+      primaryContainer: p.container(Hue.peach),
       onPrimaryContainer: p.onContainer,
       secondary: info,
       onSecondary: onColor(info),
-      secondaryContainer: p.infoTint,
+      secondaryContainer: p.container(Hue.sky),
       onSecondaryContainer: p.onContainer,
       tertiary: p.container(Hue.lavender),
       onTertiary: p.onContainer,
@@ -446,9 +193,9 @@ class AppTheme {
       onTertiaryContainer: p.onContainer,
       error: p.dangerInk,
       onError: onColor(p.dangerInk),
-      errorContainer: p.dangerTint,
+      errorContainer: p.container(Hue.rose),
       onErrorContainer: p.onContainer,
-      inversePrimary: p.accentTint,
+      inversePrimary: p.container(Hue.peach),
     );
 
     final base = ThemeData(
@@ -742,6 +489,3 @@ class AppTheme {
     );
   }
 }
-
-/// Tabular figures for numbers that should align in columns.
-const tabularFigures = [FontFeature.tabularFigures()];

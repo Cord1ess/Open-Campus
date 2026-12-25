@@ -2,44 +2,49 @@ import 'dart:convert';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Optionally remembers the user's UCAM credentials ON THIS DEVICE ONLY, for a
-/// limited window (default 30 days), so they don't have to retype them every
-/// launch. This is purely local convenience — credentials are written to the
-/// platform secure store (Keychain / Keystore / encrypted web store), never
-/// sent anywhere except to log in, and never stored on our servers. The user
-/// opts in with a checkbox; logging out or letting it expire clears it.
+/// Remembers the user's UCAM login on this device, if they opted in, so they
+/// don't have to retype it. It is only ever sent to log in, and is gone after
+/// [lifetime], counted from when it was last typed.
 class CredentialStore {
+  CredentialStore({this.enabled = true});
+
+  /// When false nothing is saved, and anything saved earlier is deleted on the
+  /// next [read].
+  final bool enabled;
+
+  static const lifetime = Duration(days: 30);
   static const _key = 'oc_saved_credentials';
   final _storage = const FlutterSecureStorage();
 
-  /// Persist credentials with an expiry [days] from now.
-  Future<void> save(String studentId, String password,
-      {int days = 30}) async {
-    final expiry = DateTime.now().add(Duration(days: days));
-    final blob = jsonEncode({
-      'id': studentId,
-      'pw': password,
-      'exp': expiry.millisecondsSinceEpoch,
-    });
-    await _storage.write(key: _key, value: blob);
+  Future<void> save(String studentId, String password) async {
+    if (!enabled) return;
+    await _storage.write(
+        key: _key,
+        value: jsonEncode({
+          'id': studentId,
+          'pw': password,
+          'exp': DateTime.now().add(lifetime).millisecondsSinceEpoch,
+        }));
   }
 
-  /// Returns saved (id, password) if present and not expired, else null.
-  /// Expired entries are cleared lazily on read.
+  /// The saved login, or null if there is none, it has expired or it can't be
+  /// read.
   Future<({String id, String password})?> read() async {
     try {
+      if (!enabled) {
+        await clear();
+        return null;
+      }
       final blob = await _storage.read(key: _key);
       if (blob == null || blob.isEmpty) return null;
       final map = jsonDecode(blob) as Map<String, dynamic>;
-      final exp = map['exp'] as int?;
-      if (exp == null ||
-          DateTime.now().millisecondsSinceEpoch > exp) {
+      final expiry = map['exp'] as int?;
+      if (expiry == null || DateTime.now().millisecondsSinceEpoch > expiry) {
         await clear();
         return null;
       }
       return (id: map['id'] as String, password: map['pw'] as String);
     } catch (_) {
-      // Corrupt blob or storage failure — treat as nothing saved.
       return null;
     }
   }

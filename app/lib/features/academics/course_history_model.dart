@@ -1,9 +1,6 @@
 // Course history model — mirrors GET /student/course-history.
 
-double? _numN(dynamic v) => v is num
-    ? v.toDouble()
-    : (v is String ? double.tryParse(v.replaceAll(',', '')) : null);
-String? _strN(dynamic v) => v?.toString();
+import '../../core/json/json_read.dart';
 
 class HistoryCourse {
   final String? trimester;
@@ -25,24 +22,14 @@ class HistoryCourse {
   });
 
   factory HistoryCourse.fromJson(Map<String, dynamic> j) => HistoryCourse(
-        trimester: _strN(j['trimester']),
-        courseCode: _strN(j['course_code']),
-        courseName: _strN(j['course_name']),
-        credit: _numN(j['credit']),
-        grade: _strN(j['grade']),
-        point: _numN(j['point']),
+        trimester: readString(j['trimester']),
+        courseCode: readString(j['course_code']),
+        courseName: readString(j['course_name']),
+        credit: readDouble(j['credit']),
+        grade: readString(j['grade']),
+        point: readDouble(j['point']),
         isRunning: j['is_running'] == true,
       );
-
-  Map<String, dynamic> toJson() => {
-        'trimester': trimester,
-        'course_code': courseCode,
-        'course_name': courseName,
-        'credit': credit,
-        'grade': grade,
-        'point': point,
-        'is_running': isRunning,
-      };
 }
 
 class TrimesterGpa {
@@ -54,18 +41,11 @@ class TrimesterGpa {
   const TrimesterGpa({this.trimester, this.credit, this.gpa, this.cgpa});
 
   factory TrimesterGpa.fromJson(Map<String, dynamic> j) => TrimesterGpa(
-        trimester: _strN(j['trimester']),
-        credit: _numN(j['credit']),
-        gpa: _numN(j['gpa']),
-        cgpa: _numN(j['cgpa']),
+        trimester: readString(j['trimester']),
+        credit: readDouble(j['credit']),
+        gpa: readDouble(j['gpa']),
+        cgpa: readDouble(j['cgpa']),
       );
-
-  Map<String, dynamic> toJson() => {
-        'trimester': trimester,
-        'credit': credit,
-        'gpa': gpa,
-        'cgpa': cgpa,
-      };
 }
 
 class CourseHistoryData {
@@ -110,34 +90,15 @@ class CourseHistoryData {
 
   factory CourseHistoryData.fromJson(Map<String, dynamic> j) =>
       CourseHistoryData(
-        program: _strN(j['program']),
-        batch: _strN(j['batch']),
-        cgpa: _numN(j['cgpa']),
-        degreeRequirement: _numN(j['degree_requirement']),
-        completedCredits: _numN(j['completed_credits']),
-        attemptedCredits: _numN(j['attempted_credits']),
-        waivedCredits: _numN(j['waived_credits']),
-        probation: _strN(j['probation']),
-        courses: ((j['courses'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => HistoryCourse.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-        trimesterGpas: ((j['trimester_gpas'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => TrimesterGpa.fromJson(e.cast<String, dynamic>()))
-            .toList(),
+        program: readString(j['program']),
+        batch: readString(j['batch']),
+        cgpa: readDouble(j['cgpa']),
+        degreeRequirement: readDouble(j['degree_requirement']),
+        completedCredits: readDouble(j['completed_credits']),
+        attemptedCredits: readDouble(j['attempted_credits']),
+        waivedCredits: readDouble(j['waived_credits']),
+        probation: readString(j['probation']),
+        courses: readList(j['courses'], HistoryCourse.fromJson),
+        trimesterGpas: readList(j['trimester_gpas'], TrimesterGpa.fromJson),
       );
-
-  Map<String, dynamic> toJson() => {
-        'program': program,
-        'batch': batch,
-        'cgpa': cgpa,
-        'degree_requirement': degreeRequirement,
-        'completed_credits': completedCredits,
-        'attempted_credits': attemptedCredits,
-        'waived_credits': waivedCredits,
-        'probation': probation,
-        'courses': courses.map((e) => e.toJson()).toList(),
-        'trimester_gpas': trimesterGpas.map((e) => e.toJson()).toList(),
-      };
 }

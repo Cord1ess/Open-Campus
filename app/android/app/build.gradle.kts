@@ -7,17 +7,20 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// Load a real release keystore from android/key.properties if present (NOT
-// committed). Without it, the release build falls back to the debug key so
-// `flutter run --release` still works locally — but such an APK must NOT be
-// published. Create key.properties (storeFile/storePassword/keyAlias/keyPassword)
-// to produce a distributable, properly-signed release.
+// Release builds are signed with the keystore described in android/key.properties
+// (storeFile/storePassword/keyAlias/keyPassword; never committed). Without it they
+// fail, so an APK signed with the public debug key can't be handed out by accident.
+// To try a release build locally, allow the debug key with the Gradle property
+// allowDebugSigning=true, e.g. the environment variable
+// ORG_GRADLE_PROJECT_allowDebugSigning=true.
 val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 if (hasReleaseKeystore) {
-    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+    FileInputStream(keystorePropertiesFile).use { keystoreProperties.load(it) }
 }
+val allowDebugSigning =
+    providers.gradleProperty("allowDebugSigning").orNull.toBoolean()
 
 android {
     namespace = "com.cord1ess.opencampus"
@@ -25,6 +28,8 @@ android {
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        // Required by flutter_local_notifications.
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -50,13 +55,10 @@ android {
 
     buildTypes {
         release {
-            // Use the real release keystore when configured (key.properties);
-            // otherwise fall back to debug keys so `flutter run --release` works
-            // locally. A debug-signed APK must NOT be distributed.
-            signingConfig = if (hasReleaseKeystore) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKeystore -> signingConfigs.getByName("release")
+                allowDebugSigning -> signingConfigs.getByName("debug")
+                else -> null
             }
         }
     }
@@ -66,6 +68,21 @@ kotlin {
     compilerOptions {
         jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
     }
+}
+
+if (!hasReleaseKeystore && !allowDebugSigning) {
+    tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+        doFirst {
+            throw GradleException(
+                "No release keystore: create android/key.properties, or set " +
+                    "ORG_GRADLE_PROJECT_allowDebugSigning=true for a local test build.",
+            )
+        }
+    }
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }
 
 flutter {

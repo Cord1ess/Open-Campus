@@ -26,10 +26,6 @@ class ApiConfig {
   static const bool _useLocal =
       bool.fromEnvironment('OC_LOCAL', defaultValue: false);
 
-  /// Retained for the login screen's setup check. Always false now that there's
-  /// a real hosted default.
-  static bool get missing => false;
-
   static String get baseUrl {
     // 1. Explicit host override always wins.
     if (_override.isNotEmpty) return _override;

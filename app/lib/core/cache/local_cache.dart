@@ -2,27 +2,38 @@ import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// On-device last-view cache.
+/// On-device last-view cache: the last successful payload per resource and when
+/// it was fetched, so the app opens instantly and still works offline. The
+/// server stores nothing.
 ///
-/// The SERVER stores nothing — this is the only place data rests, and it's on
-/// the user's own device. We keep the last successful payload per resource plus
-/// when it was fetched, so the app launches instantly and can show a
-/// "last seen" date if the live fetch fails. Cleared on logout.
+/// Student data is kept apart from shared public data (catalog, calendar): it is
+/// stamped with the account it belongs to and is wiped on logout.
 class LocalCache {
-  static const _prefix = 'oc_cache_';
+  // The version is part of the prefix: bump it when the stored shape changes, and
+  // list the old prefix as legacy so its entries are cleaned up.
+  static const _studentPrefix = 'oc_v2_student_';
+  static const _sharedPrefix = 'oc_v2_shared_';
+  static const _legacyPrefix = 'oc_cache_';
+  static const _ownerKey = 'oc_v2_owner';
 
-  Future<void> put(String resource, Map<String, dynamic> json) async {
+  static String _key(String resource, bool shared) =>
+      '${shared ? _sharedPrefix : _studentPrefix}$resource';
+
+  Future<void> put(String resource, Map<String, dynamic> json,
+      {bool shared = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    final entry = {
-      'fetched_at': DateTime.now().toIso8601String(),
-      'data': json,
-    };
-    await prefs.setString('$_prefix$resource', jsonEncode(entry));
+    await prefs.setString(
+        _key(resource, shared),
+        jsonEncode({
+          'fetched_at': DateTime.now().toIso8601String(),
+          'data': json,
+        }));
   }
 
-  Future<CachedEntry?> get(String resource) async {
+  /// The stored entry, or null if there is none or it can't be read.
+  Future<CachedEntry?> get(String resource, {bool shared = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString('$_prefix$resource');
+    final raw = prefs.getString(_key(resource, shared));
     if (raw == null) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
@@ -35,47 +46,77 @@ class LocalCache {
     }
   }
 
-  /// True if ANY resource has a cached copy — i.e. this isn't the user's very
-  /// first launch. Lets the launch flow skip the blocking bootstrap and render
-  /// the shell instantly (cards hydrate live behind their cached data).
-  Future<bool> hasAny() async {
+  Future<void> remove(String resource, {bool shared = false}) async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getKeys().any((k) => k.startsWith(_prefix));
+    await prefs.remove(_key(resource, shared));
   }
 
-  /// A summary of what's currently stored on the device — how many resources are
-  /// cached, roughly how many bytes they occupy, and the most-recent fetch time.
-  /// Used by the Settings page to show the user what's stored and when it last
-  /// synced, before they choose to clear it.
+  /// Whether any student data is stored, i.e. there is something to show before
+  /// the first live fetch.
+  Future<bool> hasStudentData() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getKeys().any((k) => k.startsWith(_studentPrefix));
+  }
+
+  Future<bool> isOwnedBy(String account) async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getString(_ownerKey) == account;
+  }
+
+  /// Make [account] the owner of the student cache, first wiping anything that
+  /// belongs to someone else (or to nobody known). Returns whether it was taken
+  /// over from another account.
+  Future<bool> claim(String account) async {
+    final prefs = await SharedPreferences.getInstance();
+    final previous = prefs.getString(_ownerKey);
+    if (previous == account) return false;
+    await clearStudentData();
+    await prefs.setString(_ownerKey, account);
+    return previous != null;
+  }
+
   Future<CacheSummary> summary() async {
     final prefs = await SharedPreferences.getInstance();
-    final keys = prefs.getKeys().where((k) => k.startsWith(_prefix));
     var count = 0;
     var bytes = 0;
     DateTime? newest;
-    for (final k in keys) {
+    for (final k in prefs.getKeys().where(_isEntry)) {
       final raw = prefs.getString(k);
       if (raw == null) continue;
       count++;
       bytes += raw.length;
-      try {
-        final m = jsonDecode(raw) as Map<String, dynamic>;
-        final at = DateTime.parse(m['fetched_at'] as String);
-        if (newest == null || at.isAfter(newest)) newest = at;
-      } catch (_) {/* ignore malformed entry in the summary */}
+      final at = _fetchedAt(raw);
+      if (at != null && (newest == null || at.isAfter(newest))) newest = at;
     }
     return CacheSummary(resourceCount: count, bytes: bytes, lastSynced: newest);
   }
 
-  /// Wipe all cached data (called on logout, and from Settings → Clear cached
-  /// data). The server stores nothing, so this removes the only copy of the
-  /// user's data that exists anywhere off UCAM.
-  Future<void> clearAll() async {
+  Future<void> clearStudentData() => _clear((k) =>
+      k == _ownerKey ||
+      k.startsWith(_studentPrefix) ||
+      k.startsWith(_legacyPrefix));
+
+  /// Wipe everything, public data included (Settings → Clear cached data). The
+  /// owner stamp stays: the account hasn't changed.
+  Future<void> clearAll() => _clear(_isEntry);
+
+  static bool _isEntry(String k) =>
+      k.startsWith(_studentPrefix) || k.startsWith(_sharedPrefix);
+
+  static Future<void> _clear(bool Function(String key) test) async {
     final prefs = await SharedPreferences.getInstance();
-    final keys = prefs.getKeys().where((k) => k.startsWith(_prefix)).toList();
-    for (final k in keys) {
+    for (final k in prefs.getKeys().where(test).toList()) {
       await prefs.remove(k);
     }
+  }
+
+  static final _fetchedAtField = RegExp(r'"fetched_at":"([^"]+)"');
+
+  /// Reads the timestamp without decoding the whole (possibly large) payload.
+  static DateTime? _fetchedAt(String raw) {
+    final m = _fetchedAtField
+        .firstMatch(raw.length > 100 ? raw.substring(0, 100) : raw);
+    return m == null ? null : DateTime.tryParse(m.group(1)!);
   }
 }
 

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
@@ -7,7 +9,6 @@ import '../common/course_names.dart';
 import 'image_export.dart';
 import 'schedule_calendar.dart';
 import 'section_catalog_model.dart';
-import 'section_widgets.dart';
 import 'simulator_engine.dart';
 
 /// Full-screen detail for one built schedule: status, the weekly calendar grid
@@ -30,41 +31,62 @@ class ScheduleDetailPage extends StatefulWidget {
 }
 
 class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
-  final _calKey = GlobalKey();
   bool _exporting = false;
 
   Future<void> _export() async {
-    final messenger = ScaffoldMessenger.of(context);
     setState(() => _exporting = true);
-    await Future<void>.delayed(const Duration(milliseconds: 30));
-    var ok = false;
-    final ctx = _calKey.currentContext;
-    if (ctx != null && ctx.mounted) {
-      final b = ctx.findRenderObject() as RenderRepaintBoundary?;
-      if (b != null) {
-        ok = await exportBoundaryPng(b,
-            filename:
-                'open-campus-schedule-${widget.rank}-${widget.trimester ?? "cal"}.png');
-      }
-    }
+    final ok = await _exportImage();
     if (!mounted) return;
     setState(() => _exporting = false);
-    messenger.showSnackBar(SnackBar(
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
       content: Text(ok
           ? 'Calendar image saved.'
           : 'Couldn’t export. Try a screenshot instead.'),
     ));
   }
 
+  /// Draws the card once more, outside the screen and wide enough for every
+  /// day: on a phone the one on the page shows only part of the week.
+  Future<bool> _exportImage() async {
+    final key = GlobalKey();
+    final width = math.max(
+        math.min(Breakpoints.width(context), Breakpoints.contentMaxWidth),
+        ScheduleCalendarView.fullWidth(widget.candidate) + Spacing.md * 2);
+    final theme = Theme.of(context);
+    final entry = OverlayEntry(
+      builder: (_) => Positioned(
+        left: -width - 100,
+        top: 0,
+        width: width,
+        child: ExcludeSemantics(
+          child: Theme(
+            data: theme,
+            child: RepaintBoundary(key: key, child: _card()),
+          ),
+        ),
+      ),
+    );
+    Overlay.of(context).insert(entry);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final boundary = key.currentContext?.findRenderObject();
+      return boundary is RenderRepaintBoundary &&
+          await exportBoundaryPng(boundary,
+              filename: 'open-campus-schedule-${widget.rank}-'
+                  '${widget.trimester ?? "cal"}.png');
+    } finally {
+      entry
+        ..remove()
+        ..dispose();
+    }
+  }
+
+  Widget _card() =>
+      _CalendarCard(candidate: widget.candidate, trimester: widget.trimester);
+
   @override
   Widget build(BuildContext context) {
     final c = widget.candidate;
-
-    // Course legend order = the calendar's first-seen colour assignment.
-    final courseOrder = <String, String>{}; // code -> name
-    for (final p in c.picks) {
-      courseOrder.putIfAbsent(p.formalCode, () => p.courseName ?? p.formalCode);
-    }
 
     return PageScaffold(
       title: 'Schedule ${widget.rank}',
@@ -82,30 +104,7 @@ class _ScheduleDetailPageState extends State<ScheduleDetailPage> {
         gap: Spacing.lg,
         children: [
           Reveal(child: _StatusHeader(c)),
-          Reveal(
-            index: 1,
-            child: RepaintBoundary(
-              key: _calKey,
-              child: Panel(
-                padding: const EdgeInsets.all(Spacing.md),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(
-                      height: 460,
-                      child: ScheduleCalendarView(candidate: c),
-                    ),
-                    const SizedBox(height: Spacing.md),
-                    _Legend(courseOrder: courseOrder),
-                    const SizedBox(height: Spacing.xs),
-                    Text('Open Campus · ${widget.trimester ?? "schedule"}',
-                        style: context.text.labelSmall
-                            ?.copyWith(color: context.scheme.onSurfaceVariant)),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          Reveal(index: 1, child: _card()),
           const SizedBox(height: Spacing.sm),
           Reveal(index: 2, child: _ClassList(c)),
           if (c.sacrifices.isNotEmpty)
@@ -150,27 +149,61 @@ class _StatusHeader extends StatelessWidget {
   }
 }
 
-class _Legend extends StatelessWidget {
-  final Map<String, String> courseOrder;
-  const _Legend({required this.courseOrder});
+/// The weekly calendar with its course legend: what gets exported as an image.
+class _CalendarCard extends StatelessWidget {
+  final ScheduleCandidate candidate;
+  final String? trimester;
+  const _CalendarCard({required this.candidate, required this.trimester});
 
   @override
   Widget build(BuildContext context) {
-    final series = context.palette.series;
-    var i = 0;
+    return Panel(
+      padding: const EdgeInsets.all(Spacing.md),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 460),
+            child: ScheduleCalendarView(candidate: candidate),
+          ),
+          const SizedBox(height: Spacing.md),
+          _Legend(candidate),
+          const SizedBox(height: Spacing.xs),
+          Text('Open Campus · ${trimester ?? "schedule"}',
+              style: context.text.labelSmall
+                  ?.copyWith(color: context.scheme.onSurfaceVariant)),
+        ],
+      ),
+    );
+  }
+}
+
+class _Legend extends StatelessWidget {
+  final ScheduleCandidate candidate;
+  const _Legend(this.candidate);
+
+  @override
+  Widget build(BuildContext context) {
+    final names = {
+      for (final p in candidate.picks.reversed)
+        p.formalCode: p.courseName ?? p.formalCode,
+    };
     return Wrap(
       spacing: Spacing.lg,
       runSpacing: Spacing.xs,
       children: [
-        for (final entry in courseOrder.entries)
+        for (final MapEntry(key: code, value: color)
+            in courseColors(context, candidate).entries)
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              StatusDot(series[i++ % series.length], size: 10),
+              StatusDot(color, size: 10),
               const SizedBox(width: Spacing.xs + Spacing.xxs),
-              Text(entry.value,
-                  style: context.text.labelMedium
-                      ?.copyWith(color: context.scheme.onSurface)),
+              Flexible(
+                child: Text(names[code]!,
+                    style: context.text.labelMedium
+                        ?.copyWith(color: context.scheme.onSurface)),
+              ),
             ],
           ),
       ],

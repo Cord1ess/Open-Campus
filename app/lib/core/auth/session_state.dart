@@ -1,24 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-/// App-wide session liveness.
+/// Whether the backend still has a live UCAM session for us.
 ///
-///   active   — our token resolves to a live UCAM session.
-///   expired  — the backend returned 409 on some call: the upstream UCAM session
-///              died. This is a GLOBAL signal, flipped the instant ANY request
-///              sees a 409, so the whole app can react at once (a blocking
-///              re-login overlay) instead of each screen discovering it on its
-///              own and meanwhile showing stale cached data.
+/// Flipped to [expired] when any request gets a confirmed 409 that couldn't be
+/// renewed, so the whole app reacts at once (a blocking re-login overlay).
 enum SessionStatus { active, expired }
 
 class SessionController extends StateNotifier<SessionStatus> {
   SessionController() : super(SessionStatus.active);
 
-  /// Flip to expired. Idempotent — safe to call from many providers at once.
+  /// Idempotent — safe to call from many requests at once.
   void markExpired() {
     if (state != SessionStatus.expired) state = SessionStatus.expired;
   }
 
-  /// Reset to active (after a successful re-login, or a fresh login/logout).
   void reset() {
     if (state != SessionStatus.active) state = SessionStatus.active;
   }
@@ -28,3 +23,8 @@ final sessionProvider =
     StateNotifierProvider<SessionController, SessionStatus>((ref) {
   return SessionController();
 });
+
+/// Bumped every time the app changes hands (sign-out, new login). Every
+/// provider holding student data watches it, so nothing of one student is left
+/// in memory for the next, and requests still in flight are ignored.
+final sessionEpochProvider = StateProvider<int>((_) => 0);

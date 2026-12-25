@@ -27,16 +27,13 @@ class _AttendancePageState extends ConsumerState<AttendancePage> {
 
   @override
   Widget build(BuildContext context) {
-    final attendance = ref.watch(attendanceProvider);
-    void reload() => ref.read(attendanceProvider.notifier).load(force: true);
     return PageScaffold(
       title: 'Attendance',
-      onRefresh: () => ref.read(attendanceProvider.notifier).load(force: true),
-      body: ResourceBody<AttendanceData>(
-        state: attendance,
+      onRefresh: () => ref.refreshAll([attendanceProvider]),
+      body: ResourceView(
+        provider: attendanceProvider,
         loadingLabel: 'Loading your attendance…',
         errorTitle: 'Couldn’t load attendance',
-        onRetry: reload,
         builder: (d) => _AttendanceBody(
           data: d,
           filter: _filter,

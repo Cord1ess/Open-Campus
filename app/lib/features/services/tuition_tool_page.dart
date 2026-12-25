@@ -13,51 +13,25 @@ import 'tool_scaffold.dart';
 
 /// Tuition Fee Tool — Auto (your real UCAM bill) + Manual (estimate from
 /// inputs).
-class TuitionToolPage extends ConsumerStatefulWidget {
+class TuitionToolPage extends StatelessWidget {
   const TuitionToolPage({super.key});
 
   @override
-  ConsumerState<TuitionToolPage> createState() => _TuitionToolPageState();
-}
-
-class _TuitionToolPageState extends ConsumerState<TuitionToolPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(billProvider.notifier).ensureLoaded();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ToolScaffold(
-      title: 'Tuition Fee Tool',
-      builder: (context, mode) =>
-          mode == ToolMode.auto ? const _AutoTuition() : const _ManualTuition(),
-    );
-  }
+  Widget build(BuildContext context) => ToolScaffold(
+        title: 'Tuition Fee Tool',
+        auto: ResourceView(
+          provider: billProvider,
+          loadingLabel: 'Loading your bill…',
+          errorTitle: 'Couldn’t load your bill',
+          builder: _AutoTuitionBody.new,
+        ),
+        manual: const _ManualTuition(),
+      );
 }
 
 // ===========================================================================
 // AUTO — the student's real billed breakdown from UCAM.
 // ===========================================================================
-class _AutoTuition extends ConsumerWidget {
-  const _AutoTuition();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(billProvider);
-    return ResourceBody<BillData>(
-      state: state,
-      loadingLabel: 'Loading your bill…',
-      errorTitle: 'Couldn’t load your bill',
-      onRetry: () => ref.read(billProvider.notifier).load(force: true),
-      builder: (d) => _AutoTuitionBody(d),
-    );
-  }
-}
-
 class _AutoTuitionBody extends ConsumerWidget {
   final BillData bill;
   const _AutoTuitionBody(this.bill);
@@ -66,18 +40,19 @@ class _AutoTuitionBody extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final p = context.palette;
     // Total paid stays masked until revealed with the eye toggle.
-    final paidShown =
-        ref.watch(revealedSecretsProvider).contains(Secrets.totalPaid);
+    final paidShown = ref.watch(revealedSecretsProvider
+        .select((shown) => shown.contains(Secrets.totalPaid)));
     final billed = bill.totalBilled ?? 0;
-    final discount = bill.totalDiscount ?? 0;
+    final waived = bill.waived ?? 0;
     final paid = bill.totalPaid ?? 0;
     final balance = bill.balance ?? 0;
     final term = bill.currentTrimester;
 
-    // Current-trimester fee lines (charges only, not payments).
-    final termItems = term == null
-        ? <BillItem>[]
-        : bill.items.where((i) => i.trimester == term && !i.isPayment).toList();
+    // This trimester's charges and waivers, without payments.
+    final termItems = [
+      for (final i in bill.items)
+        if (term != null && i.trimester?.trim() == term && !i.isPayment) i,
+    ];
 
     final summary = Section(
       title: 'Account summary',
@@ -86,10 +61,10 @@ class _AutoTuitionBody extends ConsumerWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             KeyValueRow(label: 'Total billed', value: formatBdt(billed)),
-            if (discount > 0)
+            if (waived > 0)
               KeyValueRow(
                   label: 'Discounts / waivers',
-                  value: '−${formatBdt(discount)}',
+                  value: '−${formatBdt(waived)}',
                   valueColor: p.successInk),
             Padding(
               padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
@@ -161,7 +136,7 @@ class _AutoTuitionBody extends ConsumerWidget {
       ]),
       DataUsedPanel(rows: [
         ('Total billed (all trimesters)', formatBdt(billed)),
-        ('Total discount', formatBdt(discount)),
+        ('Total discount', formatBdt(waived)),
         ('Total paid', paidShown ? formatBdt(paid) : '••••'),
         (
           balance >= 0 ? 'Outstanding balance' : 'Advance balance',
@@ -191,6 +166,7 @@ class _AutoTuitionBody extends ConsumerWidget {
   }
 }
 
+/// A charge with its waiver underneath, or a waiver on a line of its own.
 class _BillRow extends StatelessWidget {
   final BillItem item;
   const _BillRow(this.item);
@@ -198,56 +174,45 @@ class _BillRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = context.palette;
-    final net = (item.amount ?? 0) - (item.discount ?? 0);
-    final hasDiscount = (item.discount ?? 0) > 0;
-    final isCourse = item.courseCode != null;
-    final extra = [
-      if (item.feeType != null && item.feeType != item.courseCode)
-        item.feeType!,
-      if (item.credit != null) '${item.credit!.toStringAsFixed(1)} cr',
-    ].join(' · ');
+    final code = item.courseCode;
     final amount = Column(
       crossAxisAlignment: CrossAxisAlignment.end,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(formatBdt(net),
+        Text(
+            item.isAdjustment
+                ? '−${formatBdt(item.waiver)}'
+                : formatBdt(item.netCharge),
             style: context.text.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600, fontFeatures: tabularFigures)),
-        if (hasDiscount)
-          Text('−${formatBdt(item.discount!)}',
+                color: item.isAdjustment ? p.successInk : null,
+                fontWeight: FontWeight.w600,
+                fontFeatures: tabularFigures)),
+        if (!item.isAdjustment && item.waiver > 0)
+          Text('−${formatBdt(item.waiver)}',
               style: context.text.labelSmall?.copyWith(
                   color: p.successInk, fontFeatures: tabularFigures)),
       ],
     );
-    if (!isCourse) {
+    if (code == null) {
       return ListRow(
         icon: AppIcons.dues,
         hue: Hue.lemon,
-        title: item.feeType ?? 'Fee',
+        title: item.feeType ?? (item.isAdjustment ? 'Waiver' : 'Fee'),
         trailing: amount,
       );
     }
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.lg + 4, vertical: 10),
-        child: Row(
-          children: [
-            const IconTile(AppIcons.course, hue: Hue.peach),
-            const SizedBox(width: Spacing.md + 2),
-            Expanded(
-              child: CourseName(
-                code: item.courseCode!,
-                extra: extra.isEmpty ? null : extra,
-                titleStyle: context.text.bodyLarge
-                    ?.copyWith(fontWeight: FontWeight.w500),
-              ),
-            ),
-            const SizedBox(width: Spacing.md),
-            amount,
-          ],
-        ),
+    final extra = [
+      if (item.feeType != null && item.feeType != code) item.feeType!,
+      if (item.credit != null) '${item.credit!.toStringAsFixed(1)} cr',
+    ].join(' · ');
+    return RowFrame(
+      leading: const IconTile(AppIcons.course, hue: Hue.peach),
+      trailing: amount,
+      child: CourseName(
+        code: code,
+        extra: extra,
+        titleStyle:
+            context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
       ),
     );
   }

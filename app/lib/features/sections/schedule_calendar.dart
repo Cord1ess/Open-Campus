@@ -1,55 +1,63 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
+import '../../shared/widgets.dart';
 import 'section_catalog_model.dart';
 import 'simulator_engine.dart';
+
+/// One colour per course of a schedule, by code, in the order the courses were
+/// picked. The calendar and its legend both use it.
+Map<String, Color> courseColors(
+    BuildContext context, ScheduleCandidate candidate) {
+  final series = context.palette.series;
+  final colors = <String, Color>{};
+  for (final pick in candidate.picks) {
+    colors.putIfAbsent(
+        pick.formalCode, () => series[colors.length % series.length]);
+  }
+  return colors;
+}
 
 /// Weekly calendar grid of one built schedule: days are columns, time runs
 /// down, each class is a block positioned/sized by its real start/end time.
 ///
 /// Block top = (start - dayStart) and height = duration on one minutes-per-
-/// pixel scale, so overlaps and gaps are truthful. Colours come from the theme
-/// palette's series, assigned per course in first-seen order (the legend in
-/// schedule_detail_page uses the same rule).
+/// pixel scale, so overlaps and gaps are truthful. As tall as the day is long;
+/// scrolls sideways when the columns don't fit.
 class ScheduleCalendarView extends StatelessWidget {
   final ScheduleCandidate candidate;
-  final String? title;
-
-  const ScheduleCalendarView({super.key, required this.candidate, this.title});
+  const ScheduleCalendarView({super.key, required this.candidate});
 
   static const _minPerPx = 1.6; // vertical scale: minutes per logical pixel
   static const _hourLabelW = 44.0; // left gutter for hour labels
   static const _headerH = 34.0; // day-name header height
   static const _pad = 6.0;
+  static const _minColumnW = 96.0;
+
+  /// The narrowest width that shows every day of [candidate] at once.
+  static double fullWidth(ScheduleCandidate candidate) =>
+      _hourLabelW + _minColumnW * _daysOf(_meetingsOf(candidate)).length;
+
+  static List<_Meeting> _meetingsOf(ScheduleCandidate candidate) => [
+        for (final pick in candidate.picks)
+          for (final slot in pick.section.schedule)
+            if ((slot.startMin, slot.endMin) case (final start?, final end?))
+              _Meeting(pick, slot.day, start, end),
+      ];
+
+  static List<String> _daysOf(List<_Meeting> meetings) =>
+      {for (final m in meetings) m.day}.toList()
+        ..sort((a, b) => weekdayRank(a).compareTo(weekdayRank(b)));
 
   @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
-    final series = context.palette.series;
+    final meetings = _meetingsOf(candidate);
+    final days = _daysOf(meetings);
 
-    final meetings = <_Meeting>[];
-    for (final pick in candidate.picks) {
-      final s = pick.section;
-      for (final slot in s.schedule) {
-        final start = slot.startMin, end = slot.endMin;
-        if (start == null || end == null) continue;
-        meetings.add(_Meeting(
-          day: slot.day,
-          startMin: start,
-          endMin: end,
-          courseName: pick.courseName ?? pick.formalCode,
-          courseCode: pick.formalCode,
-          section: s.section,
-          faculty: s.facultyName ?? s.facultyCode,
-          room: s.room,
-        ));
-      }
-    }
-
-    final dayset = meetings.map((m) => m.day).toSet().toList()
-      ..sort((a, b) => weekdayRank(a).compareTo(weekdayRank(b)));
-
-    if (dayset.isEmpty) {
+    if (days.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(Spacing.xl),
@@ -60,249 +68,221 @@ class ScheduleCalendarView extends StatelessWidget {
       );
     }
 
-    var minStart =
-        meetings.map((m) => m.startMin).reduce((a, b) => a < b ? a : b);
-    var maxEnd = meetings.map((m) => m.endMin).reduce((a, b) => a > b ? a : b);
-    minStart = (minStart ~/ 60) * 60;
-    maxEnd = ((maxEnd + 59) ~/ 60) * 60;
-    final totalMin = maxEnd - minStart;
-    final gridH = totalMin / _minPerPx;
-
-    // Stable per-course colour (same course = same colour), first-seen order.
-    final courseColors = <String, Color>{};
-    var ci = 0;
-    for (final m in meetings) {
-      courseColors.putIfAbsent(
-          m.courseCode, () => series[ci++ % series.length]);
-    }
+    // Whole hours around the first and last class.
+    final from = meetings.map((m) => m.startMin).reduce(math.min) ~/ 60 * 60;
+    final to = (meetings.map((m) => m.endMin).reduce(math.max) + 59) ~/ 60 * 60;
+    final colors = courseColors(context, candidate);
 
     return LayoutBuilder(builder: (context, constraints) {
-      final avail = constraints.maxWidth - _hourLabelW;
-      const minCol = 96.0;
-      final colW = (avail / dayset.length).clamp(minCol, 240.0);
-      final gridW = _hourLabelW + colW * dayset.length;
-
-      final grid = SizedBox(
-        width: gridW,
-        height: _headerH + gridH + _pad * 2,
-        child: Stack(
-          children: [
-            ..._hourLines(
-                context, minStart, maxEnd, gridW, colW, dayset.length),
-            for (var d = 0; d < dayset.length; d++)
-              Positioned(
-                left: _hourLabelW + d * colW,
-                top: 0,
-                width: colW,
-                height: _headerH,
-                child: Center(
-                  child: Text(_shortDay(dayset[d]),
-                      style: context.text.titleSmall
-                          ?.copyWith(color: scheme.onSurface)),
-                ),
-              ),
-            for (final placed in _layoutLanes(meetings, dayset))
-              _positionedBlock(
-                context,
-                placed.meeting,
-                dayIndex: dayset.indexOf(placed.meeting.day),
-                colW: colW,
-                minStart: minStart,
-                color: courseColors[placed.meeting.courseCode]!,
-                lane: placed.lane,
-                laneCount: placed.laneCount,
-              ),
-          ],
-        ),
-      );
-
+      final colW = ((constraints.maxWidth - _hourLabelW) / days.length)
+          .clamp(_minColumnW, 240.0);
+      final gridW = _hourLabelW + colW * days.length;
       return SingleChildScrollView(
         scrollDirection: Axis.horizontal,
-        child: grid,
-      );
-    });
-  }
-
-  List<Widget> _hourLines(BuildContext context, int minStart, int maxEnd,
-      double gridW, double colW, int dayCount) {
-    final scheme = context.scheme;
-    final lines = <Widget>[];
-    for (var t = minStart; t <= maxEnd; t += 60) {
-      final y = _headerH + _pad + (t - minStart) / _minPerPx;
-      lines.add(Positioned(
-        left: 0,
-        top: y,
-        width: gridW,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: _hourLabelW,
-              child: Text(
-                to12h('${(t ~/ 60).toString().padLeft(2, '0')}:00')
-                    .replaceAll(':00', ''),
-                textAlign: TextAlign.right,
-                style: context.text.labelSmall
-                    ?.copyWith(color: scheme.onSurfaceVariant),
-              ),
-            ),
-            const SizedBox(width: Spacing.xs),
-            Expanded(child: Container(height: 1, color: scheme.outlineVariant)),
-          ],
-        ),
-      ));
-    }
-    return lines;
-  }
-
-  Widget _positionedBlock(
-    BuildContext context,
-    _Meeting m, {
-    required int dayIndex,
-    required double colW,
-    required int minStart,
-    required Color color,
-    int lane = 0,
-    int laneCount = 1,
-  }) {
-    final top = _headerH + _pad + (m.startMin - minStart) / _minPerPx;
-    final rawH = (m.endMin - m.startMin) / _minPerPx;
-    final height = rawH.clamp(16.0, 100000.0);
-    final fg = onColor(color);
-    final compact = height < 46;
-
-    final laneW = (colW - 4) / laneCount;
-    final left = _hourLabelW + dayIndex * colW + 2 + lane * laneW;
-
-    final small = context.text.labelSmall;
-
-    return Positioned(
-      left: left,
-      top: top,
-      width: laneW - (laneCount > 1 ? 2 : 0),
-      height: (height - 2).clamp(14.0, 100000.0),
-      child: Container(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.xs + Spacing.xxs, vertical: Spacing.xs),
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(Radii.xs),
-        ),
-        child: ClipRect(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+        child: SizedBox(
+          width: gridW,
+          height: _headerH + (to - from) / _minPerPx + _pad * 2,
+          child: Stack(
             children: [
-              Text(
-                m.courseName,
-                maxLines: compact ? 1 : 2,
-                overflow: TextOverflow.ellipsis,
-                style: small?.copyWith(
-                    color: fg, fontWeight: FontWeight.w600, height: 1.1),
-              ),
-              if (!compact) ...[
-                if (m.section != null) ...[
-                  const SizedBox(height: 1),
-                  Text('Sec ${m.section}',
-                      style: small?.copyWith(color: fg, height: 1.1)),
-                ],
-                const Spacer(),
-                Text(
-                  '${to12h(_mm(m.startMin))}–${to12h(_mm(m.endMin))}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: small?.copyWith(
-                      color: fg, height: 1.1, fontFeatures: tabularFigures),
+              for (var t = from; t <= to; t += 60)
+                Positioned(
+                  left: 0,
+                  top: _y(t, from),
+                  width: gridW,
+                  child: _HourLine(t),
                 ),
+              for (final (d, day) in days.indexed) ...[
+                Positioned(
+                  left: _hourLabelW + d * colW,
+                  top: 0,
+                  width: colW,
+                  height: _headerH,
+                  child: Center(
+                    child: Text(shortDay(day),
+                        style: context.text.titleSmall
+                            ?.copyWith(color: scheme.onSurface)),
+                  ),
+                ),
+                for (final placed in _layoutLanes(
+                    [for (final m in meetings) if (m.day == day) m]))
+                  _block(placed,
+                      left: _hourLabelW + d * colW + 2,
+                      width: colW - 4,
+                      from: from,
+                      color: colors[placed.meeting.pick.formalCode]!),
               ],
             ],
           ),
         ),
-      ),
+      );
+    });
+  }
+
+  static double _y(int minutes, int from) =>
+      _headerH + _pad + (minutes - from) / _minPerPx;
+
+  Widget _block(
+    _PlacedMeeting placed, {
+    required double left,
+    required double width,
+    required int from,
+    required Color color,
+  }) {
+    final m = placed.meeting;
+    final laneW = width / placed.laneCount;
+    final height = (m.endMin - m.startMin) / _minPerPx;
+    return Positioned(
+      left: left + placed.lane * laneW,
+      top: _y(m.startMin, from),
+      width: laneW - (placed.laneCount > 1 ? 2 : 0),
+      height: math.max(height - 2, 14),
+      child: _ClassBlock(m, color: color),
     );
   }
 
-  static String _mm(int minutes) {
-    final h = (minutes ~/ 60).toString().padLeft(2, '0');
-    final m = (minutes % 60).toString().padLeft(2, '0');
-    return '$h:$m';
-  }
-
-  static String _shortDay(String day) =>
-      day.length >= 3 ? day.substring(0, 3) : day;
-
-  /// Assign each meeting a lane within its day so overlapping classes render
+  /// Give each of a day's [meetings] a lane so overlapping classes render
   /// side-by-side (the clash case). Non-overlapping classes get lane 0 of 1.
-  static List<_PlacedMeeting> _layoutLanes(
-      List<_Meeting> meetings, List<String> dayset) {
+  static List<_PlacedMeeting> _layoutLanes(List<_Meeting> meetings) {
+    final sorted = [...meetings]
+      ..sort((a, b) => a.startMin.compareTo(b.startMin));
     final placed = <_PlacedMeeting>[];
-    for (final day in dayset) {
-      final dayMeetings = meetings.where((m) => m.day == day).toList()
-        ..sort((a, b) => a.startMin.compareTo(b.startMin));
-      var i = 0;
-      while (i < dayMeetings.length) {
-        var clusterEnd = dayMeetings[i].endMin;
-        var j = i + 1;
-        while (j < dayMeetings.length && dayMeetings[j].startMin < clusterEnd) {
-          if (dayMeetings[j].endMin > clusterEnd) {
-            clusterEnd = dayMeetings[j].endMin;
-          }
-          j++;
-        }
-        final cluster = dayMeetings.sublist(i, j);
-        final laneEnds = <int>[];
-        final laneOf = <int>[];
-        for (final m in cluster) {
-          var lane = -1;
-          for (var l = 0; l < laneEnds.length; l++) {
-            if (m.startMin >= laneEnds[l]) {
-              lane = l;
-              break;
-            }
-          }
-          if (lane == -1) {
-            lane = laneEnds.length;
-            laneEnds.add(m.endMin);
-          } else {
-            laneEnds[lane] = m.endMin;
-          }
-          laneOf.add(lane);
-        }
-        final laneCount = laneEnds.length;
-        for (var k = 0; k < cluster.length; k++) {
-          placed.add(_PlacedMeeting(cluster[k], laneOf[k], laneCount));
-        }
-        i = j;
+    var i = 0;
+    while (i < sorted.length) {
+      // A cluster: classes that overlap at least one other in the run.
+      var clusterEnd = sorted[i].endMin;
+      var j = i + 1;
+      while (j < sorted.length && sorted[j].startMin < clusterEnd) {
+        clusterEnd = math.max(clusterEnd, sorted[j].endMin);
+        j++;
       }
+      final cluster = sorted.sublist(i, j);
+      final laneEnds = <int>[];
+      final lanes = [
+        for (final m in cluster)
+          () {
+            var lane = laneEnds.indexWhere((end) => m.startMin >= end);
+            if (lane < 0) {
+              lane = laneEnds.length;
+              laneEnds.add(0);
+            }
+            laneEnds[lane] = m.endMin;
+            return lane;
+          }(),
+      ];
+      for (final (k, m) in cluster.indexed) {
+        placed.add(_PlacedMeeting(m, lanes[k], laneEnds.length));
+      }
+      i = j;
     }
     return placed;
   }
 }
 
+class _HourLine extends StatelessWidget {
+  final int minutes;
+  const _HourLine(this.minutes);
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.scheme;
+    return Row(
+      children: [
+        SizedBox(
+          width: ScheduleCalendarView._hourLabelW,
+          child: Text(
+            _clock(minutes).replaceAll(':00', ''),
+            textAlign: TextAlign.right,
+            style: context.text.labelSmall
+                ?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+        ),
+        const SizedBox(width: Spacing.xs),
+        Expanded(child: Container(height: 1, color: scheme.outlineVariant)),
+      ],
+    );
+  }
+}
+
+/// A class on the calendar. It shows what fits: the time always has priority
+/// over the section and a second line of the name.
+class _ClassBlock extends StatelessWidget {
+  final _Meeting m;
+  final Color color;
+  const _ClassBlock(this.m, {required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    const lineHeight = 1.1;
+    final style = (context.text.labelSmall ?? const TextStyle())
+        .copyWith(color: onColor(color), height: lineHeight);
+    final lineH = (MediaQuery.textScalerOf(context)
+                .scale(style.fontSize ?? 11) *
+            lineHeight)
+        .ceilToDouble();
+    final section = m.pick.section.section;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(
+          horizontal: Spacing.xs + Spacing.xxs, vertical: Spacing.xs),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(Radii.xs),
+      ),
+      child: LayoutBuilder(builder: (context, c) {
+        final lines = c.maxHeight ~/ lineH;
+        final showTime = lines >= 2;
+        final showSection = section != null && lines >= 3;
+        final nameLines =
+            lines - (showTime ? 1 : 0) - (showSection ? 1 : 0) >= 2 ? 2 : 1;
+        return ClipRect(
+          child: OverflowBox(
+            // A very short class may not even fit its name.
+            alignment: Alignment.topLeft,
+            maxHeight: math.max(c.maxHeight, lineH + 1),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  m.pick.courseName ?? m.pick.formalCode,
+                  maxLines: nameLines,
+                  overflow: TextOverflow.ellipsis,
+                  style: style.copyWith(fontWeight: FontWeight.w600),
+                ),
+                if (showSection)
+                  Text('Sec $section', maxLines: 1, style: style),
+                if (showTime) ...[
+                  const Spacer(),
+                  Text(
+                    '${_clock(m.startMin)}–${_clock(m.endMin)}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: style.copyWith(fontFeatures: tabularFigures),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// "8:30 AM" for minutes since midnight.
+String _clock(int minutes) => to12h('${minutes ~/ 60}:${minutes % 60}');
+
 class _PlacedMeeting {
   final _Meeting meeting;
   final int lane;
   final int laneCount;
-  _PlacedMeeting(this.meeting, this.lane, this.laneCount);
+  const _PlacedMeeting(this.meeting, this.lane, this.laneCount);
 }
 
+/// One weekly class time of a picked section.
 class _Meeting {
+  final PickedSection pick;
   final String day;
   final int startMin;
   final int endMin;
-  final String courseName;
-  final String courseCode;
-  final String? section;
-  final String? faculty;
-  final String? room;
-
-  _Meeting({
-    required this.day,
-    required this.startMin,
-    required this.endMin,
-    required this.courseName,
-    required this.courseCode,
-    required this.section,
-    required this.faculty,
-    required this.room,
-  });
+  const _Meeting(this.pick, this.day, this.startMin, this.endMin);
 }

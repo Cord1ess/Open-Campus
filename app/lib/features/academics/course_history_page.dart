@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/domain/term_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../common/course_names.dart';
@@ -10,55 +11,34 @@ import 'course_history_model.dart';
 
 /// Course Grades: degree standing + every course grouped by trimester (newest
 /// first) with grade badges. Data from /student/course-history.
-class CourseHistoryPage extends ConsumerStatefulWidget {
+class CourseHistoryPage extends ConsumerWidget {
   const CourseHistoryPage({super.key});
 
   @override
-  ConsumerState<CourseHistoryPage> createState() => _CourseHistoryPageState();
-}
-
-class _CourseHistoryPageState extends ConsumerState<CourseHistoryPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(courseHistoryProvider.notifier).ensureLoaded();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(courseHistoryProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     return PageScaffold(
       title: 'Course Grades',
-      onRefresh: () =>
-          ref.read(courseHistoryProvider.notifier).load(force: true),
-      body: ResourceBody<CourseHistoryData>(
-        state: state,
+      onRefresh: () => ref.refreshAll([courseHistoryProvider]),
+      body: ResourceView(
+        provider: courseHistoryProvider,
         loadingLabel: 'Loading your course history…',
         errorTitle: 'Couldn’t load course grades',
-        onRetry: () => ref.read(courseHistoryProvider.notifier).load(),
-        builder: (d) => _Content(d),
+        builder: _Content.new,
       ),
     );
   }
 }
 
-class _Content extends StatelessWidget {
+class _Content extends ConsumerWidget {
   final CourseHistoryData d;
   const _Content(this.d);
 
   @override
-  Widget build(BuildContext context) {
-    // Newest trimester first, by the numeric term code (e.g. 261 > 253) so the
-    // order doesn't depend on how UCAM happened to list the courses.
-    int code(String t) {
-      final m = RegExp(r'\d+').firstMatch(t);
-      return m != null ? (int.tryParse(m.group(0)!) ?? -1) : -1;
-    }
-
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Newest trimester first, by term code, so the order doesn't depend on how
+    // UCAM happened to list the courses.
     final groups = d.byTrimester.entries.toList()
-      ..sort((x, y) => code(y.key).compareTo(code(x.key)));
+      ..sort((x, y) => termCode(y.key).compareTo(termCode(x.key)));
     final gpaByTrimester = {
       for (final g in d.trimesterGpas) g.trimester: g.gpa,
     };
@@ -66,11 +46,14 @@ class _Content extends StatelessWidget {
       return const EmptyState(
           icon: AppIcons.grades, title: 'No course history yet');
     }
+    // Past CGPAs give the current one away, so they hide together.
+    final cgpaShown = ref.watch(revealedSecretsProvider
+        .select((shown) => shown.contains(Secrets.cgpa)));
     // Term GPA / CGPA trend, oldest first.
     final terms = [
       for (final g in d.trimesterGpas)
         if (g.trimester != null && (g.gpa != null || g.cgpa != null)) g,
-    ]..sort((x, y) => code(x.trimester!).compareTo(code(y.trimester!)));
+    ]..sort((x, y) => termCode(x.trimester).compareTo(termCode(y.trimester)));
     final p = context.palette;
 
     return Stacked(
@@ -91,32 +74,29 @@ class _Content extends StatelessWidget {
                       color: p.infoInk,
                       values: [for (final t in terms) t.gpa],
                     ),
-                    ChartSeries(
-                      name: 'CGPA',
-                      color: p.accent,
-                      values: [for (final t in terms) t.cgpa],
-                    ),
+                    if (cgpaShown)
+                      ChartSeries(
+                        name: 'CGPA',
+                        color: p.accent,
+                        values: [for (final t in terms) t.cgpa],
+                      ),
                   ],
                 ),
               ),
             ),
           ),
-        ResponsiveGrid(
-          maxColumns: 2,
-          stretch: false,
+        LazyGrid(
           spacing: Spacing.xl,
           runSpacing: Spacing.xl,
-          children: [
-            for (final (i, entry) in groups.indexed)
-              Reveal(
-                index: i + 3,
-                child: _TrimesterGroup(
-                  trimester: entry.key,
-                  courses: entry.value,
-                  gpa: gpaByTrimester[entry.key],
-                ),
-              ),
-          ],
+          itemCount: groups.length,
+          itemBuilder: (_, i) => Reveal(
+            index: Reveal.firstScreen(i, after: 3),
+            child: _TrimesterGroup(
+              trimester: groups[i].key,
+              courses: groups[i].value,
+              gpa: gpaByTrimester[groups[i].key],
+            ),
+          ),
         ),
       ],
     );
@@ -198,7 +178,6 @@ class _StandingPanel extends StatelessWidget {
     final p = context.palette;
     final remainingTrimesters = _remainingTrimesters(d);
     final avgPerTrimester = _avgPerTrimester(d);
-    const kMaxTrimesters = _kMaxTrimesters;
 
     final hasHeader =
         d.program != null || d.batch != null || d.probation != null;
@@ -297,7 +276,7 @@ class _StandingPanel extends StatelessWidget {
             Text(
               'Average ${avgPerTrimester.toStringAsFixed(1)} credits per '
               'trimester over your next $remainingTrimesters to graduate within '
-              '$kMaxTrimesters trimesters.',
+              '$_kMaxTrimesters trimesters.',
               style: context.text.bodySmall,
             ),
           ],
@@ -355,33 +334,26 @@ class _CourseRow extends StatelessWidget {
     final cr = c.credit != null
         ? '${c.credit!.toStringAsFixed(c.credit! % 1 == 0 ? 0 : 1)} cr'
         : null;
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.lg + 4, vertical: 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: CourseName(
-                code: c.courseCode ?? '—',
-                title: c.courseName,
-                extra: cr,
-                titleStyle: context.text.bodyLarge
-                    ?.copyWith(fontWeight: FontWeight.w600),
-              ),
-            ),
-            const SizedBox(width: Spacing.md),
-            if (!c.isRunning && c.point != null) ...[
-              Text(c.point!.toStringAsFixed(2),
-                  style: context.text.labelMedium?.copyWith(
-                      color: context.scheme.onSurfaceVariant,
-                      fontFeatures: tabularFigures)),
-              const SizedBox(width: Spacing.sm),
-            ],
-            _gradeBadge(c),
+    return RowFrame(
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (!c.isRunning && c.point != null) ...[
+            Text(c.point!.toStringAsFixed(2),
+                style: context.text.labelMedium?.copyWith(
+                    color: context.scheme.onSurfaceVariant,
+                    fontFeatures: tabularFigures)),
+            const SizedBox(width: Spacing.sm),
           ],
-        ),
+          _gradeBadge(c),
+        ],
+      ),
+      child: CourseName(
+        code: c.courseCode ?? '—',
+        title: c.courseName,
+        extra: cr,
+        titleStyle:
+            context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w600),
       ),
     );
   }

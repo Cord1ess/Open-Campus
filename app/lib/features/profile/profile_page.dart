@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/avatar.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_controller.dart';
+import '../auth/password_note.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/home_model.dart';
 import 'settings_sections.dart';
@@ -41,9 +42,7 @@ class ProfilePage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
-    final homeState = ref.watch(homeProvider);
-    final home =
-        homeState is ResData<HomeSummary> ? homeState.loaded.data : null;
+    final home = ref.watch(homeProvider).dataOrNull;
     final avatar = ref.watch(avatarProvider).value;
     // Prefer the roll scraped from the home page; fall back to the auth roll
     // (which is empty right after a restored session until home loads).
@@ -56,12 +55,12 @@ class ProfilePage extends ConsumerWidget {
         _IdentityPanel(home: home, roll: roll, avatarBytes: avatar);
     final personal =
         home != null && _hasBio(home) ? _PersonalSection(home) : null;
-    const privacy = InfoNote(
+    final privacy = InfoNote(
       icon: AppIcons.privacy,
       text:
-          'Your UCAM password is never stored and our servers keep no copy of '
-          'your data; the app caches your last view on this device only, and '
-          'logging out clears it.',
+          '${ref.watch(passwordNoteProvider)} Our servers keep no copy of your '
+          'data; the app saves your last view on this device only, and logging '
+          'out clears it.',
     );
     final logout = Align(
       alignment: Alignment.centerLeft,
@@ -158,19 +157,10 @@ class _IdentityPanel extends StatelessWidget {
             child: Stack(
               alignment: Alignment.center,
               children: [
-                ExcludeSemantics(
-                  child: IdleSpin(
-                    period: const Duration(seconds: 26),
-                    child: Container(
-                      width: 84,
-                      height: 84,
-                      decoration: ShapeDecoration(
-                        color: p.accent,
-                        shape: const ExpressiveShapeBorder(
-                            ExpressiveShapeKind.cookie),
-                      ),
-                    ),
-                  ),
+                SpinningShape(
+                  size: 84,
+                  color: p.accent,
+                  period: const Duration(seconds: 26),
                 ),
                 Avatar(bytes: avatarBytes, radius: 32),
               ],

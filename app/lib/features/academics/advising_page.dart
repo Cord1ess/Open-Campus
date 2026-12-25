@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/domain/course_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../common/coming_soon_page.dart';
@@ -12,34 +13,19 @@ import 'advising_model.dart';
 /// Pre-advising: the courses offered for next-term registration, with the ones
 /// you've already taken marked inline. Pre-advising itself happens on UCAM (we
 /// don't do it in-app), so there's a direct link out.
-class AdvisingPage extends ConsumerStatefulWidget {
+class AdvisingPage extends ConsumerWidget {
   const AdvisingPage({super.key});
 
   @override
-  ConsumerState<AdvisingPage> createState() => _AdvisingPageState();
-}
-
-class _AdvisingPageState extends ConsumerState<AdvisingPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(advisingProvider.notifier).ensureLoaded();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(advisingProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     return PageScaffold(
       title: 'Pre-Advising',
-      onRefresh: () => ref.read(advisingProvider.notifier).load(force: true),
-      body: ResourceBody<AdvisingData>(
-        state: state,
+      onRefresh: () => ref.refreshAll([advisingProvider]),
+      body: ResourceView(
+        provider: advisingProvider,
         loadingLabel: 'Loading offered courses…',
         errorTitle: 'Couldn’t load pre-advising',
-        onRetry: () => ref.read(advisingProvider.notifier).load(force: true),
-        builder: (d) => _Content(d),
+        builder: _Content.new,
       ),
     );
   }
@@ -79,16 +65,14 @@ class _Content extends StatelessWidget {
       );
     }
 
-    // Taken course codes (normalised) so offered ones can be marked inline.
     final takenCodes = {
       for (final c in d.taken)
-        if (c.code != null) _norm(c.code!),
+        if (c.code != null) normalizeCourseCode(c.code!),
     };
+    bool isTaken(OfferedCourse c) =>
+        c.code != null && takenCodes.contains(normalizeCourseCode(c.code!));
     final offered = d.offered;
-    final takenInOffered = offered
-        .where((c) => c.code != null && takenCodes.contains(_norm(c.code!)))
-        .length;
-    final remaining = offered.length - takenInOffered;
+    final remaining = offered.where((c) => !isTaken(c)).length;
 
     final available = offered.isEmpty
         ? null
@@ -97,12 +81,7 @@ class _Content extends StatelessWidget {
             trailing: Text('$remaining new · ${offered.length} total'),
             child: RowGroup(
               children: [
-                for (final c in offered)
-                  _CourseRow(
-                    c,
-                    taken:
-                        c.code != null && takenCodes.contains(_norm(c.code!)),
-                  ),
+                for (final c in offered) _CourseRow(c, taken: isTaken(c)),
               ],
             ),
           );
@@ -120,9 +99,6 @@ class _Content extends StatelessWidget {
       Reveal(index: 1, child: body),
     ]);
   }
-
-  static String _norm(String code) =>
-      code.toUpperCase().replaceAll(RegExp(r'\s+'), '');
 }
 
 class _CourseRow extends StatelessWidget {
@@ -144,29 +120,15 @@ class _CourseRow extends StatelessWidget {
         : (c.mandatory
             ? const StatusBadge('Required', tone: StatusTone.accent)
             : null);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.lg + 4, vertical: 10),
-        child: Row(
-          children: [
-            Expanded(
-              child: CourseName(
-                code: c.code ?? '—',
-                title: c.title,
-                extra: extra,
-                titleStyle: context.text.bodyLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                    color: taken ? scheme.onSurfaceVariant : null),
-              ),
-            ),
-            if (badge != null) ...[
-              const SizedBox(width: Spacing.md),
-              badge,
-            ],
-          ],
-        ),
+    return RowFrame(
+      trailing: badge,
+      child: CourseName(
+        code: c.code ?? '—',
+        title: c.title,
+        extra: extra,
+        titleStyle: context.text.bodyLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+            color: taken ? scheme.onSurfaceVariant : null),
       ),
     );
   }

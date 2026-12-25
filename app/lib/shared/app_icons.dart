@@ -31,16 +31,13 @@ class AppIcons {
   static const fyp = Icons.groups_outlined;
   static const transcript = Icons.description_outlined;
   static const degree = Icons.workspace_premium_outlined;
-  static const credits = Icons.library_books_outlined;
   static const course = Icons.menu_book_outlined;
-  static const lab = Icons.science_outlined;
 
   // Finance.
   static const dues = Icons.receipt_outlined;
   static const payments = Icons.receipt_long_outlined;
   static const invoices = Icons.request_quote_outlined;
   static const pay = Icons.payment_outlined;
-  static const installments = Icons.payments_outlined;
   static const waiver = Icons.percent_outlined;
 
   // Services / tools.
@@ -55,13 +52,11 @@ class AppIcons {
 
   // People / identity.
   static const profile = Icons.person_outline;
-  static const advisor = Icons.support_agent_outlined;
   static const settings = Icons.settings_outlined;
   static const logout = Icons.logout;
   static const id = Icons.badge_outlined;
   static const email = Icons.mail_outline;
   static const phone = Icons.call_outlined;
-  static const room = Icons.meeting_room_outlined;
   static const birthday = Icons.cake_outlined;
   static const bloodGroup = Icons.bloodtype_outlined;
   static const family = Icons.family_restroom_outlined;
@@ -77,21 +72,18 @@ class AppIcons {
   static const chevron = Icons.chevron_right;
   static const chevronLeft = Icons.chevron_left;
   static const back = Icons.arrow_back;
-  static const forward = Icons.arrow_forward;
   static const external = Icons.open_in_new;
   static const export = Icons.ios_share_outlined;
   static const download = Icons.download_outlined;
-  static const expand = Icons.expand_more;
-  static const filter = Icons.filter_list;
   static const check = Icons.check;
-  static const selected = Icons.check_circle;
-  static const unselected = Icons.radio_button_unchecked;
   static const visibility = Icons.visibility_outlined;
   static const visibilityOff = Icons.visibility_off_outlined;
   static const delete = Icons.delete_outline;
-  static const reminder = Icons.notifications_outlined;
   static const reminderOn = Icons.notifications_active_outlined;
   static const time = Icons.schedule_outlined;
+  static const showValues = Icons.pin_outlined;
+  static const lineChart = Icons.show_chart;
+  static const barChart = Icons.bar_chart;
   static const today = Icons.today_outlined;
   static const upcoming = Icons.event_outlined;
 
@@ -106,7 +98,6 @@ class AppIcons {
   static const pending = Icons.hourglass_empty;
   static const server = Icons.dns_outlined;
   static const storage = Icons.sd_storage_outlined;
-  static const appearance = Icons.palette_outlined;
   static const update = Icons.system_update_alt_outlined;
   static const code = Icons.code;
   static const link = Icons.link;

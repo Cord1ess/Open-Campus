@@ -16,7 +16,6 @@ class StatBlock extends StatelessWidget {
   final String? note;
   final Color? valueColor;
   final bool large;
-  final CrossAxisAlignment align;
   final VoidCallback? onTap;
   final Hue? hue;
   final String? secretId;
@@ -30,7 +29,6 @@ class StatBlock extends StatelessWidget {
     this.note,
     this.valueColor,
     this.large = false,
-    this.align = CrossAxisAlignment.start,
     this.onTap,
     this.hue,
     this.secretId,
@@ -75,7 +73,7 @@ class StatBlock extends StatelessWidget {
     }
 
     return Column(
-      crossAxisAlignment: align,
+      crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
         Text(label,
@@ -87,9 +85,7 @@ class StatBlock extends StatelessWidget {
           height: lineH,
           child: FittedBox(
             fit: BoxFit.scaleDown,
-            alignment: align == CrossAxisAlignment.end
-                ? Alignment.centerRight
-                : Alignment.centerLeft,
+            alignment: Alignment.centerLeft,
             child: valueWidget,
           ),
         ),

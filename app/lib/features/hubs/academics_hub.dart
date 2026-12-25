@@ -13,8 +13,6 @@ import '../academics/uiu_notices_page.dart';
 import '../dashboard/attendance_page.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/dashboard_widgets.dart';
-import '../dashboard/home_model.dart';
-import '../dashboard/models.dart';
 import '../dashboard/results_page.dart';
 import '../sections/your_sections_page.dart';
 import 'hub_page.dart';
@@ -24,15 +22,9 @@ class AcademicsHub extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final home = ref.watch(homeProvider);
-    final attendance = ref.watch(attendanceProvider);
-    final h = home is ResData<HomeSummary> ? home.loaded.data : null;
-    final a =
-        attendance is ResData<AttendanceData> ? attendance.loaded.data : null;
+    final h = ref.watch(homeProvider).dataOrNull;
+    final a = ref.watch(attendanceProvider).dataOrNull;
     final att = a != null ? overallAttendancePct(a) : null;
-
-    void go(BuildContext c, Widget page) =>
-        Navigator.of(c).push(appRoute(page));
 
     return HubPage(
       title: 'Academics',
@@ -62,25 +54,25 @@ class AcademicsHub extends ConsumerWidget {
             icon: AppIcons.results,
             title: 'Results',
             subtitle: 'Semester GPA and CGPA',
-            onTap: (c) => go(c, const ResultsPage()),
+            onTap: (c) => c.push(const ResultsPage()),
           ),
           HubFeature(
             icon: AppIcons.attendance,
             title: 'Attendance',
             subtitle: 'Per-course attendance and marks lost',
-            onTap: (c) => go(c, const AttendancePage()),
+            onTap: (c) => c.push(const AttendancePage()),
           ),
           HubFeature(
             icon: AppIcons.marks,
             title: 'Course Marks',
             subtitle: 'Item-wise marks per course',
-            onTap: (c) => go(c, const MarksPage()),
+            onTap: (c) => c.push(const MarksPage()),
           ),
           HubFeature(
             icon: AppIcons.grades,
             title: 'Course Grades',
             subtitle: 'Every course, grade and credit',
-            onTap: (c) => go(c, const CourseHistoryPage()),
+            onTap: (c) => c.push(const CourseHistoryPage()),
           ),
         ]),
         HubGroup('Schedule', [
@@ -88,25 +80,25 @@ class AcademicsHub extends ConsumerWidget {
             icon: AppIcons.routine,
             title: 'Class Routine',
             subtitle: 'Weekly timetable',
-            onTap: (c) => go(c, const ClassRoutinePage()),
+            onTap: (c) => c.push(const ClassRoutinePage()),
           ),
           HubFeature(
             icon: AppIcons.exams,
             title: 'Exam Schedule',
             subtitle: 'Published exam routines',
-            onTap: (c) => go(c, const ExamRoutinePage()),
+            onTap: (c) => c.push(const ExamRoutinePage()),
           ),
           HubFeature(
             icon: AppIcons.calendar,
             title: 'Academic Calendar',
             subtitle: 'Term dates and reminders',
-            onTap: (c) => go(c, const CalendarPage()),
+            onTap: (c) => c.push(const CalendarPage()),
           ),
           HubFeature(
             icon: AppIcons.notices,
             title: 'Notices',
             subtitle: 'Latest UIU notices',
-            onTap: (c) => go(c, const UiuNoticesPage()),
+            onTap: (c) => c.push(const UiuNoticesPage()),
           ),
         ]),
         HubGroup('Registration', [
@@ -114,13 +106,13 @@ class AcademicsHub extends ConsumerWidget {
             icon: AppIcons.advising,
             title: 'Pre-Advising',
             subtitle: 'Courses offered next term',
-            onTap: (c) => go(c, const AdvisingPage()),
+            onTap: (c) => c.push(const AdvisingPage()),
           ),
           HubFeature(
             icon: AppIcons.sections,
             title: 'Section Selection',
             subtitle: 'Sections, faculty and schedule planner',
-            onTap: (c) => go(c, const YourSectionsPage()),
+            onTap: (c) => c.push(const YourSectionsPage()),
           ),
           const HubFeature(
             icon: AppIcons.courseRequests,

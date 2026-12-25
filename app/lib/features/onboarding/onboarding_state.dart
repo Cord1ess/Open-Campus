@@ -23,9 +23,11 @@ class OnboardingController extends StateNotifier<bool?> {
   }
 
   Future<void> complete() async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool(_key, true);
     state = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_key, true);
+    } catch (_) {/* shown again next time; must not block the app now */}
   }
 }
 

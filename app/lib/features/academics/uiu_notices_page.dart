@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
@@ -36,15 +35,6 @@ class _UiuNoticesPageState extends ConsumerState<UiuNoticesPage> {
     super.dispose();
   }
 
-  Future<void> _open(String url) async {
-    final ok =
-        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open the notice.')));
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final async = ref.watch(uiuNoticesProvider(_page));
@@ -66,7 +56,8 @@ class _UiuNoticesPageState extends ConsumerState<UiuNoticesPage> {
           data: (data) => _NoticesList(
             key: ValueKey('page-${data.page}'),
             data: data,
-            onOpen: _open,
+            onOpen: (url) => openExternal(context, url,
+                failure: 'Could not open the notice.'),
             onPage: (p) => _goTo(p, data.totalPages),
           ),
         ),

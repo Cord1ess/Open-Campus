@@ -1,59 +1,34 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/domain/term_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../common/course_names.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
 import 'bill_model.dart';
-import 'bill_page.dart' show bdt;
+import 'bill_totals.dart';
 
 /// Payment History — totals, a billed/paid/waived chart by trimester, then
 /// every trimester (newest first) as one date-descending statement of bills
 /// and payments, with the term's subtotals.
-class PaymentHistoryPage extends ConsumerStatefulWidget {
+class PaymentHistoryPage extends ConsumerWidget {
   const PaymentHistoryPage({super.key});
 
   @override
-  ConsumerState<PaymentHistoryPage> createState() => _PaymentHistoryPageState();
-}
-
-class _PaymentHistoryPageState extends ConsumerState<PaymentHistoryPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(billProvider.notifier).ensureLoaded();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = ref.watch(billProvider);
+  Widget build(BuildContext context, WidgetRef ref) {
     return PageScaffold(
       title: 'Payment History',
-      onRefresh: () => ref.read(billProvider.notifier).load(force: true),
-      body: ResourceBody<BillData>(
-        state: state,
+      onRefresh: () => ref.refreshAll([billProvider]),
+      body: ResourceView(
+        provider: billProvider,
         loadingLabel: 'Loading your statement…',
-        onRetry: () => ref.read(billProvider.notifier).load(force: true),
-        builder: (d) => _Content(d),
+        builder: _Content.new,
       ),
     );
   }
 }
-
-/// Compact money for chart axes ("৳26k", "৳1.2M").
-String _compact(double v) {
-  final a = v.abs();
-  if (a >= 1000000) return '৳${(v / 1000000).toStringAsFixed(1)}M';
-  if (a >= 1000) return '৳${(v / 1000).toStringAsFixed(0)}k';
-  return '৳${v.toStringAsFixed(0)}';
-}
-
-/// Strips a leading "[261] " term code from a trimester label.
-String _termLabel(String t) => t.replaceFirst(RegExp(r'^\[\d+\]\s*'), '');
 
 ({double billed, double paid, double waived}) _totals(List<BillItem> items) {
   // Sum by kind so adjustments (waivers) aren't miscounted as charges.
@@ -65,7 +40,7 @@ String _termLabel(String t) => t.replaceFirst(RegExp(r'^\[\d+\]\s*'), '');
       case BillKind.payment:
         paid += (i.payment ?? 0).abs();
       case BillKind.adjustment:
-        waived += (i.discount ?? 0).abs();
+        waived += i.waiver;
     }
   }
   return (billed: billed, paid: paid, waived: waived);
@@ -85,78 +60,50 @@ class _Content extends StatelessWidget {
     // Newest term first; within a term one date-descending stream of bills and
     // payments. Payments carry no term and are assigned to the trimester they
     // chronologically follow (see BillData.statementByTrimester).
-    final groups = d.statementByTrimester;
-    final oldestFirst = groups.entries.toList().reversed.toList();
+    final groups = d.statementByTrimester.entries.toList();
+    final oldestFirst = groups.reversed.toList();
     final perTerm = [for (final e in oldestFirst) _totals(e.value)];
-    final waived = d.totalDiscount != null && d.totalDiscount != 0
-        ? d.totalDiscount!.abs()
-        : null;
 
-    final sections = <Widget>[
-      StatStrip(items: [
-        StatBlock(
-          label: 'Total billed',
-          value: bdt(d.totalBilled),
-          numeric: d.totalBilled,
-          format: bdt,
-          hue: Hue.peach,
-        ),
-        StatBlock(
-          label: 'Total paid',
-          value: bdt(d.totalPaid),
-          secretId: d.totalPaid != null ? Secrets.totalPaid : null,
-          hue: Hue.mint,
-        ),
-        StatBlock(
-          label: 'Waived',
-          value: waived != null ? bdt(waived) : '—',
-          numeric: waived,
-          format: bdt,
-          hue: Hue.sky,
-        ),
-      ]),
+    return Stacked(children: [
+      Reveal(child: BillTotals(d)),
       if (oldestFirst.length >= 2)
-        Section(
-          title: 'By trimester',
-          child: Panel(
-            child: TrendChart(
-              initialMode: ChartMode.bars,
-              format: _compact,
-              labels: [for (final e in oldestFirst) _termLabel(e.key)],
-              series: [
-                ChartSeries(
-                    name: 'Billed',
-                    color: p.accent,
-                    values: [for (final t in perTerm) t.billed]),
-                ChartSeries(
-                    name: 'Paid',
-                    color: p.successInk,
-                    values: [for (final t in perTerm) t.paid]),
-                ChartSeries(
-                    name: 'Waived',
-                    color: p.infoInk,
-                    values: [for (final t in perTerm) t.waived]),
-              ],
+        Reveal(
+          index: 1,
+          child: Section(
+            title: 'By trimester',
+            child: Panel(
+              child: TrendChart(
+                initialMode: ChartMode.bars,
+                format: bdtCompact,
+                labels: [for (final e in oldestFirst) stripTermCode(e.key)],
+                series: [
+                  ChartSeries(
+                      name: 'Billed',
+                      color: p.accent,
+                      values: [for (final t in perTerm) t.billed]),
+                  ChartSeries(
+                      name: 'Paid',
+                      color: p.successInk,
+                      values: [for (final t in perTerm) t.paid]),
+                  ChartSeries(
+                      name: 'Waived',
+                      color: p.infoInk,
+                      values: [for (final t in perTerm) t.waived]),
+                ],
+              ),
             ),
           ),
         ),
-      ResponsiveGrid(
-        maxColumns: 2,
-        stretch: false,
+      LazyGrid(
         spacing: Spacing.xl,
         runSpacing: Spacing.xl,
-        children: [
-          for (final (i, e) in groups.entries.indexed)
-            Reveal(
-              index: i + 2,
-              child: _TrimesterStatement(trimester: e.key, items: e.value),
-            ),
-        ],
+        itemCount: groups.length,
+        itemBuilder: (_, i) => Reveal(
+          index: Reveal.firstScreen(i, after: 2),
+          child: _TrimesterStatement(
+              trimester: groups[i].key, items: groups[i].value),
+        ),
       ),
-    ];
-    return Stacked(children: [
-      for (var i = 0; i < sections.length; i++)
-        Reveal(index: i, child: sections[i]),
     ]);
   }
 }
@@ -175,7 +122,7 @@ class _TrimesterStatement extends StatelessWidget {
     final net = t.billed - t.waived - t.paid;
 
     return RowGroup(
-      title: _termLabel(trimester),
+      title: stripTermCode(trimester),
       trailing: net.abs() >= 1
           ? (net > 0
               ? StatusBadge('Due ${bdt(net)}', tone: StatusTone.warning)
@@ -229,7 +176,7 @@ class _TxnLine extends StatelessWidget {
       BillKind.adjustment => (
           p.infoInk,
           item.feeType ?? item.courseCode ?? 'Waiver',
-          '−${bdt((item.discount ?? 0).abs())}',
+          '−${bdt(item.waiver)}',
           AppIcons.waiver,
           Hue.sky,
         ),

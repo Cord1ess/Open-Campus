@@ -59,4 +59,20 @@ void main() {
     expect(ics.contains('SUMMARY:CSE 1234 (A)'), isTrue);
     expect(ics.endsWith('\r\n'), isTrue);
   });
+
+  test('a class keeps its UID whatever else is exported with it', () {
+    String uids(List<ClassSession> routine, DateTime from) => RegExp(r'UID:.*')
+        .allMatches(routineIcs(routine, from: from))
+        .map((m) => m[0]!.trim())
+        .join('\n');
+    final math = s('Sunday', '08:30 AM', '09:50 AM');
+    final physics = s('Wednesday', '08:30 AM', '09:50 AM');
+    final alone = uids([physics], DateTime(2026, 7, 1));
+    final together = uids([math, physics], DateTime(2026, 9, 5));
+    expect(together.split('\n'), contains(alone));
+    expect(together.split('\n').toSet(), hasLength(2));
+    expect(uids([math, math], DateTime(2026, 7, 1)).split('\n').toSet(),
+        hasLength(2),
+        reason: 'UIDs in one file must differ');
+  });
 }

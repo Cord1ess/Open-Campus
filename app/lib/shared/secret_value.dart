@@ -1,12 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../core/auth/session_state.dart';
 import '../core/theme/app_theme.dart';
 
 /// Which sensitive figures the user has revealed this session. Everything
-/// starts hidden on every launch; revealing one figure reveals it on every
+/// starts hidden on every launch and login; revealing one figure reveals it on every
 /// screen (CGPA on the dashboard and on Results stay in sync).
-final revealedSecretsProvider = StateProvider<Set<String>>((_) => const {});
+final revealedSecretsProvider = StateProvider<Set<String>>((ref) {
+  ref.watch(sessionEpochProvider);
+  return const {};
+});
 
 /// Stable ids for the figures that are hidden by default.
 class Secrets {

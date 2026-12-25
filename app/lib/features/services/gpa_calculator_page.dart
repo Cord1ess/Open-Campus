@@ -2,63 +2,40 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/grading.dart';
+import '../../core/domain/term_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../academics/course_history_model.dart';
 import '../common/course_names.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
-import 'gpa_widgets.dart';
+import 'gpa_inputs.dart';
+import 'manual_gpa_cards.dart';
+import 'target_planner.dart';
 import 'tool_scaffold.dart';
 
 /// GPA Tool — Auto (computed from your live UCAM course history) + Manual
 /// (hand-input). Both offer a CGPA calculator and a target-CGPA planner; Auto
 /// adds running-course projection and retake impact from real data.
-class GpaCalculatorPage extends ConsumerStatefulWidget {
+class GpaCalculatorPage extends StatelessWidget {
   const GpaCalculatorPage({super.key});
 
   @override
-  ConsumerState<GpaCalculatorPage> createState() => _GpaCalculatorPageState();
-}
-
-class _GpaCalculatorPageState extends ConsumerState<GpaCalculatorPage> {
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) ref.read(courseHistoryProvider.notifier).ensureLoaded();
-    });
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return ToolScaffold(
-      title: 'GPA Tool',
-      builder: (context, mode) =>
-          mode == ToolMode.auto ? const _AutoGpa() : const _ManualGpa(),
-    );
-  }
+  Widget build(BuildContext context) => ToolScaffold(
+        title: 'GPA Tool',
+        auto: ResourceView(
+          provider: courseHistoryProvider,
+          loadingLabel: 'Loading your course history…',
+          errorTitle: 'Couldn’t load your course history',
+          builder: _AutoGpaBody.new,
+        ),
+        manual: const _ManualGpa(),
+      );
 }
 
 // ===========================================================================
 // AUTO — everything computed from live course history.
 // ===========================================================================
-class _AutoGpa extends ConsumerWidget {
-  const _AutoGpa();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final state = ref.watch(courseHistoryProvider);
-    return ResourceBody<CourseHistoryData>(
-      state: state,
-      loadingLabel: 'Loading your course history…',
-      errorTitle: 'Couldn’t load your course history',
-      onRetry: () => ref.read(courseHistoryProvider.notifier).load(force: true),
-      builder: (d) => _AutoGpaBody(d),
-    );
-  }
-}
-
 class _AutoGpaBody extends ConsumerWidget {
   final CourseHistoryData data;
   const _AutoGpaBody(this.data);
@@ -66,7 +43,8 @@ class _AutoGpaBody extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     // The CGPA stays masked here too until it's revealed with the eye toggle.
-    final cgpaShown = ref.watch(revealedSecretsProvider).contains(Secrets.cgpa);
+    final cgpaShown = ref.watch(revealedSecretsProvider
+        .select((shown) => shown.contains(Secrets.cgpa)));
     final cgpa = data.cgpa;
     final completed = data.completedCredits;
     final degreeReq = data.degreeRequirement;
@@ -88,8 +66,7 @@ class _AutoGpaBody extends ConsumerWidget {
     final planner = TargetPlannerCard(
       currentCgpa: cgpa,
       completedCredits: completed,
-      degreeRequirement: degreeReq,
-      autoFilled: true,
+      cgpaShown: cgpaShown,
     );
 
     final sections = <Widget>[
@@ -126,7 +103,7 @@ class _AutoGpaBody extends ConsumerWidget {
     byCode.forEach((code, attempts) {
       if (attempts.length < 2) return;
       attempts.sort(
-          (a, b) => _trimCode(a.trimester).compareTo(_trimCode(b.trimester)));
+          (a, b) => termCode(a.trimester).compareTo(termCode(b.trimester)));
       out.add(_RetakeGroup(
         code: code,
         name: attempts.first.courseName ?? code,
@@ -134,12 +111,6 @@ class _AutoGpaBody extends ConsumerWidget {
       ));
     });
     return out;
-  }
-
-  static int _trimCode(String? t) {
-    if (t == null) return -1;
-    final m = RegExp(r'\d+').firstMatch(t);
-    return m != null ? (int.tryParse(m.group(0)!) ?? -1) : -1;
   }
 }
 
@@ -279,6 +250,7 @@ class _RunningProjectionState extends State<_RunningProjection> {
             StatBlock(
                 label: 'New CGPA',
                 value: newCgpa.toStringAsFixed(2),
+                secretId: Secrets.cgpa,
                 valueColor: context.palette.accentInk),
           ]),
         ],
@@ -299,15 +271,15 @@ class _RunningRow extends StatelessWidget {
     final credit = course.credit != null
         ? '${course.credit!.toStringAsFixed(1)} cr'
         : null;
-    return _CourseRowFrame(
-      course: CourseName(
+    return RowFrame(
+      trailing: GradeDropdown(value: value, onChanged: onChanged),
+      child: CourseName(
         code: course.courseCode ?? course.courseName ?? 'Course',
         title: course.courseName,
         extra: credit,
         titleStyle:
             context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
       ),
-      trailing: GradeDropdown(value: value, onChanged: onChanged),
     );
   }
 }
@@ -349,15 +321,7 @@ class _RetakeImpact extends StatelessWidget {
       credit: credit,
     );
     final improved = impact.improved;
-    return _CourseRowFrame(
-      course: CourseName(
-        code: g.code,
-        title: g.name == g.code ? null : g.name,
-        extra: '${first.grade ?? '?'} → ${best.grade ?? '?'} '
-            '(${g.attempts.length} attempts)',
-        titleStyle:
-            context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
-      ),
+    return RowFrame(
       trailing: Text(
         improved
             ? '+${impact.countedImprovement.toStringAsFixed(2)} qp'
@@ -367,30 +331,13 @@ class _RetakeImpact extends StatelessWidget {
             fontWeight: FontWeight.w600,
             fontFeatures: tabularFigures),
       ),
-    );
-  }
-}
-
-/// A list row whose main content is a [CourseName] (title over code).
-class _CourseRowFrame extends StatelessWidget {
-  final Widget course;
-  final Widget trailing;
-  const _CourseRowFrame({required this.course, required this.trailing});
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.lg + 4, vertical: 10),
-        child: Row(
-          children: [
-            Expanded(child: course),
-            const SizedBox(width: Spacing.md),
-            trailing,
-          ],
-        ),
+      child: CourseName(
+        code: g.code,
+        title: g.name == g.code ? null : g.name,
+        extra: '${first.grade ?? '?'} → ${best.grade ?? '?'} '
+            '(${g.attempts.length} attempts)',
+        titleStyle:
+            context.text.bodyLarge?.copyWith(fontWeight: FontWeight.w500),
       ),
     );
   }

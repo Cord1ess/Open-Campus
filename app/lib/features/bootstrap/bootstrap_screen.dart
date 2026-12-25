@@ -5,7 +5,6 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/brand_logo.dart';
 import '../../shared/widgets.dart';
 import '../dashboard/dashboard_controller.dart';
-import '../dashboard/home_model.dart';
 
 /// One step of the post-login load.
 class _Step {
@@ -15,9 +14,10 @@ class _Step {
 }
 
 /// Shown right after login: loads the core data with a labelled progress bar
-/// and checklist, then hands off to the app once everything is ready. If a step
-/// fails the app still proceeds (the screens show their own cached/retry
-/// states), so a slow UCAM never traps the user here.
+/// and checklist, then hands off to the app once everything is ready or
+/// [_BootstrapScreenState._maxWait] has passed. Whatever is missing by then
+/// keeps loading in the screens themselves, so a slow or failing UCAM never
+/// traps the user here.
 class BootstrapScreen extends ConsumerStatefulWidget {
   final VoidCallback onReady;
   const BootstrapScreen({super.key, required this.onReady});
@@ -27,6 +27,8 @@ class BootstrapScreen extends ConsumerStatefulWidget {
 }
 
 class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
+  static const _maxWait = Duration(seconds: 8);
+
   late final List<_Step> _steps;
   // Per-step completion, so each row finishes independently as its concurrent
   // fetch lands.
@@ -45,12 +47,10 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
           () => ref.read(attendanceProvider.notifier).load()),
       _Step(
           'Fetching notices', () => ref.read(noticesProvider.notifier).load()),
-      // The academic calendar drives the dashboard's payment + upcoming-events
-      // blocks, so load it here too. Errors are swallowed by _run's try/catch.
-      _Step('Fetching the academic calendar', () async {
-        await ref.read(academicCalendarProvider.future);
-      }),
     ];
+    // The dashboard shows the calendar too, but is useful without it, so it
+    // isn't waited for. Reading it starts the load.
+    ref.read(academicCalendarProvider);
     _stepDone = List<bool>.filled(_steps.length, false);
     WidgetsBinding.instance.addPostFrameCallback((_) => _run());
   }
@@ -69,7 +69,7 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
           _doneCount++;
         });
       }
-    }));
+    })).timeout(_maxWait, onTimeout: () => const []);
     if (!mounted) return;
     // Brief beat on a fully-filled bar before handing off.
     await Future<void>.delayed(const Duration(milliseconds: 360));
@@ -82,9 +82,8 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
     final progress = _steps.isEmpty ? 1.0 : _doneCount / _steps.length;
     // Once the profile step lands we can greet by first name (treat a blank
     // name from the backend as absent).
-    final home = ref.watch(homeProvider);
     final rawName =
-        home is ResData<HomeSummary> ? home.loaded.data.name?.trim() : null;
+        ref.watch(homeProvider.select((s) => s.dataOrNull?.name?.trim()));
     final name = (rawName != null && rawName.isNotEmpty)
         ? rawName.split(' ').first
         : null;

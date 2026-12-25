@@ -77,7 +77,6 @@ class Panel extends StatelessWidget {
   final Color? color;
   final Hue? hue;
   final VoidCallback? onTap;
-  final bool selected;
   final double radius;
   const Panel({
     super.key,
@@ -86,7 +85,6 @@ class Panel extends StatelessWidget {
     this.color,
     this.hue,
     this.onTap,
-    this.selected = false,
     this.radius = Radii.lg,
   });
 
@@ -97,9 +95,6 @@ class Panel extends StatelessWidget {
     final bg = color ?? (hue != null ? p.container(hue!) : scheme.surface);
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius),
-      side: selected
-          ? BorderSide(color: p.ink, width: 2)
-          : BorderSide.none,
     );
     Widget content = Padding(padding: padding, child: child);
     if (hue != null) {
@@ -125,13 +120,11 @@ class RowGroup extends StatelessWidget {
   final String? title;
   final Widget? trailing;
   final List<Widget> children;
-  final double dividerIndent;
   const RowGroup({
     super.key,
     this.title,
     this.trailing,
     required this.children,
-    this.dividerIndent = Spacing.lg + 4,
   });
 
   @override
@@ -155,10 +148,10 @@ class RowGroup extends StatelessWidget {
               children: [
                 for (var i = 0; i < children.length; i++) ...[
                   if (i > 0)
-                    Divider(
+                    const Divider(
                         height: 1,
-                        indent: dividerIndent,
-                        endIndent: dividerIndent),
+                        indent: Spacing.lg + 4,
+                        endIndent: Spacing.lg + 4),
                   children[i],
                 ],
               ],
@@ -198,6 +191,39 @@ class IconTile extends StatelessWidget {
   }
 }
 
+/// The frame of a row in a [RowGroup]: standard height and insets, with
+/// [leading] and [trailing] either side of [child].
+class RowFrame extends StatelessWidget {
+  final Widget? leading;
+  final Widget child;
+  final Widget? trailing;
+  const RowFrame({super.key, this.leading, required this.child, this.trailing});
+
+  @override
+  Widget build(BuildContext context) {
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 60),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.lg + 4, vertical: 10),
+        child: Row(
+          children: [
+            if (leading != null) ...[
+              leading!,
+              const SizedBox(width: Spacing.md + 2),
+            ],
+            Expanded(child: child),
+            if (trailing != null) ...[
+              const SizedBox(width: Spacing.md),
+              trailing!,
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// A standard list row: optional leading icon (plain, or in a pastel tile when
 /// [hue] is set), title, subtitle, and a trailing value / widget / chevron.
 class ListRow extends StatelessWidget {
@@ -212,7 +238,6 @@ class ListRow extends StatelessWidget {
   final bool external;
   final bool chevron;
   final bool muted;
-  final bool dense;
   final Color? titleColor;
   final int subtitleLines;
 
@@ -229,7 +254,6 @@ class ListRow extends StatelessWidget {
     this.external = false,
     this.chevron = true,
     this.muted = false,
-    this.dense = false,
     this.titleColor,
     this.subtitleLines = 1,
   });
@@ -240,10 +264,10 @@ class ListRow extends StatelessWidget {
     final fg =
         muted ? scheme.onSurfaceVariant : (titleColor ?? scheme.onSurface);
     final row = ConstrainedBox(
-      constraints: BoxConstraints(minHeight: dense ? 48 : 60),
+      constraints: const BoxConstraints(minHeight: 60),
       child: Padding(
-        padding: EdgeInsets.symmetric(
-            horizontal: Spacing.lg + 4, vertical: dense ? Spacing.sm : 10),
+        padding: const EdgeInsets.symmetric(
+            horizontal: Spacing.lg + 4, vertical: 10),
         child: LayoutBuilder(builder: (context, c) {
           // A trailing value never takes more than half the row, so the title
           // keeps room and an extreme value truncates instead of overflowing.

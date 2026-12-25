@@ -11,9 +11,6 @@ class ServicesHub extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void go(BuildContext c, Widget page) =>
-        Navigator.of(c).push(appRoute(page));
-
     return HubPage(
       title: 'Services',
       groups: [
@@ -22,13 +19,13 @@ class ServicesHub extends StatelessWidget {
             icon: AppIcons.gpaTool,
             title: 'GPA Tool',
             subtitle: 'Projection and target planner',
-            onTap: (c) => go(c, const GpaCalculatorPage()),
+            onTap: (c) => c.push(const GpaCalculatorPage()),
           ),
           HubFeature(
             icon: AppIcons.tuitionTool,
             title: 'Tuition Fee Tool',
             subtitle: 'Your real bill, or an estimate',
-            onTap: (c) => go(c, const TuitionToolPage()),
+            onTap: (c) => c.push(const TuitionToolPage()),
           ),
         ]),
         HubGroup('Campus', [
@@ -36,8 +33,7 @@ class ServicesHub extends StatelessWidget {
             icon: AppIcons.transport,
             title: 'Transport',
             subtitle: 'Bus service registration',
-            onTap: (c) => go(
-              c,
+            onTap: (c) => c.push(
               const RegistrationClosedPage(
                 title: 'Transport',
                 icon: AppIcons.transport,
@@ -51,8 +47,7 @@ class ServicesHub extends StatelessWidget {
             icon: AppIcons.gym,
             title: 'Gymnasium',
             subtitle: 'Gym enrollment',
-            onTap: (c) => go(
-              c,
+            onTap: (c) => c.push(
               const RegistrationClosedPage(
                 title: 'Gymnasium',
                 icon: AppIcons.gym,

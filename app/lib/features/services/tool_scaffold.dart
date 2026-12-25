@@ -10,19 +10,13 @@ enum ToolMode { auto, manual }
 /// Auto / Manual segmented control at the top, then the active mode's content.
 class ToolScaffold extends StatefulWidget {
   final String title;
-
-  /// Builds the body for a given mode. Called on every mode switch.
-  final Widget Function(BuildContext, ToolMode) builder;
-  final ToolMode initial;
-  final String autoLabel;
-  final String manualLabel;
+  final Widget auto;
+  final Widget manual;
   const ToolScaffold({
     super.key,
     required this.title,
-    required this.builder,
-    this.initial = ToolMode.auto,
-    this.autoLabel = 'Auto',
-    this.manualLabel = 'Manual',
+    required this.auto,
+    required this.manual,
   });
 
   @override
@@ -30,7 +24,7 @@ class ToolScaffold extends StatefulWidget {
 }
 
 class _ToolScaffoldState extends State<ToolScaffold> {
-  late ToolMode _mode = widget.initial;
+  ToolMode _mode = ToolMode.auto;
 
   @override
   Widget build(BuildContext context) {
@@ -44,9 +38,9 @@ class _ToolScaffoldState extends State<ToolScaffold> {
             child: SegmentedControl<ToolMode>(
               value: _mode,
               onChanged: (m) => setState(() => _mode = m),
-              options: [
-                SegmentOption(ToolMode.auto, widget.autoLabel),
-                SegmentOption(ToolMode.manual, widget.manualLabel),
+              options: const [
+                SegmentOption(ToolMode.auto, 'Auto'),
+                SegmentOption(ToolMode.manual, 'Manual'),
               ],
             ),
           ),
@@ -63,7 +57,7 @@ class _ToolScaffoldState extends State<ToolScaffold> {
             ),
             child: KeyedSubtree(
               key: ValueKey(_mode),
-              child: widget.builder(context, _mode),
+              child: _mode == ToolMode.auto ? widget.auto : widget.manual,
             ),
           ),
         ],

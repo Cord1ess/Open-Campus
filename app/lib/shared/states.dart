@@ -1,8 +1,9 @@
-import 'package:flutter/material.dart';
-
 import 'dart:math' as math;
 
+import 'package:flutter/material.dart';
+
 import '../core/theme/app_theme.dart';
+import '../core/theme/motion.dart';
 import 'app_icons.dart';
 import 'expressive_shape.dart';
 
@@ -20,8 +21,13 @@ class ExpressiveLoader extends StatefulWidget {
 class _ExpressiveLoaderState extends State<ExpressiveLoader>
     with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 1600))
-    ..repeat();
+      vsync: this, duration: const Duration(milliseconds: 1600));
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    reduceMotion(context) ? _c.stop() : _c.repeat();
+  }
 
   @override
   void dispose() {

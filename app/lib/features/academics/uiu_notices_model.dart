@@ -1,9 +1,6 @@
 // UIU public notices model — mirrors GET /calendar/notices/uiu?page=N.
 
-String? _strN(dynamic v) => v?.toString();
-int _intN(dynamic v, [int fallback = 1]) => v is num
-    ? v.toInt()
-    : (v is String ? int.tryParse(v) ?? fallback : fallback);
+import '../../core/json/json_read.dart';
 
 class UiuNotice {
   final String title;
@@ -12,9 +9,9 @@ class UiuNotice {
   const UiuNotice({required this.title, required this.url, this.dateText});
 
   factory UiuNotice.fromJson(Map<String, dynamic> j) => UiuNotice(
-        title: _strN(j['title']) ?? '',
-        url: _strN(j['url']) ?? '',
-        dateText: _strN(j['date_text']),
+        title: readString(j['title']) ?? '',
+        url: readString(j['url']) ?? '',
+        dateText: readString(j['date_text']),
       );
 }
 
@@ -29,11 +26,8 @@ class UiuNoticesData {
   });
 
   factory UiuNoticesData.fromJson(Map<String, dynamic> j) => UiuNoticesData(
-        notices: ((j['notices'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => UiuNotice.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-        page: _intN(j['page']),
-        totalPages: _intN(j['total_pages']),
+        notices: readList(j['notices'], UiuNotice.fromJson),
+        page: readInt(j['page']) ?? 1,
+        totalPages: readInt(j['total_pages']) ?? 1,
       );
 }

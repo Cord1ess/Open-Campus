@@ -22,8 +22,7 @@ class ProfileButton extends ConsumerWidget {
         message: 'Profile',
         child: InkWell(
           customBorder: const CircleBorder(),
-          onTap: () =>
-              Navigator.of(context).push(appRoute(const ProfilePage())),
+          onTap: () => context.push(const ProfilePage()),
           child: Padding(
             padding: const EdgeInsets.all(2),
             child: Avatar(bytes: bytes, radius: 20),

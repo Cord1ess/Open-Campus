@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -30,11 +32,7 @@ class _YourSectionsPageState extends ConsumerState<YourSectionsPage> {
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      ref.read(sectionCatalogProvider.notifier).ensureLoaded();
-      ref.read(advisingProvider.notifier).ensureLoaded();
-    });
+    ref.ensureLoaded([advisingProvider]);
   }
 
   @override
@@ -45,46 +43,34 @@ class _YourSectionsPageState extends ConsumerState<YourSectionsPage> {
 
   @override
   Widget build(BuildContext context) {
-    final catState = ref.watch(sectionCatalogProvider);
-    final advState = ref.watch(advisingProvider);
+    final advising = ref.watch(advisingProvider);
+    final catalog = ref.watch(sectionCatalogProvider).dataOrNull;
 
     return PageScaffold(
       title: 'Section Selection',
-      onRefresh: () =>
-          ref.read(sectionCatalogProvider.notifier).load(force: true),
-      floatingActionButton: _buildFab(context, catState, advState),
-      body: ResourceBody<SectionCatalogData>(
-        state: catState,
+      onRefresh: () => ref.refreshAll([sectionCatalogProvider]),
+      floatingActionButton: catalog == null
+          ? null
+          : FloatingActionButton.extended(
+              onPressed: () => context.push(SimulatorPage(
+                  catalog: catalog, advising: advising.dataOrNull)),
+              icon: const Icon(AppIcons.simulator),
+              label: const Text('Plan schedule'),
+            ),
+      body: ResourceView(
+        provider: sectionCatalogProvider,
         loadingLabel: 'Loading course sections…',
         errorTitle: 'Couldn’t load sections',
-        onRetry: () =>
-            ref.read(sectionCatalogProvider.notifier).load(force: true),
         builder: (catalog) => _Content(
           catalog: catalog,
-          advising:
-              advState is ResData<AdvisingData> ? advState.loaded.data : null,
-          advisingLoading: advState is ResLoading<AdvisingData>,
+          advising: advising.dataOrNull,
+          advisingLoading: advising is ResLoading,
           showAll: _showAll,
           search: _search,
           onToggleShowAll: (v) => setState(() => _showAll = v),
           onSearchChanged: () => setState(() {}),
         ),
       ),
-    );
-  }
-
-  Widget? _buildFab(BuildContext context, ResourceState<SectionCatalogData> cat,
-      ResourceState<AdvisingData> adv) {
-    if (cat is! ResData<SectionCatalogData>) return null;
-    return FloatingActionButton.extended(
-      onPressed: () {
-        final advising = adv is ResData<AdvisingData> ? adv.loaded.data : null;
-        Navigator.of(context).push(appRoute(
-          SimulatorPage(catalog: cat.loaded.data, advising: advising),
-        ));
-      },
-      icon: const Icon(AppIcons.simulator),
-      label: const Text('Plan schedule'),
     );
   }
 }
@@ -180,16 +166,26 @@ class _Content extends StatelessWidget {
         AnimatedSwitcher(
           duration: const Duration(milliseconds: 300),
           child: KeyedSubtree(
-            key: ValueKey('$showAll|$query'),
+            // Not keyed on the query, or every key press would build the list
+            // anew and keep the old one around for the fade.
+            key: ValueKey(
+                showAll ? (query.isEmpty ? 'subjects' : 'hits') : 'mine'),
             child: showAll
                 ? _AllCoursesBrowser(catalog: catalog, query: query)
-                : _myCoursesBody(
-                    advisingLoading: advisingLoading,
-                    myCourses: myCourses,
-                    noPreAdvise: noPreAdvise,
-                    query: query,
-                    onBrowseAll: () => onToggleShowAll(true),
-                  ),
+                : advisingLoading && myCourses.isEmpty
+                    ? const LoadingState(
+                        label: 'Loading your pre-advised courses…')
+                    : noPreAdvise
+                        ? EmptyState(
+                            icon: AppIcons.advising,
+                            title: 'No pre-advised courses yet',
+                            message: 'Pre-advise your courses on UCAM first '
+                                '(mark them Taken). They’ll show here with '
+                                'their sections. Or browse all courses.',
+                            actionLabel: 'Browse all courses',
+                            onAction: () => onToggleShowAll(true),
+                          )
+                        : _MyCoursesList(myCourses: myCourses, query: query),
           ),
         ),
         if (!showAll && missing.isNotEmpty)
@@ -203,29 +199,6 @@ class _Content extends StatelessWidget {
   }
 }
 
-Widget _myCoursesBody({
-  required bool advisingLoading,
-  required List<CatalogCourse> myCourses,
-  required bool noPreAdvise,
-  required String query,
-  required VoidCallback onBrowseAll,
-}) {
-  if (advisingLoading && myCourses.isEmpty) {
-    return const LoadingState(label: 'Loading your pre-advised courses…');
-  }
-  if (noPreAdvise) {
-    return EmptyState(
-      icon: AppIcons.advising,
-      title: 'No pre-advised courses yet',
-      message: 'Pre-advise your courses on UCAM first (mark them Taken). '
-          'They’ll show here with their sections. Or browse all courses.',
-      actionLabel: 'Browse all courses',
-      onAction: onBrowseAll,
-    );
-  }
-  return _MyCoursesList(myCourses: myCourses, query: query);
-}
-
 /// The student's pre-advised courses (already a short list), filtered by search.
 class _MyCoursesList extends StatelessWidget {
   final List<CatalogCourse> myCourses;
@@ -236,7 +209,7 @@ class _MyCoursesList extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = query.isEmpty
         ? myCourses
-        : myCourses.where((c) => _matches(c, query)).toList();
+        : myCourses.where((c) => c.matches(query)).toList();
     if (shown.isEmpty) {
       return EmptyState(
         icon: AppIcons.search,
@@ -245,15 +218,14 @@ class _MyCoursesList extends StatelessWidget {
         compact: true,
       );
     }
-    return ResponsiveGrid(
-      maxColumns: 2,
-      stretch: false,
+    return LazyGrid(
       spacing: Spacing.xl,
       runSpacing: Spacing.xl,
-      children: [
-        for (final (i, c) in shown.indexed)
-          Reveal(index: i, child: CourseSectionsCard(course: c)),
-      ],
+      itemCount: shown.length,
+      itemBuilder: (_, i) => Reveal(
+        index: Reveal.firstScreen(i),
+        child: CourseSectionsCard(course: shown[i]),
+      ),
     );
   }
 }
@@ -263,12 +235,14 @@ class _MyCoursesList extends StatelessWidget {
 class _AllCoursesBrowser extends StatelessWidget {
   final SectionCatalogData catalog;
   final String query;
+
+  static const _maxHits = 40;
   const _AllCoursesBrowser({required this.catalog, required this.query});
 
   @override
   Widget build(BuildContext context) {
     if (query.isNotEmpty) {
-      final hits = catalog.courses.where((c) => _matches(c, query)).toList()
+      final hits = catalog.courses.where((c) => c.matches(query)).toList()
         ..sort((a, b) => a.formalCode.compareTo(b.formalCode));
       if (hits.isEmpty) {
         return EmptyState(
@@ -278,22 +252,21 @@ class _AllCoursesBrowser extends StatelessWidget {
           compact: true,
         );
       }
-      final shown = hits.length > 40 ? hits.sublist(0, 40) : hits;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ResponsiveGrid(
-            maxColumns: 2,
-            stretch: false,
+          LazyGrid(
             spacing: Spacing.xl,
             runSpacing: Spacing.xl,
-            children: [for (final c in shown) CourseSectionsCard(course: c)],
+            itemCount: math.min(hits.length, _maxHits),
+            itemBuilder: (_, i) => CourseSectionsCard(course: hits[i]),
           ),
-          if (hits.length > 40)
+          if (hits.length > _maxHits)
             Padding(
               padding: const EdgeInsets.only(top: Spacing.md),
               child: Text(
-                  'Showing first 40 of ${hits.length}. Refine your search.',
+                  'Showing first $_maxHits of ${hits.length}. '
+                  'Refine your search.',
                   style: context.text.bodySmall),
             ),
         ],
@@ -315,7 +288,8 @@ class _AllCoursesBrowser extends StatelessWidget {
   }
 }
 
-/// A lazy, expandable subject group. Course cards build only on expand.
+/// An expandable subject group. Its course cards are built on expand, and then
+/// only as far as the reader scrolls.
 class _SubjectTile extends StatelessWidget {
   final String subject;
   final List<CatalogCourse> courses;
@@ -338,20 +312,17 @@ class _SubjectTile extends StatelessWidget {
         childrenPadding: const EdgeInsets.fromLTRB(
             Spacing.lg, Spacing.sm, Spacing.lg, Spacing.lg),
         children: [
-          for (var i = 0; i < courses.length; i++)
-            Padding(
-              padding: EdgeInsets.only(top: i == 0 ? 0 : Spacing.xl),
-              child: CourseSectionsCard(course: courses[i]),
-            ),
+          LazyColumn(
+            itemCount: courses.length,
+            itemBuilder: (_, i) => CourseSectionsCard(course: courses[i]),
+            gap: Spacing.xl,
+            chunk: 4,
+          ),
         ],
       ),
     );
   }
 }
-
-bool _matches(CatalogCourse c, String upperQuery) =>
-    c.formalCode.toUpperCase().contains(upperQuery) ||
-    (c.name?.toUpperCase().contains(upperQuery) ?? false);
 
 /// A friendly name for common subject prefixes; falls back to the prefix.
 String _subjectName(String prefix) => _subjectNames[prefix] ?? prefix;

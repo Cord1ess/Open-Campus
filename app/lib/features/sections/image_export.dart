@@ -1,4 +1,3 @@
-import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
@@ -23,14 +22,10 @@ Future<bool> exportBoundaryPng(
   try {
     final ui.Image image = await boundary.toImage(pixelRatio: pixelRatio);
     final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
     if (data == null) return false;
-    final bytes = data.buffer.asUint8List();
-    return await savePng(bytes, filename);
+    return await savePng(data.buffer.asUint8List(), filename);
   } catch (_) {
     return false;
   }
 }
-
-/// Exposed for callers that already have PNG bytes.
-Future<bool> savePngBytes(Uint8List bytes, String filename) =>
-    savePng(bytes, filename);

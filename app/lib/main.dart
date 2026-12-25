@@ -3,11 +3,10 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/debug/fps_overlay.dart';
-import 'core/notifications/notification_service.dart';
-import 'core/providers.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/browser_theme_color.dart';
 import 'core/theme/theme_controller.dart';
+import 'features/academics/calendar_reminders.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/session_expired_overlay.dart';
 import 'features/bootstrap/bootstrap_screen.dart';
@@ -40,9 +39,6 @@ void main() {
           ),
         ),
       );
-  // Initialize on-device notifications (academic-calendar reminders). Safe to
-  // await; it's a no-op on web.
-  NotificationService.instance.init();
   runApp(const ProviderScope(child: OpenCampusApp()));
 }
 
@@ -89,7 +85,7 @@ class OpenCampusApp extends ConsumerWidget {
         );
         // Global session-expired overlay: sits above EVERY screen (via a Stack in
         // the app builder, so it survives navigation) and blocks interaction with
-        // stale data the moment any request returns 409.
+        // stale data once a session is confirmed dead.
         app = Stack(
           children: [
             app,
@@ -120,37 +116,32 @@ class _Root extends ConsumerStatefulWidget {
 class _RootState extends ConsumerState<_Root> {
   // True once the post-login bootstrap (data load) has finished for this session.
   bool _booted = false;
-  // True if the device already has cached data from a previous session. When so,
-  // we SKIP the blocking bootstrap screen entirely and render the shell instantly
-  // — every card shows its cached copy immediately and hydrates live behind it.
-  // The blocking bootstrap is then reserved for a true first-ever login (no cache
-  // to show), where a brief progress screen beats a wall of empty skeletons.
-  bool _hasCache = false;
 
-  @override
-  void initState() {
-    super.initState();
-    // Resolve cache presence once, up front, so the launch flow can decide
-    // between "instant shell" (warm) and "bootstrap" (cold) without flicker.
-    ref.read(localCacheProvider).hasAny().then((has) {
-      if (mounted && has) setState(() => _hasCache = true);
-    });
-  }
   // True once we've shown the login screen at least once. After that, an
   // AuthLoading (a login attempt in flight) keeps showing the login screen
   // (button reads "Signing in…") instead of flashing the splash spinner — the
   // ONLY post-login loader the user should see is the bootstrap progress bar.
   bool _sawLogin = false;
 
+  void _onAuthChanged(AuthState? previous, AuthState next) {
+    if (next is AuthSignedIn) return;
+    _booted = false;
+    // Pages pushed on top of the shell would otherwise cover the login screen
+    // and keep showing the previous student's data.
+    if (previous is AuthSignedIn) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final auth = ref.watch(authControllerProvider);
     final onboardingSeen = ref.watch(onboardingProvider);
 
-    // Reset bootstrap on logout so the next login shows the loader again.
-    if (auth is! AuthSignedIn && _booted) {
-      _booted = false;
-    }
+    ref.listen(authControllerProvider, _onAuthChanged);
+    // Alive for the whole session, so reminders follow calendar changes even if
+    // the calendar page is never opened.
+    if (auth is AuthSignedIn) ref.listen(calendarRemindersProvider, (_, __) {});
 
     final Widget child;
     String key;
@@ -168,15 +159,7 @@ class _RootState extends ConsumerState<_Root> {
         onDone: () => ref.read(onboardingProvider.notifier).complete(),
       );
       key = 'onboarding';
-    } else if (auth is AuthSignedIn &&
-        !_booted &&
-        (auth.fromLogin || !_hasCache)) {
-      // Show the blocking bootstrap (waits for ALL data) when:
-      //   • the user just logged in interactively (auth.fromLogin) — so the
-      //     dashboard never appears empty and pop-fills card-by-card; or
-      //   • there's no cache to show yet (true first run).
-      // Only a SILENTLY RESTORED session WITH cache skips this and uses the
-      // instant-shell path (cached data shown immediately, refreshed behind it).
+    } else if (auth is AuthSignedIn && auth.needsBootstrap && !_booted) {
       child = BootstrapScreen(
         key: ValueKey('bootstrap-${auth.roll}'),
         onReady: () => setState(() => _booted = true),

@@ -17,13 +17,7 @@ class Breakpoints {
 
   static double width(BuildContext c) => MediaQuery.sizeOf(c).width;
   static bool isCompact(BuildContext c) => width(c) < medium;
-  static bool isMedium(BuildContext c) =>
-      width(c) >= medium && width(c) < expanded;
   static bool isExpanded(BuildContext c) => width(c) >= expanded;
-
-  /// Legacy aliases.
-  static bool isWide(BuildContext c) => width(c) >= medium;
-  static bool isDesktop(BuildContext c) => isExpanded(c);
 
   /// Horizontal page gutter for the current width.
   static double gutter(BuildContext c) =>
@@ -33,9 +27,7 @@ class Breakpoints {
   static int columns(BuildContext c, {int max = 3}) {
     final w = width(c);
     if (w >= large) return max;
-    if (w >= expanded) return max >= 2 ? 2 : 1;
-    if (w >= medium) return max >= 2 ? 2 : 1;
-    return 1;
+    return w >= medium && max >= 2 ? 2 : 1;
   }
 
   /// Padding that centres content of [maxWidth] inside [totalWidth], never
@@ -119,14 +111,12 @@ class TwoColumn extends StatelessWidget {
   final Widget right;
   final double ratio;
   final double spacing;
-  final bool stretch;
   const TwoColumn({
     super.key,
     required this.left,
     required this.right,
     this.ratio = 0.5,
     this.spacing = Spacing.lg,
-    this.stretch = false,
   });
 
   @override
@@ -138,16 +128,14 @@ class TwoColumn extends StatelessWidget {
       );
     }
     final l = (ratio * 100).round().clamp(1, 99);
-    final row = Row(
-      crossAxisAlignment:
-          stretch ? CrossAxisAlignment.stretch : CrossAxisAlignment.start,
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Expanded(flex: l, child: left),
         SizedBox(width: spacing),
         Expanded(flex: 100 - l, child: right),
       ],
     );
-    return stretch ? IntrinsicHeight(child: row) : row;
   }
 }
 

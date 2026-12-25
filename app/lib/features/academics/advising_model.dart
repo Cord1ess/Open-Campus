@@ -1,9 +1,6 @@
 // Advising model — mirrors GET /student/advising.
 
-double? _numN(dynamic v) => v is num
-    ? v.toDouble()
-    : (v is String ? double.tryParse(v.replaceAll(',', '')) : null);
-String? _strN(dynamic v) => v?.toString();
+import '../../core/json/json_read.dart';
 
 class OfferedCourse {
   final String? code;
@@ -23,22 +20,13 @@ class OfferedCourse {
   });
 
   factory OfferedCourse.fromJson(Map<String, dynamic> j) => OfferedCourse(
-        code: _strN(j['code']),
-        title: _strN(j['title']),
-        credit: _numN(j['credit']),
-        group: _strN(j['group']),
-        offeredTrimester: _strN(j['offered_trimester']),
+        code: readString(j['code']),
+        title: readString(j['title']),
+        credit: readDouble(j['credit']),
+        group: readString(j['group']),
+        offeredTrimester: readString(j['offered_trimester']),
         mandatory: j['mandatory'] == true,
       );
-
-  Map<String, dynamic> toJson() => {
-        'code': code,
-        'title': title,
-        'credit': credit,
-        'group': group,
-        'offered_trimester': offeredTrimester,
-        'mandatory': mandatory,
-      };
 }
 
 class AdvisingData {
@@ -47,18 +35,7 @@ class AdvisingData {
   const AdvisingData({this.offered = const [], this.taken = const []});
 
   factory AdvisingData.fromJson(Map<String, dynamic> j) => AdvisingData(
-        offered: ((j['offered'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => OfferedCourse.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-        taken: ((j['taken'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => OfferedCourse.fromJson(e.cast<String, dynamic>()))
-            .toList(),
+        offered: readList(j['offered'], OfferedCourse.fromJson),
+        taken: readList(j['taken'], OfferedCourse.fromJson),
       );
-
-  Map<String, dynamic> toJson() => {
-        'offered': offered.map((e) => e.toJson()).toList(),
-        'taken': taken.map((e) => e.toJson()).toList(),
-      };
 }

@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../dashboard/dashboard_controller.dart';
-import '../dashboard/home_model.dart';
 import '../finance/bill_page.dart';
 import '../finance/payment_history_page.dart';
 import 'hub_page.dart';
@@ -14,13 +13,9 @@ class FinanceHub extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final home = ref.watch(homeProvider);
-    final h = home is ResData<HomeSummary> ? home.loaded.data : null;
+    final h = ref.watch(homeProvider).dataOrNull;
     final hasDue = h?.hasDue ?? false;
     final p = context.palette;
-
-    void go(BuildContext c, Widget page) =>
-        Navigator.of(c).push(appRoute(page));
 
     return HubPage(
       title: 'Finance',
@@ -50,13 +45,13 @@ class FinanceHub extends ConsumerWidget {
             icon: AppIcons.dues,
             title: 'Balance & Dues',
             subtitle: 'Outstanding amount and installment plan',
-            onTap: (c) => go(c, const BillPage()),
+            onTap: (c) => c.push(const BillPage()),
           ),
           HubFeature(
             icon: AppIcons.payments,
             title: 'Payment History',
             subtitle: 'Bills and payments by trimester',
-            onTap: (c) => go(c, const PaymentHistoryPage()),
+            onTap: (c) => c.push(const PaymentHistoryPage()),
           ),
           const HubFeature(
             icon: AppIcons.invoices,

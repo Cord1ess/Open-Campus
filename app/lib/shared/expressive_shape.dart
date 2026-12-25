@@ -3,13 +3,13 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import '../core/theme/motion.dart';
 
 /// Material 3 Expressive shape library (a subset), drawn as smooth polar
 /// outlines so they scale crisply at any size: the scalloped "cookie", the
-/// four-leaf "clover", a softer eight-lobe "flower", a rounded "burst", and a
-/// plain circle. Used as containers for icons and avatars, the way Expressive
+/// four-leaf "clover" and a softer eight-lobe "flower". Used as containers for icons and avatars, the way Expressive
 /// mixes round and scalloped forms for emphasis.
-enum ExpressiveShapeKind { circle, cookie, clover, flower, burst }
+enum ExpressiveShapeKind { cookie, clover, flower }
 
 class ExpressiveShapeBorder extends ShapeBorder {
   final ExpressiveShapeKind kind;
@@ -17,16 +17,13 @@ class ExpressiveShapeBorder extends ShapeBorder {
   const ExpressiveShapeBorder(this.kind, {this.rotation = 0});
 
   (int lobes, double depth) get _spec => switch (kind) {
-        ExpressiveShapeKind.circle => (0, 0.0),
         ExpressiveShapeKind.cookie => (9, 0.055),
         ExpressiveShapeKind.clover => (4, 0.16),
         ExpressiveShapeKind.flower => (8, 0.085),
-        ExpressiveShapeKind.burst => (12, 0.045),
       };
 
   Path _path(Rect rect) {
     final (lobes, depth) = _spec;
-    if (lobes == 0) return Path()..addOval(rect);
     final c = rect.center;
     final r = math.min(rect.width, rect.height) / 2 / (1 + depth);
     final path = Path();
@@ -56,6 +53,46 @@ class ExpressiveShapeBorder extends ShapeBorder {
 
   @override
   ShapeBorder scale(double t) => this;
+}
+
+/// A decorative Expressive shape that slowly turns (see [IdleSpin]).
+class SpinningShape extends StatelessWidget {
+  final double size;
+  final Color color;
+  final ExpressiveShapeKind kind;
+  final double rotation;
+  final Duration period;
+  final bool reverse;
+  final double bob;
+  const SpinningShape({
+    super.key,
+    required this.size,
+    required this.color,
+    this.kind = ExpressiveShapeKind.cookie,
+    this.rotation = 0,
+    this.period = const Duration(seconds: 30),
+    this.reverse = false,
+    this.bob = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ExcludeSemantics(
+      child: IdleSpin(
+        period: period,
+        reverse: reverse,
+        bob: bob,
+        child: Container(
+          width: size,
+          height: size,
+          decoration: ShapeDecoration(
+            color: color,
+            shape: ExpressiveShapeBorder(kind, rotation: rotation),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// An icon centred in an Expressive shape filled with a pastel container.

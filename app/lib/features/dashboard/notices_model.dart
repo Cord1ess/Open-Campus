@@ -1,6 +1,6 @@
 // Notices model — mirrors GET /student/notices.
 
-String? _strN(dynamic v) => v?.toString();
+import '../../core/json/json_read.dart';
 
 class Notice {
   final String? noticeId;
@@ -37,24 +37,14 @@ class Notice {
   }
 
   factory Notice.fromJson(Map<String, dynamic> j) => Notice(
-        noticeId: _strN(j['notice_id']),
-        title: _strN(j['title']),
-        description: _strN(j['description']),
-        type: _strN(j['type']),
-        postedBy: _strN(j['posted_by']),
-        postedDate: _strN(j['posted_date']),
-        filePath: _strN(j['file_path']),
+        noticeId: readString(j['notice_id']),
+        title: readString(j['title']),
+        description: readString(j['description']),
+        type: readString(j['type']),
+        postedBy: readString(j['posted_by']),
+        postedDate: readString(j['posted_date']),
+        filePath: readString(j['file_path']),
       );
-
-  Map<String, dynamic> toJson() => {
-        'notice_id': noticeId,
-        'title': title,
-        'description': description,
-        'type': type,
-        'posted_by': postedBy,
-        'posted_date': postedDate,
-        'file_path': filePath,
-      };
 }
 
 class NoticesData {
@@ -62,12 +52,6 @@ class NoticesData {
   const NoticesData({this.notices = const []});
 
   factory NoticesData.fromJson(Map<String, dynamic> j) => NoticesData(
-        notices: ((j['notices'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => Notice.fromJson(e.cast<String, dynamic>()))
-            .toList(),
+        notices: readList(j['notices'], Notice.fromJson),
       );
-
-  Map<String, dynamic> toJson() =>
-      {'notices': notices.map((e) => e.toJson()).toList()};
 }

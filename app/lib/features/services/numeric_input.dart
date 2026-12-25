@@ -5,8 +5,8 @@ import 'package:flutter/services.dart';
 /// The domain math (grading.dart / tuition.dart) is correct but trusts its
 /// inputs; these keep out-of-range or malformed values from ever reaching it.
 /// Fields use [decimalInput] to block non-numeric characters, and callers clamp
-/// the parsed value with [clampCgpa] / [clampNonNeg] / [clampPercent] before
-/// passing it to a projection.
+/// the parsed value with [clampCgpa] / [clampNonNeg] before passing it to a
+/// projection.
 
 /// Allows only digits and a single decimal point (no signs, no letters). Use in
 /// a field's `inputFormatters`.
@@ -33,11 +33,4 @@ double? clampNonNeg(String raw) {
   final v = double.tryParse(raw.trim());
   if (v == null) return null;
   return v < 0 ? 0.0 : v;
-}
-
-/// Parse + clamp a percentage to [0, 100]. Null if blank.
-double? clampPercent(String raw) {
-  final v = double.tryParse(raw.trim());
-  if (v == null) return null;
-  return v.clamp(0.0, 100.0);
 }

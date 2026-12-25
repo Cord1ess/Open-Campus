@@ -1,11 +1,7 @@
 // Bill model — mirrors GET /student/bill.
 
-double? _numN(dynamic v) => v is num
-    ? v.toDouble()
-    // Strip comma thousands-separators so "6,500" parses (the backend sends bare
-    // numbers, but a cached/edge payload may carry a formatted string).
-    : (v is String ? double.tryParse(v.replaceAll(',', '')) : null);
-String? _strN(dynamic v) => v?.toString();
+import '../../core/domain/term_code.dart';
+import '../../core/json/json_read.dart';
 
 const _monthByAbbr = {
   'jan': 1, 'feb': 2, 'mar': 3, 'apr': 4, 'may': 5, 'jun': 6,
@@ -15,6 +11,11 @@ const _monthByAbbr = {
   'july': 7, 'august': 8, 'september': 9, 'october': 10, 'november': 11,
   'december': 12,
 };
+
+final _namedMonthDate =
+    RegExp(r'^(\d{1,2})[-/\s]([A-Za-z]{3,})[-/\s](\d{2,4})$');
+final _isoDate = RegExp(r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$');
+final _dayFirstDate = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$');
 
 int? _normYear(int y) {
   if (y >= 1000) return y; // 4-digit
@@ -34,8 +35,7 @@ DateTime? _parseBillDate(String? raw) {
   if (s.isEmpty) return null;
 
   // 1) DD-MMM-YY(YY) with a month NAME.
-  var m =
-      RegExp(r'^(\d{1,2})[-/\s]([A-Za-z]{3,})[-/\s](\d{2,4})$').firstMatch(s);
+  var m = _namedMonthDate.firstMatch(s);
   if (m != null) {
     final day = int.tryParse(m.group(1)!);
     final month = _monthByAbbr[m.group(2)!.toLowerCase()];
@@ -46,13 +46,13 @@ DateTime? _parseBillDate(String? raw) {
     }
   }
   // 2) ISO YYYY-MM-DD.
-  m = RegExp(r'^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$').firstMatch(s);
+  m = _isoDate.firstMatch(s);
   if (m != null) {
     return _safeDate(
         int.parse(m.group(1)!), int.parse(m.group(2)!), int.parse(m.group(3)!));
   }
   // 3) Numeric DD-MM-YY(YY) (day first, as UCAM is BD-locale).
-  m = RegExp(r'^(\d{1,2})[-/](\d{1,2})[-/](\d{2,4})$').firstMatch(s);
+  m = _dayFirstDate.firstMatch(s);
   if (m != null) {
     final day = int.parse(m.group(1)!);
     final month = int.parse(m.group(2)!);
@@ -68,39 +68,6 @@ DateTime? _safeDate(int year, int month, int day) {
   if (month < 1 || month > 12 || day < 1 || day > 31) return null;
   final d = DateTime(year, month, day);
   return (d.year == year && d.month == month && d.day == day) ? d : null;
-}
-
-// UIU trimester order within a year (Spring is first, then Summer, then Fall).
-const _seasonOrder = {'spring': 1, 'summer': 2, 'fall': 3, 'autumn': 3};
-
-/// A monotonically-increasing rank for a trimester NAME so newer terms sort
-/// higher, regardless of format:
-///   "[261] Spring 2026"  -> the bracket code 261 dominates (already ordinal).
-///   "2026 Spring" / "Spring 2026" -> year*10 + season order.
-/// Unknown formats fall back to any leading number, else -1 (sorts oldest).
-int _termRank(String term) {
-  final t = term.toLowerCase();
-  // Bracketed numeric code, e.g. "[261] ..." — UCAM's own ordinal term id.
-  final bracket = RegExp(r'\[(\d{2,4})\]').firstMatch(t);
-  if (bracket != null) {
-    final code = int.tryParse(bracket.group(1)!);
-    if (code != null) return 100000 + code; // keep above the year-based space
-  }
-  // Year + season (either order).
-  final year = RegExp(r'\b(20\d{2})\b').firstMatch(t);
-  int? season;
-  for (final e in _seasonOrder.entries) {
-    if (t.contains(e.key)) {
-      season = e.value;
-      break;
-    }
-  }
-  if (year != null) {
-    return int.parse(year.group(1)!) * 10 + (season ?? 0);
-  }
-  // Last resort: any leading number (guarded against overflow).
-  final n = RegExp(r'\d+').firstMatch(t);
-  return n != null ? (int.tryParse(n.group(0)!) ?? -1) : -1;
 }
 
 /// What a bill row represents. UCAM rows come in three real shapes:
@@ -150,48 +117,35 @@ class BillItem {
   bool get isPayment => kind == BillKind.payment;
   bool get isAdjustment => kind == BillKind.adjustment;
 
+  /// The waiver on this row as a positive amount (UCAM stores it negative).
+  double get waiver => (discount ?? 0).abs();
+
+  /// The billed amount less the waiver on the same row.
+  double get netCharge => (amount ?? 0) - waiver;
+
   /// The signed amount this row moves against the balance: payments and
   /// waivers/discounts REDUCE what's owed (negative), charges INCREASE it.
-  /// Used for per-term net math that must hold for any mix of rows.
-  double get signedAmount {
-    switch (kind) {
-      case BillKind.payment:
-        return -(payment ?? 0).abs();
-      case BillKind.adjustment:
-        // Discount is already stored negative by UCAM; normalize to a reduction.
-        return -((discount ?? 0).abs());
-      case BillKind.charge:
-        return (amount ?? 0);
-    }
-  }
+  double get signedAmount => switch (kind) {
+        BillKind.payment => -(payment ?? 0).abs(),
+        BillKind.adjustment => -waiver,
+        BillKind.charge => netCharge,
+      };
 
   /// Parse UCAM's date (e.g. "25-Feb-26") into a DateTime for chronological
   /// ordering. Null if absent/unparseable (sorts to the end).
   DateTime? get parsedDate => _parseBillDate(date);
 
   factory BillItem.fromJson(Map<String, dynamic> j) => BillItem(
-        feeType: _strN(j['fee_type']),
-        courseCode: _strN(j['course_code']),
-        credit: _numN(j['credit']),
-        amount: _numN(j['amount']),
-        discount: _numN(j['discount']),
-        payment: _numN(j['payment']),
-        trimester: _strN(j['trimester']),
-        date: _strN(j['date']),
-        remark: _strN(j['remark']),
+        feeType: readString(j['fee_type']),
+        courseCode: readString(j['course_code']),
+        credit: readDouble(j['credit']),
+        amount: readDouble(j['amount']),
+        discount: readDouble(j['discount']),
+        payment: readDouble(j['payment']),
+        trimester: readString(j['trimester']),
+        date: readString(j['date']),
+        remark: readString(j['remark']),
       );
-
-  Map<String, dynamic> toJson() => {
-        'fee_type': feeType,
-        'course_code': courseCode,
-        'credit': credit,
-        'amount': amount,
-        'discount': discount,
-        'payment': payment,
-        'trimester': trimester,
-        'date': date,
-        'remark': remark,
-      };
 }
 
 /// An online-payment method UCAM accepts (display only — the app deep-links to
@@ -202,11 +156,9 @@ class PaymentMethod {
   const PaymentMethod({required this.code, required this.name});
 
   factory PaymentMethod.fromJson(Map<String, dynamic> j) => PaymentMethod(
-        code: _strN(j['code']) ?? '',
-        name: _strN(j['name']) ?? '',
+        code: readString(j['code']) ?? '',
+        name: readString(j['name']) ?? '',
       );
-
-  Map<String, dynamic> toJson() => {'code': code, 'name': name};
 }
 
 class BillData {
@@ -217,7 +169,7 @@ class BillData {
   final List<BillItem> items;
   final List<PaymentMethod> paymentMethods;
 
-  const BillData({
+  BillData({
     this.totalBilled,
     this.totalDiscount,
     this.totalPaid,
@@ -228,6 +180,9 @@ class BillData {
 
   bool get hasDue => (balance ?? 0) > 0;
 
+  /// Total waivers as a positive amount.
+  double? get waived => totalDiscount?.abs();
+
   /// Items grouped by trimester (in arrival order).
   Map<String, List<BillItem>> get byTrimester {
     final map = <String, List<BillItem>>{};
@@ -235,6 +190,15 @@ class BillData {
       (map[i.trimester ?? 'Payments'] ??= []).add(i);
     }
     return map;
+  }
+
+  /// Bucket for transactions that have no trimester and no billed term to
+  /// attach to (a student who has only made payments so far).
+  static const paymentsBucket = 'Payments';
+
+  static String? _termOf(BillItem i) {
+    final term = i.trimester?.trim();
+    return term == null || term.isEmpty ? null : term;
   }
 
   /// A statement view: every transaction grouped under the trimester it belongs
@@ -246,137 +210,85 @@ class BillData {
   /// *follows* chronologically: the most recent term whose bills predate the
   /// payment. A payment made before any billed term falls into the earliest
   /// term. This reconstructs UCAM's own layout, which the flat feed lost.
-  /// A bucket key for transactions that have no trimester and no billed term to
-  /// attach to (e.g. a student who has only made payments, or payments made
-  /// before any course was billed). Kept distinct so it never collides with a
-  /// real term name.
-  static const paymentsBucket = 'Payments';
+  late final Map<String, List<BillItem>> statementByTrimester =
+      _buildStatement();
 
-  bool _hasTerm(BillItem i) =>
-      i.trimester != null && i.trimester!.trim().isNotEmpty;
-
-  Map<String, List<BillItem>> get statementByTrimester {
-    if (items.isEmpty) return {};
-
-    // Stable index so undated / same-date rows keep their original UCAM order
-    // (which is newest-first) instead of shuffling non-deterministically.
-    final indexed = [
-      for (var k = 0; k < items.length; k++) (idx: k, item: items[k])
+  Map<String, List<BillItem>> _buildStatement() {
+    // UCAM lists newest first, so on equal dates a higher index is older.
+    final rows = [
+      for (final (i, item) in items.indexed)
+        (item: item, date: item.parsedDate, index: i),
     ];
 
-    // 1) Oldest -> newest for the assignment walk. Undated rows are treated as
-    //    OLDEST here so a payment with a missing date still lands in a sensible
-    //    term rather than jumping to the front; ties break by original index.
-    final ascending = [...indexed];
-    ascending.sort((a, b) {
-      final da = a.item.parsedDate, db = b.item.parsedDate;
-      if (da != null && db != null && da != db) return da.compareTo(db);
-      if (da == null && db != null) return -1; // undated first (oldest)
-      if (da != null && db == null) return 1;
-      // both dated-equal or both undated: preserve UCAM order. UCAM is
-      // newest-first, so a HIGHER original index is OLDER -> sort descending idx.
-      return b.idx.compareTo(a.idx);
-    });
-
-    // 2) Earliest real trimester (first billed term chronologically), used for
-    //    any transaction that predates all billed terms.
-    String? earliestTerm;
-    for (final e in ascending) {
-      if (_hasTerm(e.item) && !e.item.isPayment) {
-        earliestTerm = e.item.trimester!.trim();
-        break;
-      }
-    }
-
-    // 3) Walk oldest->newest, carrying the "current" term forward; assign each
-    //    tagless row (payment/adjustment) to it. If there is NO billed term at
-    //    all (payments-only account), everything falls into the payments bucket.
-    final assigned = <String, List<BillItem>>{};
-    String? current = earliestTerm;
-    for (final e in ascending) {
-      final i = e.item;
-      if (_hasTerm(i) && !i.isPayment) current = i.trimester!.trim();
-      final key =
-          _hasTerm(i) ? i.trimester!.trim() : (current ?? paymentsBucket);
-      (assigned[key] ??= []).add(i);
-    }
-
-    // 4) Within each term, newest first (date-descending); undated rows keep
-    //    UCAM's newest-first position (shown first). Then order the term keys
-    //    newest-first by their latest dated transaction; the payments-only
-    //    bucket (no dates) sorts last.
-    DateTime latest(List<BillItem> l) {
-      DateTime? best;
-      for (final i in l) {
-        final d = i.parsedDate;
-        if (d == null) continue;
-        if (best == null || d.isAfter(best)) best = d;
-      }
-      return best ?? DateTime.fromMillisecondsSinceEpoch(0);
-    }
-
-    for (final l in assigned.values) {
-      // Build the same stable index within this bucket to break ties.
-      final withIdx = [for (var k = 0; k < l.length; k++) (idx: k, item: l[k])];
-      withIdx.sort((a, b) {
-        final da = a.item.parsedDate, db = b.item.parsedDate;
-        if (da != null && db != null && da != db) return db.compareTo(da);
-        if (da == null && db != null) return -1; // undated shown first (newest)
-        if (da != null && db == null) return 1;
-        return a.idx.compareTo(b.idx); // preserve within-bucket order
+    // Oldest first. Undated rows count as oldest here, so a payment without a
+    // date lands in an existing term rather than jumping to the newest.
+    final ascending = [...rows]..sort((a, b) {
+        final byDate = _compareDates(a.date, b.date);
+        return byDate != 0 ? byDate : b.index.compareTo(a.index);
       });
-      l
-        ..clear()
-        ..addAll(withIdx.map((e) => e.item));
+
+    // Walk oldest to newest, assigning rows without a term to the last one
+    // billed; anything before the first bill goes to that first term.
+    String? current;
+    for (final row in ascending) {
+      if (row.item.isPayment) continue;
+      current = _termOf(row.item);
+      if (current != null) break;
+    }
+    final buckets =
+        <String, List<({BillItem item, DateTime? date, int index})>>{};
+    for (final row in ascending) {
+      final term = _termOf(row.item);
+      if (term != null && !row.item.isPayment) current = term;
+      (buckets[term ?? current ?? paymentsBucket] ??= []).add(row);
     }
 
-    final keys = assigned.keys.toList()
-      ..sort((a, b) => latest(assigned[b]!).compareTo(latest(assigned[a]!)));
-    return {for (final k in keys) k: assigned[k]!};
+    // Terms by their latest transaction, newest first. The list is ascending, so
+    // that is the last row (null only if the whole bucket is undated).
+    final latest = {
+      for (final e in buckets.entries) e.key: e.value.last.date,
+    };
+    final keys = buckets.keys.toList()
+      ..sort((a, b) => _compareDates(latest[b], latest[a]));
+
+    return {
+      for (final key in keys)
+        key: [
+          // Undated rows lead, in UCAM's order; then newest first.
+          for (final row in buckets[key]!.reversed)
+            if (row.date == null) row.item,
+          for (final row in buckets[key]!.reversed)
+            if (row.date != null) row.item,
+        ],
+    };
   }
 
-  /// The most recent trimester key, chosen deterministically rather than relying
-  /// on backend ordering. Works across the term-name formats different UCAM
-  /// pages / accounts use:
-  ///   "[261] Spring 2026"  -> uses the embedded numeric code (higher = newer)
-  ///   "2026 Spring"        -> uses year + season order (the bill-page format)
-  String? get currentTrimester {
-    final terms = <String>[];
-    for (final i in items) {
-      final t = i.trimester?.trim();
-      if (t != null &&
-          t.isNotEmpty &&
-          t != paymentsBucket &&
-          !terms.contains(t)) {
-        terms.add(t);
-      }
+  /// Orders dates ascending with null first.
+  static int _compareDates(DateTime? a, DateTime? b) {
+    if (a == null || b == null) {
+      return a == b ? 0 : (a == null ? -1 : 1);
     }
-    if (terms.isEmpty) return null;
-    terms.sort((a, b) => _termRank(b).compareTo(_termRank(a)));
-    return terms.first;
+    return a.compareTo(b);
+  }
+
+  /// The most recent billed trimester, in whichever format this account's rows
+  /// name it.
+  String? get currentTrimester {
+    String? newest;
+    for (final i in items) {
+      final term = _termOf(i);
+      if (term == null) continue;
+      if (newest == null || termCode(term) > termCode(newest)) newest = term;
+    }
+    return newest;
   }
 
   factory BillData.fromJson(Map<String, dynamic> j) => BillData(
-        totalBilled: _numN(j['total_billed']),
-        totalDiscount: _numN(j['total_discount']),
-        totalPaid: _numN(j['total_paid']),
-        balance: _numN(j['balance']),
-        items: ((j['items'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => BillItem.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-        paymentMethods: ((j['payment_methods'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => PaymentMethod.fromJson(e.cast<String, dynamic>()))
-            .toList(),
+        totalBilled: readDouble(j['total_billed']),
+        totalDiscount: readDouble(j['total_discount']),
+        totalPaid: readDouble(j['total_paid']),
+        balance: readDouble(j['balance']),
+        items: readList(j['items'], BillItem.fromJson),
+        paymentMethods: readList(j['payment_methods'], PaymentMethod.fromJson),
       );
-
-  Map<String, dynamic> toJson() => {
-        'total_billed': totalBilled,
-        'total_discount': totalDiscount,
-        'total_paid': totalPaid,
-        'balance': balance,
-        'items': items.map((e) => e.toJson()).toList(),
-        'payment_methods': paymentMethods.map((e) => e.toJson()).toList(),
-      };
 }

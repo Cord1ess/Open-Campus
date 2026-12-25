@@ -47,6 +47,16 @@ class InstallmentPlan {
   });
 }
 
+final _studentId = RegExp(r'^\d{3}(\d{2}[1-3])\d{3,4}$');
+
+/// The trimester a student was admitted in, from their ID: program (3 digits),
+/// trimester (3), serial (3-4), so "0112330123" was admitted in 233 (Fall 2023).
+/// Null if the ID doesn't have that form.
+int? admissionTerm(String? studentId) {
+  final m = _studentId.firstMatch(studentId?.trim() ?? '');
+  return m == null ? null : int.parse(m.group(1)!);
+}
+
 const double _fine = 500;
 const double _reg252 = 20000;
 

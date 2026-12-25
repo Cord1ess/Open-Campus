@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/providers.dart';
@@ -9,6 +10,7 @@ import '../../shared/brand_logo.dart';
 import '../../shared/widgets.dart';
 import '../about/about_page.dart';
 import 'auth_controller.dart';
+import 'password_note.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   final String? message;
@@ -78,6 +80,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         .read(authControllerProvider.notifier)
         .login(_id.text.trim(), _pw.text, remember: _remember);
     _slowTimer?.cancel();
+    // Lets the password manager offer to save a login that worked.
+    if (err == null) TextInput.finishAutofillContext();
     if (mounted) {
       setState(() {
         _busy = false;
@@ -85,10 +89,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         _error = err;
       });
     }
-  }
-
-  void _openSettings() {
-    Navigator.of(context).push(appRoute(const AboutPage()));
   }
 
   @override
@@ -101,7 +101,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         backgroundColor: canvas,
         actions: [
           IconButton(
-            onPressed: _openSettings,
+            onPressed: () => context.push(const AboutPage()),
             tooltip: 'Settings',
             icon: const Icon(AppIcons.settings),
           ),
@@ -113,119 +113,123 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           padding: const EdgeInsets.all(Spacing.xl),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 400),
-            child: _StaggerColumn(
-              children: [
-                const Center(child: BrandLogo(height: 56)),
-                const SizedBox(height: Spacing.xl),
-                Text('Sign in with your UCAM account',
+            child: AutofillGroup(
+              // Only a login that worked is worth saving; see [_submit].
+              onDisposeAction: AutofillContextAction.cancel,
+              child: _StaggerColumn(
+                children: [
+                  const Center(child: BrandLogo(height: 56)),
+                  const SizedBox(height: Spacing.xl),
+                  Text('Sign in with your UCAM account',
+                      textAlign: TextAlign.center,
+                      style: context.text.titleMedium),
+                  const SizedBox(height: Spacing.xs),
+                  Text(
+                    'Use the same student ID and password as the UCAM portal.',
                     textAlign: TextAlign.center,
-                    style: context.text.titleMedium),
-                const SizedBox(height: Spacing.xs),
-                Text(
-                  'Use the same student ID and password as the UCAM portal.',
-                  textAlign: TextAlign.center,
-                  style: context.text.bodySmall,
-                ),
-                const SizedBox(height: Spacing.xl),
-                TextField(
-                  controller: _id,
-                  decoration: const InputDecoration(
-                    labelText: 'Student ID',
-                    prefixIcon: Icon(AppIcons.id),
-                  ),
-                  keyboardType: TextInputType.number,
-                  enabled: !_busy,
-                  autofillHints: const [AutofillHints.username],
-                  textInputAction: TextInputAction.next,
-                ),
-                const SizedBox(height: Spacing.lg),
-                TextField(
-                  controller: _pw,
-                  obscureText: _obscure,
-                  enabled: !_busy,
-                  autofillHints: const [AutofillHints.password],
-                  decoration: InputDecoration(
-                    labelText: 'Password',
-                    prefixIcon: const Icon(AppIcons.locked),
-                    suffixIcon: IconButton(
-                      tooltip: _obscure ? 'Show password' : 'Hide password',
-                      icon: Icon(_obscure
-                          ? AppIcons.visibility
-                          : AppIcons.visibilityOff),
-                      onPressed: () => setState(() => _obscure = !_obscure),
-                    ),
-                  ),
-                  onSubmitted: (_) => _submit(),
-                ),
-                const SizedBox(height: Spacing.sm),
-                // Remember-me: saves credentials on THIS device only, for 30
-                // days. No server involvement.
-                CheckboxListTile(
-                  value: _remember,
-                  onChanged: _busy
-                      ? null
-                      : (v) => setState(() => _remember = v ?? false),
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: Text(
-                    'Keep me signed in on this device for 30 days',
                     style: context.text.bodySmall,
                   ),
-                ),
-                AnimatedSize(
-                  duration: Motion.fast,
-                  alignment: Alignment.topCenter,
-                  child: _error == null
-                      ? const SizedBox(width: double.infinity)
-                      : Padding(
-                          padding: const EdgeInsets.only(top: Spacing.sm),
-                          child: InfoNote(
-                            text: _error!,
-                            tone: StatusTone.danger,
-                            icon: AppIcons.error,
+                  const SizedBox(height: Spacing.xl),
+                  TextField(
+                    controller: _id,
+                    decoration: const InputDecoration(
+                      labelText: 'Student ID',
+                      prefixIcon: Icon(AppIcons.id),
+                    ),
+                    keyboardType: TextInputType.number,
+                    enabled: !_busy,
+                    autofillHints: const [AutofillHints.username],
+                    textInputAction: TextInputAction.next,
+                  ),
+                  const SizedBox(height: Spacing.lg),
+                  TextField(
+                    controller: _pw,
+                    obscureText: _obscure,
+                    enabled: !_busy,
+                    autofillHints: const [AutofillHints.password],
+                    decoration: InputDecoration(
+                      labelText: 'Password',
+                      prefixIcon: const Icon(AppIcons.locked),
+                      suffixIcon: IconButton(
+                        tooltip: _obscure ? 'Show password' : 'Hide password',
+                        icon: Icon(_obscure
+                            ? AppIcons.visibility
+                            : AppIcons.visibilityOff),
+                        onPressed: () => setState(() => _obscure = !_obscure),
+                      ),
+                    ),
+                    onSubmitted: (_) => _submit(),
+                  ),
+                  const SizedBox(height: Spacing.sm),
+                  // Saves the login on this device only.
+                  if (ref.watch(canSavePasswordProvider))
+                    CheckboxListTile(
+                      value: _remember,
+                      onChanged: _busy
+                          ? null
+                          : (v) => setState(() => _remember = v ?? false),
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      controlAffinity: ListTileControlAffinity.leading,
+                      title: Text(
+                        'Keep me signed in on this device for 30 days',
+                        style: context.text.bodySmall,
+                      ),
+                    ),
+                  AnimatedSize(
+                    duration: Motion.fast,
+                    alignment: Alignment.topCenter,
+                    child: _error == null
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.only(top: Spacing.sm),
+                            child: InfoNote(
+                              text: _error!,
+                              tone: StatusTone.danger,
+                              icon: AppIcons.error,
+                            ),
                           ),
-                        ),
-                ),
-                const SizedBox(height: Spacing.lg),
-                FilledButton(
-                  onPressed: _busy ? null : _submit,
-                  child: _busy
-                      ? Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            ExpressiveLoader(
-                                size: 20, color: scheme.onSurfaceVariant),
-                            const SizedBox(width: Spacing.sm),
-                            const Text('Signing in…'),
-                          ],
-                        )
-                      : const Text('Sign in'),
-                ),
-                AnimatedSize(
-                  duration: Motion.fast,
-                  alignment: Alignment.topCenter,
-                  child: !_slowHint
-                      ? const SizedBox(width: double.infinity)
-                      : Padding(
-                          padding: const EdgeInsets.only(top: Spacing.md),
-                          child: Text(
-                            'Waking up the server — the first sign-in after a '
-                            'while can take up to a minute.',
-                            textAlign: TextAlign.center,
-                            style: context.text.bodySmall,
+                  ),
+                  const SizedBox(height: Spacing.lg),
+                  FilledButton(
+                    onPressed: _busy ? null : _submit,
+                    child: _busy
+                        ? Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              ExpressiveLoader(
+                                  size: 20, color: scheme.onSurfaceVariant),
+                              const SizedBox(width: Spacing.sm),
+                              const Text('Signing in…'),
+                            ],
+                          )
+                        : const Text('Sign in'),
+                  ),
+                  AnimatedSize(
+                    duration: Motion.fast,
+                    alignment: Alignment.topCenter,
+                    child: !_slowHint
+                        ? const SizedBox(width: double.infinity)
+                        : Padding(
+                            padding: const EdgeInsets.only(top: Spacing.md),
+                            child: Text(
+                              'Waking up the server — the first sign-in after a '
+                              'while can take up to a minute.',
+                              textAlign: TextAlign.center,
+                              style: context.text.bodySmall,
+                            ),
                           ),
-                        ),
-                ),
-                const SizedBox(height: Spacing.xl),
-                Text(
-                  'Your data is fetched live from your own UCAM account. Your '
-                  'password is never stored and nothing is kept on our servers. '
-                  'Open Campus is an independent, unofficial app.',
-                  textAlign: TextAlign.center,
-                  style: context.text.bodySmall,
-                ),
-              ],
+                  ),
+                  const SizedBox(height: Spacing.xl),
+                  Text(
+                    'Your data is fetched live from your own UCAM account and is '
+                    'not kept on our servers. ${ref.watch(passwordNoteProvider)} '
+                    'Open Campus is an independent, unofficial app.',
+                    textAlign: TextAlign.center,
+                    style: context.text.bodySmall,
+                  ),
+                ],
+              ),
             ),
           ),
         ),

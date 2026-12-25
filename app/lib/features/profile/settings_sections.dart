@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../../core/api/api_client.dart';
 import '../../core/api/api_config.dart';
@@ -181,7 +180,7 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
         ],
       ),
     );
-    if (confirmed != true) return;
+    if (confirmed != true || !mounted) return;
     setState(() => _clearing = true);
     await ref.read(localCacheProvider).clearAll();
     await _load();
@@ -364,16 +363,6 @@ class _ServerStatusSectionState extends ConsumerState<ServerStatusSection> {
 class AboutSection extends StatelessWidget {
   const AboutSection({super.key});
 
-  Future<void> _open(BuildContext context, String url) async {
-    final ok =
-        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
-    if (!ok && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open the link.')),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     return Column(
@@ -393,21 +382,21 @@ class AboutSection extends StatelessWidget {
               title: 'Check for updates',
               subtitle: 'New versions are published on GitHub Releases',
               external: true,
-              onTap: () => _open(context, AppInfo.releasesUrl),
+              onTap: () => openExternal(context, AppInfo.releasesUrl),
             ),
             ListRow(
               icon: AppIcons.code,
               title: 'Source code',
               subtitle: 'Open source on GitHub',
               external: true,
-              onTap: () => _open(context, AppInfo.repoUrl),
+              onTap: () => openExternal(context, AppInfo.repoUrl),
             ),
             ListRow(
               icon: AppIcons.link,
               title: 'Open UCAM portal',
               subtitle: 'The official site',
               external: true,
-              onTap: () => _open(context, ApiConfig.ucamUrl),
+              onTap: () => openExternal(context, ApiConfig.ucamUrl),
             ),
           ],
         ),

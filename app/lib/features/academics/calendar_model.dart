@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/json/json_read.dart';
+
 /// Kind of academic-calendar entry — drives the icon/color. Inferred from the
 /// event text since the source is free-form.
 enum CalendarEventType { registration, payment, exam, holiday, classDay, other }
@@ -29,8 +31,8 @@ class CalendarEvent {
     return (endDate ?? date).isBefore(DateTime(n.year, n.month, n.day));
   }
 
-  /// A stable integer id for the notification system.
-  int get notificationId => id.hashCode & 0x7fffffff;
+  /// Integer id for the notification system, which keeps it across app updates.
+  int get notificationId => stableNotificationId(id);
 
   IconData get icon => switch (type) {
         CalendarEventType.registration => Icons.app_registration_outlined,
@@ -63,6 +65,16 @@ class CalendarEvent {
       type: _inferType(event),
     );
   }
+}
+
+/// 31-bit FNV-1a. Unlike [String.hashCode] it never changes between Dart
+/// versions, so a reminder scheduled by an older build can still be cancelled.
+int stableNotificationId(String key) {
+  var h = 0x811c9dc5;
+  for (final unit in key.codeUnits) {
+    h = ((h ^ unit) * 0x01000193) & 0xffffffff;
+  }
+  return h & 0x7fffffff;
 }
 
 /// Match a whole word (not a substring) so short tokens like "fee" don't fire on
@@ -157,12 +169,13 @@ class AcademicCalendar {
       term: term,
       program: program,
       revised: j['revised'] == true,
-      events: ((j['events'] as List?) ?? const [])
-          .whereType<Map>()
-          .map((e) => CalendarEvent.fromJson(e.cast<String, dynamic>(),
-              keyPrefix: keyPrefix))
-          .toList()
-        ..sort((a, b) => a.date.compareTo(b.date)),
+      events: [
+        // The date is best effort on the server; an event without one can't be
+        // placed on a calendar.
+        for (final e in readList(j['events'], (e) => e))
+          if (_parseIso(e['start_date']) != null)
+            CalendarEvent.fromJson(e, keyPrefix: keyPrefix),
+      ]..sort((a, b) => a.date.compareTo(b.date)),
     );
   }
 
@@ -254,10 +267,7 @@ class AcademicCalendarData {
 
   factory AcademicCalendarData.fromJson(Map<String, dynamic> j) =>
       AcademicCalendarData(
-        calendars: ((j['calendars'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => AcademicCalendar.fromJson(e.cast<String, dynamic>()))
-            .toList(),
+        calendars: readList(j['calendars'], AcademicCalendar.fromJson),
       );
 
   /// The best default calendar: prefer an Undergraduate one whose range covers

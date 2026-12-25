@@ -7,15 +7,9 @@
 // selection simulator. No live seat occupancy — `capacity` is the section's
 // fixed size, not how many seats remain.
 
-int? _intN(dynamic v) =>
-    v is num ? v.toInt() : (v is String ? int.tryParse(v) : null);
-double? _numN(dynamic v) => v is num
-    ? v.toDouble()
-    : (v is String ? double.tryParse(v.replaceAll(',', '')) : null);
-String? _strN(dynamic v) {
-  final s = v?.toString().trim();
-  return (s == null || s.isEmpty) ? null : s;
-}
+import '../../core/domain/clock.dart';
+import '../../core/domain/course_code.dart';
+import '../../core/json/json_read.dart';
 
 /// Canonical week order (UIU weeks run Sat..Wed, occasionally Mon/Thu).
 const List<String> kWeekDays = [
@@ -38,7 +32,7 @@ int weekdayRank(String day) {
 /// Returns the input unchanged if it can't be parsed — and uses the exact same
 /// parser as conflict detection, so display and scheduling never disagree.
 String to12h(String hhmm) {
-  final mins = ScheduleSlot._toMinutes(hhmm);
+  final mins = clockMinutes(hhmm);
   if (mins == null) return hhmm.trim();
   final h = mins ~/ 60;
   final m = mins % 60;
@@ -58,40 +52,19 @@ class ScheduleSlot {
       {required this.day, required this.start, required this.end});
 
   factory ScheduleSlot.fromJson(Map<String, dynamic> j) => ScheduleSlot(
-        day: _strN(j['day']) ?? '',
-        start: _strN(j['start']) ?? '',
-        end: _strN(j['end']) ?? '',
+        day: readText(j['day']) ?? '',
+        start: readText(j['start']) ?? '',
+        end: readText(j['end']) ?? '',
       );
 
-  Map<String, dynamic> toJson() => {'day': day, 'start': start, 'end': end};
-
   /// Minutes since midnight for [start]; null if unparseable.
-  int? get startMin => _toMinutes(start);
-  int? get endMin => _toMinutes(end);
+  int? get startMin => clockMinutes(start);
+  int? get endMin => clockMinutes(end);
 
   /// True when both endpoints parse to a valid minute-of-day and start < end.
   bool get hasValidTimes {
     final s = startMin, e = endMin;
     return s != null && e != null && s < e;
-  }
-
-  /// Parse a clock string to minutes-since-midnight. Accepts "HH:MM" (24h) and
-  /// "H:MM AM/PM" (12h), tolerating surrounding whitespace. Returns null if it
-  /// can't be parsed to a valid time in [0, 24h).
-  static int? _toMinutes(String raw) {
-    final s = raw.trim().toUpperCase();
-    if (s.isEmpty) return null;
-    final m = RegExp(r'^(\d{1,2}):(\d{1,2})\s*(AM|PM)?$').firstMatch(s);
-    if (m == null) return null;
-    var h = int.tryParse(m.group(1)!);
-    final min = int.tryParse(m.group(2)!);
-    if (h == null || min == null) return null;
-    final period = m.group(3);
-    if (period == 'PM' && h != 12) h += 12;
-    if (period == 'AM' && h == 12) h = 0;
-    // Reject out-of-range values (e.g. "24:00", "9:70") rather than mis-schedule.
-    if (h < 0 || h > 23 || min < 0 || min > 59) return null;
-    return h * 60 + min;
   }
 
   /// True if this slot and [other] share a day and their time intervals
@@ -135,31 +108,15 @@ class CatalogSection {
   });
 
   factory CatalogSection.fromJson(Map<String, dynamic> j) => CatalogSection(
-        section: _strN(j['section']),
-        facultyName: _strN(j['faculty_name']),
-        facultyCode: _strN(j['faculty_code']),
-        room: _strN(j['room']),
-        credits: _numN(j['credits']),
-        capacity: _intN(j['capacity']),
-        schedule: ((j['schedule'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => ScheduleSlot.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-        kind: _strN(j['kind']) ?? 'other',
+        section: readText(j['section']),
+        facultyName: readText(j['faculty_name']),
+        facultyCode: readText(j['faculty_code']),
+        room: readText(j['room']),
+        credits: readDouble(j['credits']),
+        capacity: readInt(j['capacity']),
+        schedule: readList(j['schedule'], ScheduleSlot.fromJson),
+        kind: readText(j['kind']) ?? 'other',
       );
-
-  Map<String, dynamic> toJson() => {
-        'section': section,
-        'faculty_name': facultyName,
-        'faculty_code': facultyCode,
-        'room': room,
-        'credits': credits,
-        'capacity': capacity,
-        'schedule': schedule.map((e) => e.toJson()).toList(),
-        'kind': kind,
-      };
-
-  bool get isUnscheduled => schedule.isEmpty;
 
   /// The distinct days this section meets, in week order.
   List<String> get days {
@@ -194,21 +151,11 @@ class CatalogCourse {
   });
 
   factory CatalogCourse.fromJson(Map<String, dynamic> j) => CatalogCourse(
-        formalCode: _strN(j['formal_code']) ?? '',
-        name: _strN(j['name']),
-        credits: _numN(j['credits']),
-        sections: ((j['sections'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => CatalogSection.fromJson(e.cast<String, dynamic>()))
-            .toList(),
+        formalCode: readText(j['formal_code']) ?? '',
+        name: readText(j['name']),
+        credits: readDouble(j['credits']),
+        sections: readList(j['sections'], CatalogSection.fromJson),
       );
-
-  Map<String, dynamic> toJson() => {
-        'formal_code': formalCode,
-        'name': name,
-        'credits': credits,
-        'sections': sections.map((e) => e.toJson()).toList(),
-      };
 
   /// Distinct faculty (code -> display name) teaching this course, for filters.
   Map<String, String> get facultyByCode {
@@ -223,6 +170,8 @@ class CatalogCourse {
   }
 }
 
+final _subject = RegExp(r'^[A-Za-z]+');
+
 /// The whole catalog, plus provenance so the UI can show its capture date.
 class SectionCatalogData {
   final String? trimester;
@@ -230,7 +179,7 @@ class SectionCatalogData {
   final List<String> departments;
   final List<CatalogCourse> courses;
 
-  const SectionCatalogData({
+  SectionCatalogData({
     this.trimester,
     this.capturedAt,
     this.departments = const [],
@@ -239,60 +188,44 @@ class SectionCatalogData {
 
   factory SectionCatalogData.fromJson(Map<String, dynamic> j) =>
       SectionCatalogData(
-        trimester: _strN(j['trimester']),
-        capturedAt: _strN(j['captured_at']),
-        departments: ((j['departments'] as List?) ?? const [])
-            .map((e) => e.toString())
-            .toList(),
-        courses: ((j['courses'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => CatalogCourse.fromJson(e.cast<String, dynamic>()))
-            .toList(),
+        trimester: readText(j['trimester']),
+        capturedAt: readText(j['captured_at']),
+        departments: switch (j['departments']) {
+          final List l => [for (final e in l) e.toString()],
+          _ => const [],
+        },
+        courses: readList(j['courses'], CatalogCourse.fromJson),
       );
-
-  Map<String, dynamic> toJson() => {
-        'trimester': trimester,
-        'captured_at': capturedAt,
-        'departments': departments,
-        'courses': courses.map((e) => e.toJson()).toList(),
-      };
 
   /// The subject prefix of a course code, e.g. "CSE 1111" -> "CSE". This is how
   /// students actually group courses ("my CSE courses"), and is more meaningful
   /// than the internal numeric department id.
-  static String subjectOf(String formalCode) {
-    final m = RegExp(r'^([A-Za-z]+)').firstMatch(formalCode.trim());
-    return m != null ? m.group(1)!.toUpperCase() : '#';
-  }
+  static String subjectOf(String formalCode) =>
+      _subject.firstMatch(formalCode.trim())?.group(0)!.toUpperCase() ?? '#';
 
-  /// Courses grouped by subject prefix, each group sorted by code. Groups are
-  /// returned in alphabetical subject order. Used to render the full catalog
-  /// lazily, one subject at a time, instead of one giant list.
-  List<MapEntry<String, List<CatalogCourse>>> get coursesBySubject {
+  /// Courses grouped by subject prefix, each group sorted by code, subjects in
+  /// alphabetical order.
+  late final List<MapEntry<String, List<CatalogCourse>>> coursesBySubject =
+      _groupBySubject();
+
+  List<MapEntry<String, List<CatalogCourse>>> _groupBySubject() {
     final map = <String, List<CatalogCourse>>{};
     for (final c in courses) {
-      map.putIfAbsent(subjectOf(c.formalCode), () => []).add(c);
+      (map[subjectOf(c.formalCode)] ??= []).add(c);
     }
-    final entries = map.entries.toList()
-      ..sort((a, b) => a.key.compareTo(b.key));
-    for (final e in entries) {
-      e.value.sort((a, b) => a.formalCode.compareTo(b.formalCode));
+    for (final group in map.values) {
+      group.sort((a, b) => a.formalCode.compareTo(b.formalCode));
     }
-    return entries;
+    return map.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
   }
+
+  late final Map<String, CatalogCourse> _byCode = {
+    // Reversed so the first of two courses with the same code wins.
+    for (final c in courses.reversed) normalizeCourseCode(c.formalCode): c,
+  };
 
   /// Case/space-insensitive lookup of a course by its formal code (e.g. the
   /// pre-advising list may format "CSE1111" vs the catalog's "CSE 1111").
-  CatalogCourse? courseByCode(String code) {
-    final want = normalize(code);
-    for (final c in courses) {
-      if (normalize(c.formalCode) == want) return c;
-    }
-    return null;
-  }
-
-  /// Canonical form of a course code for matching across sources (the
-  /// pre-advising grid and the catalog may differ in spacing/case).
-  static String normalize(String s) =>
-      s.toUpperCase().replaceAll(RegExp(r'\s+'), '');
+  CatalogCourse? courseByCode(String code) =>
+      _byCode[normalizeCourseCode(code)];
 }

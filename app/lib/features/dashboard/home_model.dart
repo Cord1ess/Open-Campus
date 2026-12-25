@@ -1,11 +1,7 @@
 // Home summary model — mirrors the backend GET /student/home response
 // (parsed from StudentHome.aspx). Null-tolerant, like the other models.
 
-double? _numN(dynamic v) => v is num
-    ? v.toDouble()
-    : (v is String ? double.tryParse(v.replaceAll(',', '')) : null);
-
-String? _strN(dynamic v) => v?.toString();
+import '../../core/json/json_read.dart';
 
 class Term {
   final String? code;
@@ -13,9 +9,7 @@ class Term {
   const Term({this.code, this.name});
 
   factory Term.fromJson(Map<String, dynamic> j) =>
-      Term(code: _strN(j['code']), name: _strN(j['name']));
-
-  Map<String, dynamic> toJson() => {'code': code, 'name': name};
+      Term(code: readString(j['code']), name: readString(j['name']));
 }
 
 class Advisor {
@@ -23,20 +17,12 @@ class Advisor {
   const Advisor({this.name, this.initial, this.room, this.email, this.phone});
 
   factory Advisor.fromJson(Map<String, dynamic> j) => Advisor(
-        name: _strN(j['name']),
-        initial: _strN(j['initial']),
-        room: _strN(j['room']),
-        email: _strN(j['email']),
-        phone: _strN(j['phone']),
+        name: readString(j['name']),
+        initial: readString(j['initial']),
+        room: readString(j['room']),
+        email: readString(j['email']),
+        phone: readString(j['phone']),
       );
-
-  Map<String, dynamic> toJson() => {
-        'name': name,
-        'initial': initial,
-        'room': room,
-        'email': email,
-        'phone': phone,
-      };
 }
 
 class ClassSession {
@@ -52,20 +38,12 @@ class ClassSession {
   });
 
   factory ClassSession.fromJson(Map<String, dynamic> j) => ClassSession(
-        day: _strN(j['day']) ?? '',
-        courseCode: _strN(j['course_code']) ?? '',
-        section: _strN(j['section']),
-        start: _strN(j['start']),
-        end: _strN(j['end']),
+        day: readString(j['day']) ?? '',
+        courseCode: readString(j['course_code']) ?? '',
+        section: readString(j['section']),
+        start: readString(j['start']),
+        end: readString(j['end']),
       );
-
-  Map<String, dynamic> toJson() => {
-        'day': day,
-        'course_code': courseCode,
-        'section': section,
-        'start': start,
-        'end': end,
-      };
 }
 
 class HomeSummary {
@@ -115,55 +93,27 @@ class HomeSummary {
 
   bool get hasDue => dueAmount > 0;
 
-  factory HomeSummary.fromJson(Map<String, dynamic> j) => HomeSummary(
-        name: _strN(j['name']),
-        roll: _strN(j['roll']),
-        photoUrl: _strN(j['photo_url']),
-        dob: _strN(j['dob']),
-        bloodGroup: _strN(j['blood_group']),
-        phone: _strN(j['phone']),
-        fatherName: _strN(j['father_name']),
-        motherName: _strN(j['mother_name']),
-        currentTerm: j['current_term'] is Map
-            ? Term.fromJson((j['current_term'] as Map).cast<String, dynamic>())
-            : null,
-        nextTerms: ((j['next_terms'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => Term.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-        cgpa: _numN(j['cgpa']),
-        completedCredits: _numN(j['completed_credits']),
-        currentBalance: _numN(j['current_balance']),
-        totalBilled: _numN(j['total_billed']),
-        totalPaid: _numN(j['total_paid']),
-        totalWaived: _numN(j['total_waived']),
-        advisor: j['advisor'] is Map
-            ? Advisor.fromJson((j['advisor'] as Map).cast<String, dynamic>())
-            : null,
-        routine: ((j['routine'] as List?) ?? const [])
-            .whereType<Map>()
-            .map((e) => ClassSession.fromJson(e.cast<String, dynamic>()))
-            .toList(),
-      );
+  /// Total waivers as a positive amount (UCAM reports them negative).
+  double? get waived => totalWaived?.abs();
 
-  Map<String, dynamic> toJson() => {
-        'name': name,
-        'roll': roll,
-        'photo_url': photoUrl,
-        'dob': dob,
-        'blood_group': bloodGroup,
-        'phone': phone,
-        'father_name': fatherName,
-        'mother_name': motherName,
-        'current_term': currentTerm?.toJson(),
-        'next_terms': nextTerms.map((e) => e.toJson()).toList(),
-        'cgpa': cgpa,
-        'completed_credits': completedCredits,
-        'current_balance': currentBalance,
-        'total_billed': totalBilled,
-        'total_paid': totalPaid,
-        'total_waived': totalWaived,
-        'advisor': advisor?.toJson(),
-        'routine': routine.map((e) => e.toJson()).toList(),
-      };
+  factory HomeSummary.fromJson(Map<String, dynamic> j) => HomeSummary(
+        name: readString(j['name']),
+        roll: readString(j['roll']),
+        photoUrl: readString(j['photo_url']),
+        dob: readString(j['dob']),
+        bloodGroup: readString(j['blood_group']),
+        phone: readString(j['phone']),
+        fatherName: readString(j['father_name']),
+        motherName: readString(j['mother_name']),
+        currentTerm: readObject(j['current_term'], Term.fromJson),
+        nextTerms: readList(j['next_terms'], Term.fromJson),
+        cgpa: readDouble(j['cgpa']),
+        completedCredits: readDouble(j['completed_credits']),
+        currentBalance: readDouble(j['current_balance']),
+        totalBilled: readDouble(j['total_billed']),
+        totalPaid: readDouble(j['total_paid']),
+        totalWaived: readDouble(j['total_waived']),
+        advisor: readObject(j['advisor'], Advisor.fromJson),
+        routine: readList(j['routine'], ClassSession.fromJson),
+      );
 }

@@ -1,46 +1,41 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:timezone/data/latest.dart' as tzdata;
 import 'package:timezone/timezone.dart' as tz;
 
-/// Thin wrapper over flutter_local_notifications for scheduling on-device
-/// reminders (academic-calendar events, installment deadlines). All scheduling
-/// is local — nothing is sent to a server, consistent with the stateless model.
-///
-/// Web has no local-notification support in this plugin, so calls are no-ops
-/// there (guarded by kIsWeb) — the calendar UI still works; reminders just don't
-/// fire on web.
+/// Schedules on-device reminders. Nothing is sent to a server. The plugin has no
+/// web support, so every call is a no-op there.
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
 
   final _plugin = FlutterLocalNotificationsPlugin();
-  bool _ready = false;
-  // The academic calendar is a Bangladesh calendar: a "9 AM on the day" reminder
-  // means 9 AM *Dhaka time*, not 9 AM wherever the user's device happens to be.
-  // We schedule against this fixed zone using the reminder's wall-clock
-  // components (see scheduleAt) so it fires at the intended local-to-UIU time.
-  tz.Location? _campusZone;
+  Future<void>? _initialized;
 
-  Future<void> init() async {
-    if (_ready || kIsWeb) return;
-    tzdata.initializeTimeZones();
+  /// Calendar times are Dhaka times wherever the device is. Bangladesh has a
+  /// fixed UTC+6 offset, which spares loading the whole time zone database.
+  static final _campusZone = tz.Location(
+      'Asia/Dhaka', const [], const [], const [
+    tz.TimeZone(Duration(hours: 6), isDst: false, abbreviation: '+06')
+  ]);
+
+  /// Runs once, on first use; a failed attempt can be repeated.
+  Future<void> _init() async {
     try {
-      _campusZone = tz.getLocation('Asia/Dhaka');
-      tz.setLocalLocation(_campusZone!);
-    } catch (_) {/* fall back to default local */}
-
-    const android = AndroidInitializationSettings('@mipmap/ic_launcher');
-    const ios = DarwinInitializationSettings();
-    await _plugin.initialize(
-      settings: const InitializationSettings(android: android, iOS: ios),
-    );
-    _ready = true;
+      await (_initialized ??= _plugin.initialize(
+        settings: const InitializationSettings(
+          android: AndroidInitializationSettings('@mipmap/ic_launcher'),
+          iOS: DarwinInitializationSettings(),
+        ),
+      ));
+    } catch (_) {
+      _initialized = null;
+      rethrow;
+    }
   }
 
   Future<bool> requestPermission() async {
     if (kIsWeb) return false;
-    await init();
+    await _init();
     final ios = _plugin.resolvePlatformSpecificImplementation<
         IOSFlutterLocalNotificationsPlugin>();
     if (ios != null) {
@@ -50,57 +45,52 @@ class NotificationService {
     }
     final android = _plugin.resolvePlatformSpecificImplementation<
         AndroidFlutterLocalNotificationsPlugin>();
-    if (android != null) {
-      return await android.requestNotificationsPermission() ?? false;
-    }
-    return false;
+    return await android?.requestNotificationsPermission() ?? false;
   }
 
-  /// Schedule a one-off reminder at [when]. [id] must be stable per event so we
-  /// can cancel/replace it. No-op if [when] is in the past.
-  Future<void> scheduleAt({
+  /// Schedule a one-off reminder at the campus wall-clock time [when]. [id] must
+  /// be stable per event so it can be cancelled or replaced. Returns false
+  /// without scheduling when that time has already passed.
+  Future<bool> scheduleAt({
     required int id,
     required String title,
     required String body,
     required DateTime when,
   }) async {
-    if (kIsWeb) return;
-    await init();
-    // Interpret [when]'s wall-clock components in the campus zone (Dhaka) rather
-    // than converting the device-local instant — otherwise an off-Bangladesh
-    // device would fire the reminder shifted by its UTC offset difference.
-    final zone = _campusZone ?? tz.local;
-    final scheduled = tz.TZDateTime(
-        zone, when.year, when.month, when.day, when.hour, when.minute,
-        when.second);
-    if (scheduled.isBefore(tz.TZDateTime.now(zone))) return;
-    const details = NotificationDetails(
-      android: AndroidNotificationDetails(
-        'oc_calendar',
-        'Academic calendar',
-        channelDescription: 'Reminders for academic events and deadlines',
-        importance: Importance.high,
-        priority: Priority.high,
-      ),
-      iOS: DarwinNotificationDetails(),
-    );
+    if (kIsWeb) return false;
+    final scheduled = tz.TZDateTime(_campusZone, when.year, when.month,
+        when.day, when.hour, when.minute, when.second);
+    if (!scheduled.isAfter(tz.TZDateTime.now(_campusZone))) return false;
+    await _init();
     await _plugin.zonedSchedule(
       id: id,
       title: title,
       body: body,
       scheduledDate: scheduled,
-      notificationDetails: details,
+      notificationDetails: const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'oc_calendar',
+          'Academic calendar',
+          channelDescription: 'Reminders for academic events and deadlines',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+        iOS: DarwinNotificationDetails(),
+      ),
       androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
     );
+    return true;
   }
 
   Future<void> cancel(int id) async {
     if (kIsWeb) return;
+    await _init();
     await _plugin.cancel(id: id);
   }
 
   Future<void> cancelAll() async {
     if (kIsWeb) return;
+    await _init();
     await _plugin.cancelAll();
   }
 }

@@ -13,33 +13,33 @@ class ResultsPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final results = ref.watch(resultsProvider);
-    void reload() => ref.read(resultsProvider.notifier).load(force: true);
     return PageScaffold(
       title: 'Results',
-      onRefresh: () => ref.read(resultsProvider.notifier).load(force: true),
-      body: ResourceBody<ResultsData>(
-        state: results,
+      onRefresh: () => ref.refreshAll([resultsProvider]),
+      body: ResourceView(
+        provider: resultsProvider,
         loadingLabel: 'Loading your results…',
         errorTitle: 'Couldn’t load results',
-        onRetry: reload,
-        builder: (d) => _ResultsBody(d),
+        builder: _ResultsBody.new,
       ),
     );
   }
 }
 
-class _ResultsBody extends StatelessWidget {
+class _ResultsBody extends ConsumerWidget {
   final ResultsData data;
   const _ResultsBody(this.data);
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     if (data.semesters.isEmpty) {
       return const EmptyState(
           icon: AppIcons.results, title: 'No results published yet');
     }
     final p = context.palette;
+    // Past CGPAs give the current one away, so they hide together.
+    final cgpaShown = ref.watch(revealedSecretsProvider
+        .select((shown) => shown.contains(Secrets.cgpa)));
     final sems = data.semesters; // newest first
     final cgpa = data.latestCgpa ?? sems.first.cgpa;
     final gpas = sems.map((s) => s.gpa).toList();
@@ -94,11 +94,12 @@ class _ResultsBody extends StatelessWidget {
             child: TrendChart(
               labels: [for (final s in ordered) '${s.semester} ${s.year}'],
               series: [
-                ChartSeries(
-                  name: 'CGPA',
-                  color: p.accent,
-                  values: [for (final s in ordered) s.cgpa],
-                ),
+                if (cgpaShown)
+                  ChartSeries(
+                    name: 'CGPA',
+                    color: p.accent,
+                    values: [for (final s in ordered) s.cgpa],
+                  ),
                 ChartSeries(
                   name: 'GPA',
                   color: p.infoInk,
@@ -114,7 +115,11 @@ class _ResultsBody extends StatelessWidget {
           columns: const ['Term', 'GPA', 'CGPA'],
           rows: [
             for (final s in sems)
-              ['${s.semester} ${s.year}', two(s.gpa), two(s.cgpa)],
+              [
+                '${s.semester} ${s.year}',
+                two(s.gpa),
+                cgpaShown ? two(s.cgpa) : '••••',
+              ],
           ],
         ),
       ),
@@ -156,19 +161,9 @@ class _CgpaHero extends StatelessWidget {
           Positioned(
             right: -20,
             top: -16,
-            child: ExcludeSemantics(
-              child: IdleSpin(
-                period: const Duration(seconds: 30),
-                child: Container(
-                  width: 128,
-                  height: 128,
-                  decoration: ShapeDecoration(
-                    color: p.accent.withValues(alpha: 0.9),
-                    shape:
-                        const ExpressiveShapeBorder(ExpressiveShapeKind.cookie),
-                  ),
-                ),
-              ),
+            child: SpinningShape(
+              size: 128,
+              color: p.accent.withValues(alpha: 0.9),
             ),
           ),
           Padding(

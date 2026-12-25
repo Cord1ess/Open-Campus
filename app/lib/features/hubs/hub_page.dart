@@ -58,8 +58,7 @@ class HubPage extends StatelessWidget {
     } else if (f.status == FeatureStatus.opensInUcam) {
       openUcam(context);
     } else {
-      Navigator.of(context)
-          .push(appRoute(ComingSoonPage(title: f.title, icon: f.icon)));
+      context.push(ComingSoonPage(title: f.title, icon: f.icon));
     }
   }
 
