@@ -28,6 +28,11 @@ jobs:
 
   app:
     runs-on: ubuntu-latest
+    # Side by side, so that neither waits for the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [analyze, test]
     steps:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
@@ -41,9 +46,6 @@ jobs:
       - name: Install deps
         working-directory: app
         run: flutter pub get
-      - name: Analyze
+      - name: flutter ${{ matrix.check }}
         working-directory: app
-        run: flutter analyze
-      - name: Test
-        working-directory: app
-        run: flutter test
+        run: flutter ${{ matrix.check }}
