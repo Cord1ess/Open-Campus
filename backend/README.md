@@ -2,8 +2,9 @@
 
 A **stateless** FastAPI proxy that logs into UCAM on a student's behalf and
 normalizes its responses to clean JSON. It stores nothing — no database, no copy
-of student data; every response is fetched live and forgotten. The UCAM password
-is used once at login and never stored.
+of student data; every response is fetched live and forgotten. (Teachers' timetables,
+the same for every student, stay in memory for a few hours.) The UCAM password is used
+once at login and never stored.
 
 ## Run locally
 
@@ -27,7 +28,7 @@ served otherwise.
 | `OC_SESSION_SECRET` | yes (prod) | dev placeholder | Random string signing our JWTs. Generate: `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
 | `OC_DEBUG` | no | `false` | `true` only for local dev — bypasses the prod-safety gate. Keep `false` anywhere shared. |
 | `OC_SESSION_TTL_MINUTES` | no | `60` | App token lifetime. |
-| `OC_PER_USER_MIN_INTERVAL_SECONDS` | no | `1.0` | Min spacing between a session's UCAM requests. |
+| `OC_PER_USER_MIN_INTERVAL_SECONDS` | no | `0.3` | Min spacing between a session's UCAM requests. |
 | `OC_TRUSTED_PROXY_HOPS` | no | `0` | Trusted proxies in front of the server; see [Client addresses](#client-addresses). |
 | `OC_MAX_SESSIONS_PER_STUDENT` | no | `4` | Beyond this a student's oldest session is dropped. |
 | `OC_MAX_SESSIONS` | no | `500` | The same limit across all students. |
@@ -81,6 +82,9 @@ uv pip compile requirements-dev.in --universal --python-version 3.12 --generate-
 | GET | `/student/marks/trimesters` | Trimesters that have item-wise marks. |
 | GET | `/student/marks/courses?trimester=` | A trimester's courses. |
 | GET | `/student/marks/course?trimester=&course=` | One course's item-wise marks (`null` if none yet). |
+| GET | `/student/marks/details?trimester=&course=` | One course's rank and class average, attendance dates, class times and teacher. |
+| GET | `/student/faculty` | This trimester's teachers (shared between students, 6 h). |
+| GET | `/student/faculty/{id}` | A teacher's week: classes, counselling and office hours with rooms (shared, 1 h). |
 | GET | `/student/exam-routine` | Published exam routine links. |
 | GET | `/student/notices` | The student's UCAM notices. |
 | GET | `/student/avatar` | Profile photo (proxied with the session). |
@@ -124,8 +128,8 @@ tests/               fake_ucam.py is an in-process portal the route tests run ag
 ```
 
 Requests on one session are serialized and spaced by
-`OC_PER_USER_MIN_INTERVAL_SECONDS`, so each extra UCAM call costs the student at least
-a second. `tests/test_upstream_calls.py` pins how many calls each endpoint makes.
+`OC_PER_USER_MIN_INTERVAL_SECONDS`, so each extra UCAM call costs the student that
+wait plus UCAM's own answering time. `tests/test_upstream_calls.py` pins how many calls each endpoint makes.
 
 ## Tests
 

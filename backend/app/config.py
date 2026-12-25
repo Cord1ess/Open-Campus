@@ -44,7 +44,7 @@ class Settings(BaseSettings):
 
     # --- Rate limiting (be a good citizen toward UCAM) ---
     # Minimum seconds between UCAM-bound requests for a single user session.
-    per_user_min_interval_seconds: float = 1.0
+    per_user_min_interval_seconds: float = 0.3
 
     # How many trusted reverse proxies append to X-Forwarded-For in front of us; the
     # client address is that many entries from the RIGHT. 0 ignores the header and

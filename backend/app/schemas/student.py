@@ -57,7 +57,9 @@ class Notice(BaseModel):
     posted_date: str | None = Field(default=None, alias="PostedDate")
     file_path: str | None = Field(default=None, alias="FilePath")
 
-    model_config = {"populate_by_name": True, "extra": "ignore"}
+    # UCAM has sent NoticeId both as text and as a number.
+    model_config = {
+        "populate_by_name": True, "extra": "ignore", "coerce_numbers_to_str": True}
 
 
 class NoticesResponse(BaseModel):
@@ -204,6 +206,9 @@ class MarkComponent(BaseModel):
     name: str                       # e.g. "Attendance", "Class Tests", "Mid-term Exam"
     obtained: float | None = None
     max: float | None = None
+    absent: bool = False
+    rule: str | None = None         # how the tests count, e.g. "Best 3 (Three)"
+    tests: list[MarkComponent] = []  # the single tests behind this result
 
 
 class CourseMarks(BaseModel):
@@ -215,9 +220,72 @@ class CourseMarks(BaseModel):
     total_obtained: float | None = None
     total_max: float | None = None
 
-    @property
-    def has_marks(self) -> bool:
-        return bool(self.components) or self.total_obtained is not None
+
+class ClassMeeting(BaseModel):
+    """One class that was held."""
+
+    date: str                       # "2026-11-03"
+    status: str                     # present | absent | late | unknown
+    punched_at: str | None = None   # "08:31 AM", if the card reader noted it
+
+
+class ClassTime(BaseModel):
+    day: str
+    time: str                       # "08:30 AM - 09:50 AM"
+    room: str | None = None
+
+
+class Counselling(BaseModel):
+    day: str
+    times: list[str]
+    room: str | None = None
+
+
+class Teacher(BaseModel):
+    name: str
+    initials: str | None = None
+    designation: str | None = None
+    email: str | None = None
+    room: str | None = None
+    counselling: list[Counselling] = []
+
+
+class CourseDetails(BaseModel):
+    """A course beyond its marks. Standing is None until there are marks to rank by."""
+
+    grade: str | None = None
+    rank: int | None = None
+    students: int | None = None
+    average: float | None = None    # of the class, in the same marks as the total
+    highest: float | None = None
+    classes: list[ClassMeeting] = []  # newest first
+    schedule: list[ClassTime] = []
+    teacher: Teacher | None = None
+
+
+# --- Faculty timetables ---
+
+class FacultyMember(BaseModel):
+    id: str
+    name: str
+    initials: str | None = None
+
+
+class FacultyList(BaseModel):
+    trimester: str                  # "Fall 2026"
+    teachers: list[FacultyMember] = []
+
+
+class FacultySlot(BaseModel):
+    day: str
+    time: str                       # "08:30 AM - 09:50 AM"
+    kind: str                       # class | counselling | office | other
+    title: str | None = None        # "CSE 2217 (A)", or a note on the other kinds
+    room: str | None = None
+
+
+class FacultyWeek(BaseModel):
+    slots: list[FacultySlot] = []   # Saturday first, then by time
 
 
 # --- Exam routine (links to published Google-Sheet routines, by program) ---

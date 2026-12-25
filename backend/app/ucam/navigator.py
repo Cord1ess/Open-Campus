@@ -4,8 +4,14 @@ UCAM pages are reached with an `mmi=<hex>` token in the query string; a bare GET
 of e.g. /Student/StudentCourseHistory.aspx returns an empty shell. The tokens are
 handed out by the menu links: the home page links to section hubs (BillHome,
 RegistrationHome, ...) and each hub links to its leaf pages. So we find a page by
-following those links breadth-first, remembering per session every link seen and
-every page visited, which means no menu page is fetched twice.
+opening hubs breadth-first, remembering per session every link seen and every page
+visited, which means no menu page is fetched twice.
+
+Two menu entries can share one hub page and differ in the token alone ("Registration"
+and "Scheduler" do), each listing its own pages. The home page has them both.
+
+Only hubs are opened. Other pages repeat their hub's links at best, and the links on
+"Trusted Devices" all carry one wrong token, with which UCAM ends the session.
 """
 from __future__ import annotations
 
@@ -39,8 +45,12 @@ _MISSING_TTL_SECONDS = 5 * 60
 # With this many menu pages not answering, the portal is down: stop searching.
 _MAX_UNREACHABLE = 2
 
-# Links the crawl must never follow.
-_NEVER_FOLLOW = ("login.aspx", "logout.aspx")
+# Every page of UCAM's menu that links to others is named like this.
+_HUB_ENDING = "home.aspx"
+
+# Section of a page -> section of the hub that links to it, where they differ.
+_HUB_SECTION = {
+    "student": "registration", "scheduler": "registration", "result": "gradesheetadmin"}
 
 
 def _path(url: str) -> str:
@@ -51,25 +61,38 @@ def _section(path: str) -> str:
     return path.split("/")[1]
 
 
+def _is_hub(key: str) -> bool:
+    return key.partition("?")[0].endswith(_HUB_ENDING)
+
+
 def record_links(session: UcamSession, html: str, page_url: str, *, depth: int = 0) -> None:
     """Remember the menu links on a page (`depth` = its hops from the home page)
     and mark the page as visited."""
+    _record(session, html, page_url, key=_path(page_url), depth=depth)
+
+
+def _record(session: UcamSession, html: str, page_url: str, *, key: str, depth: int) -> None:
     nav = session.nav
-    nav.visited.add(_path(page_url))
+    nav.visited.add(key)
     host = urlparse(settings.ucam_base_url).netloc
     for href in _LINK_RE.findall(html):
         url = web_url(page_url, href.replace("&amp;", "&"))
         if url is None or urlparse(url).netloc != host:
             continue
-        path = _path(url)
-        if not path.endswith(_NEVER_FOLLOW):
-            nav.urls.setdefault(path, url)
-            nav.depth.setdefault(path, depth + 1)
+        found = _path(url)
+        if depth == 0 and _is_hub(found) and nav.urls.get(found, url) != url:
+            found += f"?{urlparse(url).query}"  # another menu entry on the same page
+        nav.urls.setdefault(found, url)
+        nav.depth.setdefault(found, depth + 1)
 
 
-async def _visit(session: UcamSession, url: str, *, depth: int) -> None:
+async def _visit(session: UcamSession, key: str, url: str, *, depth: int) -> None:
     resp = await ucam_request(session, "GET", url)
-    record_links(session, resp.text, url, depth=depth)
+    _record(session, resp.text, url, key=key, depth=depth)
+
+
+async def _visit_home(session: UcamSession) -> None:
+    await _visit(session, _path(session.landing_url), session.landing_url, depth=0)
 
 
 async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
@@ -89,9 +112,9 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
             del nav.missing_at[target]
             nav.visited.clear()
         if target not in nav.urls and not nav.visited:
-            await _visit(session, session.landing_url, depth=0)
+            await _visit_home(session)
 
-        section = _section(target)
+        section = _HUB_SECTION.get(_section(target), _section(target))
         failure: UcamError | None = None
         unreachable = 0
         failed: set[str] = set()
@@ -99,23 +122,23 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
         while target not in nav.urls:
             candidates = [
                 p for p, depth in nav.depth.items()
-                if depth <= _MAX_DEPTH and p not in nav.visited and p not in failed
+                if _is_hub(p) and depth <= _MAX_DEPTH
+                and p not in nav.visited and p not in failed
             ]
             if not candidates:
                 if failure is not None:
                     raise failure
                 nav.missing_at[target] = time.monotonic()
                 return None
-            # Nearest first; within a level, the page's own section first
-            # (/Bill/BillHome.aspx for /Bill/StudentGeneralBillV2.aspx).
+            # Nearest first; within a level, the hub of the page's section first.
             path = min(candidates, key=lambda p: (nav.depth[p], _section(p) != section))
             try:
-                await _visit(session, nav.urls[path], depth=nav.depth[path])
+                await _visit(session, path, nav.urls[path], depth=nav.depth[path])
             except UcamSessionExpired:
                 # Either the session died, or this student may not open this one
                 # page. The home page tells which: it raises if the session is dead.
                 if not session_confirmed:
-                    await _visit(session, session.landing_url, depth=0)
+                    await _visit_home(session)
                     session_confirmed = True
                 nav.visited.add(path)
             except UcamStatusError as exc:

@@ -62,6 +62,18 @@ HAPPY = {
         "trimester_gpas": [{"trimester": "253", "credit": 12.0, "gpa": 3.85,
                             "cgpa": 3.29}],
     },
+    "/student/faculty": {
+        "trimester": "Fall 2026",
+        "teachers": [{"id": "9", "name": "A.B. Teacher", "initials": "ABT"},
+                     {"id": "31", "name": "Dr. Zed Teacher", "initials": "DrZT"}],
+    },
+    "/student/faculty/31": {"slots": [
+        {"day": "Saturday", "time": "09:51 AM - 10:41 AM", "kind": "office",
+         "title": "OBE Meeting", "room": "919 B"},
+        {"day": "Sunday", "time": "08:30 AM - 09:50 AM", "kind": "class",
+         "title": "CSE 2217 (A)", "room": "524"},
+        {"day": "Sunday", "time": "01:51 PM - 03:11 PM", "kind": "counselling",
+         "title": None, "room": "919 (B)"}]},
     "/student/marks/trimesters": [
         {"value": "261", "label": "Spring 2026"},
         {"value": "253", "label": "Fall 2025"},
@@ -74,8 +86,27 @@ HAPPY = {
     "/student/marks/course?trimester=261&course=12": {
         "course": "CSE 12: Course 12", "trimester": None, "total_class": 24,
         "present": 21,
-        "components": [{"name": "Mid-term Exam", "obtained": 12.0, "max": 30.0}],
-        "total_obtained": 50.0, "total_max": 60.0,
+        "components": [
+            {"name": "Class Tests", "obtained": 15.5, "max": 20.0, "absent": False,
+             "rule": "Best 3 (Three)", "tests": [
+                 {"name": "Class Tests 1", "obtained": 15.5, "max": 20.0,
+                  "absent": False, "rule": None, "tests": []},
+                 {"name": "Class Tests 2", "obtained": None, "max": 20.0,
+                  "absent": True, "rule": None, "tests": []}]},
+            {"name": "Mid-term Exam", "obtained": 12.0, "max": 30.0, "absent": False,
+             "rule": None, "tests": []}],
+        "total_obtained": 27.5, "total_max": 50.0,
+    },
+    "/student/marks/details?trimester=261&course=12": {
+        "grade": None, "rank": 4, "students": 38, "average": 24.1, "highest": 41.0,
+        "classes": [
+            {"date": "2026-02-03", "status": "absent", "punched_at": None},
+            {"date": "2026-02-01", "status": "present", "punched_at": "08:31 AM"}],
+        "schedule": [{"day": "Sunday", "time": "08:30 AM - 09:50 AM", "room": "624"}],
+        "teacher": {
+            "name": "Dr. Teacher", "initials": "DrT", "designation": None,
+            "email": "teacher@example.com", "room": "919 (B)", "counselling": [
+                {"day": "Sunday", "times": ["09:50 AM - 11:10 AM"], "room": "919 (B)"}]},
     },
 }
 ALL_ROUTES = [*HAPPY, "/student/home", "/student/avatar"]

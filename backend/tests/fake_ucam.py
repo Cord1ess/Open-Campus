@@ -2,8 +2,8 @@
 
 It reproduces the behaviour the backend depends on: the async-postback login, the
 mmi-tokenized menu (home -> hubs -> leaf pages), empty shells for un-tokenized
-pages, bounces to the login page once a session is dead, and the cascading marks
-form, whose postbacks are validated against the __VIEWSTATE they were issued with.
+pages, bounces to the login page once a session is dead, and the marks page, which
+opens with the latest trimester and its first course selected.
 """
 from __future__ import annotations
 
@@ -22,17 +22,28 @@ HISTORY = "/Student/StudentCourseHistory.aspx"
 EXAM = "/Student/ExamRoutineViewer.aspx"
 ADVISING = "/Registration/PreAdvising.aspx"
 BILL = "/Bill/StudentGeneralBillV2.aspx"
-MARKS = "/Result/ItemWiseDetailsMarksForStudent.aspx"
+MARKS = "/Result/ItemWiseDetailsMarksForStudentV2.aspx"
+ROUTINES = "/Scheduler/WeeklyRoutineViewer.aspx"
 PHOTO = "/Images/photo.jpg"
 
+TRUSTED = "/Security/LoggedInUserTrustedDevice.aspx"
+
+# The token of each menu entry; the pages it leads to carry the same one.
+TOKEN = "ab12"
+SCHEDULER_TOKEN = "cd34"  # its menu entry has the address of "Registration"
+
 # Hub page -> the leaf pages it links to, in menu order.
+REGISTRATION_HUB = "/Registration/RegistrationHome.aspx"
 MENU = {
-    "/Student/StudentHub.aspx": [HISTORY, "/Student/Profile.aspx"],
-    "/Registration/RegistrationHome.aspx": [ADVISING],
-    "/Result/ResultHome.aspx": [MARKS],
     "/Bill/BillHome.aspx": [BILL],
-    "/Library/LibraryHome.aspx": ["/Library/Loans.aspx"],
+    "/COE/COEHome.aspx": ["/COE/TranscriptApply.aspx"],
+    "/Admin/AdminHome.aspx": ["/Admin/PasswordChangeByUser.aspx"],
+    REGISTRATION_HUB: [
+        ADVISING, HISTORY, "/Student/StudentManagementHome.aspx"],
+    "/GradeSheetAdmin/GradeSheetHome.aspx": [MARKS],
 }
+# Pages the menu links to that aren't hubs, before the hubs.
+LEAVES = [TRUSTED, "/Student/TransportRegistration.aspx", "/Student/GymRegistration.aspx"]
 
 TRIMESTERS = {"261": "Spring 2026", "253": "Fall 2025"}
 _TRIMESTER_FIELD = "ctl00$MainContainer$ddlAcaCalBatch"
@@ -44,14 +55,38 @@ LOGIN_PAGE = (
 )
 
 
-def _links(paths) -> str:
-    return "".join(f'<a href="{p}?mmi=ab12">{p}</a>' for p in paths)
+def _links(paths, token: str = TOKEN) -> str:
+    return "".join(f'<a href="{p}?mmi={token}">{p}</a>' for p in paths)
 
 
 def _rows(rows) -> str:
     return "".join(
         "<tr>" + "".join(f"<td>{c}</td>" for c in r) + "</tr>" for r in rows
     )
+
+
+def mark_rows(*marks: tuple[str, int, float, str]) -> list[dict]:
+    """Rows of GetStudentCourseData from (item, test number, maximum, mark)."""
+    items = list(dict.fromkeys(item for item, *_ in marks))
+    return [
+        {"ExamTemplateBasicItemId": items.index(item), "ExamTemplateBasicItemName": item,
+         "ExamTemplateBasicItemMark": float(maximum), "AssessNo": test, "Marks": mark,
+         "ExamMarkTypeId": 1 if mark else 2,
+         "CalculationType": "Best 3 (Three)" if item == "Class Tests" and not test else "",
+         "TotalClass": 24, "PresentCount": 21}
+        for item, test, maximum, mark in marks
+    ]
+
+
+def _attendance(number, date, entered, status, punched="") -> dict:
+    return {"SL": number, "AttendanceDate": date and f"{date}T00:00:00",
+            "EntryDate": entered and f"{entered}T00:00:00", "Status": status,
+            "PhotoPath": punched}
+
+
+def slot(day: str, start: str, minutes: int, kind: str, details: str) -> dict:
+    return {"ID": "C_1", "Day": day, "StartTimeStr": start, "DurationMin": minutes,
+            "Type": kind, "Details": details, "IsLocked": True}
 
 
 def _span(name: str, text: str) -> str:
@@ -76,7 +111,7 @@ class FakeUcam:
                  "TotalClassHeld": 24, "RemainClass": 0},
             ],
             "GetNotice": json.dumps([
-                {"NoticeId": "7", "NoticeTitle": "Exam", "NoticeDescription": "d",
+                {"NoticeId": 7, "NoticeTitle": "Exam", "NoticeDescription": "d",
                  "Type": "General", "PostedBy": "Office",
                  "PostedDate": "/Date(1719000000000)/", "FilePath": None},
             ]),
@@ -85,6 +120,30 @@ class FakeUcam:
         self.menu = {hub: list(leaves) for hub, leaves in MENU.items()}
         self.courses = {"261": ["11", "12", "13"], "253": ["21"]}
         self.unmarked: set[str] = set()  # course values with no marks entered
+        self.course_details: dict[str, object] = {
+            "GetStudentOverviewData": {
+                "GradeLabel": "-", "TotalMark": 27.5, "TotalPossible": 50.0, "Rank": 4,
+                "TotalStudents": 38, "SectionAverage": 24.1, "SectionHighest": 41.0,
+                "TeacherName": "Dr. Teacher", "TeacherCode": "DrT", "TeacherDesig": "DrT",
+                "TeacherEmail": "teacher@example.com", "TeacherRoom": "919 (B)",
+                "CounselingDays": [{
+                    "DayName": "Sunday", "DayOrder": 2, "TimeSlots": ["09:50 AM - 11:10 AM"],
+                    "RoomNo": "(Room: 919 (B)) (Room: 919 (B))"}],
+            },
+            "GetStudentAttendanceData": [
+                _attendance(1, "2026-02-01", "2026-02-01", "P", "08:31:07 AM"),
+                _attendance(2, "2026-02-03", "2026-02-03", "A"),
+                _attendance(3, "2026-02-08", None, ""),  # not held yet
+                _attendance(None, None, None, ""),
+            ],
+            "GetStudentClassSchedule": {"Schedule": [
+                {"DayName": "Sunday", "Time": "08:30 AM - 09:50 AM", "RoomNo": "624"}]},
+        }
+        self.teachers = {"118": {"31": "Dr. Zed  Teacher (DrZT)", "9": "A.B. Teacher (ABT)"}}
+        self.weeks: dict[int, list[dict]] = {31: [
+            slot("Sunday", "13:51", 80, "Counseling", " (Room: 919 (B)) (Room: 919 (B))"),
+            slot("Sunday", "08:30", 79, "Class", "CSE 2217 (A) (Room: 524)"),
+            slot("Saturday", "09:51", 50, "Office", "OBE Meeting (Room: 919 B)")]}
         self.balance = "-25"
         self.redirects: dict[str, str] = {}  # path -> Location
         self.photo_paths = {PHOTO}
@@ -125,6 +184,11 @@ class FakeUcam:
         if path in self.photo_paths:
             return httpx.Response(
                 200, content=self.photo, headers={"content-type": "image/jpeg"})
+        if path.startswith(MARKS + "/"):
+            sent = json.loads(request.content)
+            self.method_payloads.append(sent)
+            return httpx.Response(
+                200, json={"d": self.marks_method(path.rsplit("/", 1)[1], **sent)})
         if path.startswith(HOME + "/"):
             self.method_payloads.append(json.loads(request.content))
             return httpx.Response(200, json={"d": self.methods[path.rsplit("/", 1)[1]]})
@@ -134,8 +198,20 @@ class FakeUcam:
             return self._page(self._exam())
         if request.method == "GET" and "mmi=" not in str(request.url):
             return self._page("<html>empty shell</html>")
+        if path.startswith(ROUTINES + "/"):
+            sent = json.loads(request.content)
+            self.method_payloads.append(sent)
+            return httpx.Response(
+                200, json={"d": self.routine_method(path.rsplit("/", 1)[1], **sent)})
+        if request.url.params["mmi"] == SCHEDULER_TOKEN:
+            return self._page(
+                self.routines_page() if path == ROUTINES
+                else _links([ROUTINES] if path == REGISTRATION_HUB else [], SCHEDULER_TOKEN))
         if path in self.menu:
-            return self._page(_links([*self.menu, *self.menu[path]]))
+            return self._page(_links([*LEAVES, *self.menu, *self.menu[path]]))
+        if path == TRUSTED:
+            self.dead = True  # what following its wrong links comes to
+            return self._page("<html>your devices</html>")
         if path == HISTORY:
             return self._page(self._history())
         if path == ADVISING:
@@ -181,7 +257,8 @@ class FakeUcam:
             + '<table id="ctl00_MainContainer_Class_Schedule">'
             + _rows([["Saturday"], ["CSE 3411 (A)", "08:30 AM-09:50 AM"],
                      ["Tuesday"], ["CSE 3411 (A)", "08:30 AM-09:50 AM"]])
-            + "</table>" + _links(self.menu)
+            + "</table>" + _links([*LEAVES, *self.menu])
+            + _links([REGISTRATION_HUB], SCHEDULER_TOKEN)
         )
 
     @staticmethod
@@ -227,41 +304,52 @@ class FakeUcam:
         )
 
     def _marks(self, request: httpx.Request) -> httpx.Response:
-        trimester = course = ""
-        if request.method == "POST":
-            form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
-            issued = form.get("__VIEWSTATE", "").split("|")
-            if len(issued) != 2:
-                return httpx.Response(500, text="Validation of viewstate failed")
-            trimester = form.get(_TRIMESTER_FIELD, "")
-            if form.get("__EVENTTARGET") == _COURSE_FIELD:
-                course = form.get(_COURSE_FIELD, "")
-                # Event validation: only options rendered into that page may post.
-                if trimester != issued[0] or course not in self.courses[trimester]:
-                    return httpx.Response(500, text="Invalid postback argument")
-        return self._page(self.marks_page(trimester, course))
+        if request.method != "POST":
+            return self._page(self.marks_page("261"))
+        form = {k: v[0] for k, v in parse_qs(request.content.decode()).items()}
+        if form.get("__VIEWSTATE") not in self.courses:
+            return httpx.Response(500, text="Validation of viewstate failed")
+        return self._page(self.marks_page(form[_TRIMESTER_FIELD]))
 
-    def marks_page(self, trimester: str = "", course: str = "") -> str:
-        sel = ' selected="selected"'
-
+    def marks_page(self, trimester: str) -> str:
         def options(pairs, chosen):
             return '<option value="0">-- Select --</option>' + "".join(
-                f'<option value="{v}"{sel if v == chosen else ""}>{lbl}</option>'
+                f'<option value="{v}"{" selected" if v == chosen else ""}>{lbl}</option>'
                 for v, lbl in pairs
             )
 
-        courses = [(c, f"CSE {c}: Course {c}") for c in self.courses.get(trimester, [])]
-        html = (
-            f'<input type="hidden" name="__VIEWSTATE" value="{trimester}|{course}"/>'
+        ids = self.courses[trimester]
+        courses = [(c, f"CSE {c}: Course {c}") for c in ids]
+        return (
+            f'<input type="hidden" name="__VIEWSTATE" value="{trimester}"/>'
             f'<select name="{_TRIMESTER_FIELD}">{options(TRIMESTERS.items(), trimester)}</select>'
-            f'<select id="ctl00_MainContainer_ddlCourse" name="{_COURSE_FIELD}">'
-            f"{options(courses, course)}</select>"
+            f'<select name="{_COURSE_FIELD}">{options(courses, ids[0])}</select>'
         )
-        if course and course not in self.unmarked:
-            html += (
-                '<div id="ctl00_MainContainer_pnStudentMarkDisEntryView"><table>'
-                + _rows([["Total Class", "Present", "Mid-term Exam(30.00)", "Out of (60.00)"],
-                         ["24", "21", course, "50"]])
-                + "</table></div>"
-            )
-        return html
+
+    def marks_method(self, name: str, sectionId: int) -> str:
+        assert isinstance(sectionId, int)
+        if name == "GetStudentCourseData":
+            rows = [] if str(sectionId) in self.unmarked else mark_rows(
+                ("Class Tests", 0, 20, "15.5"), ("Class Tests", 1, 20, "15.5"),
+                ("Class Tests", 2, 20, ""), ("Mid-term  Exam", 0, 30, f"{sectionId}.00"))
+            return json.dumps(rows)
+        return json.dumps(self.course_details[name])
+
+    def routines_page(self) -> str:
+        """Opens with the latest trimester, which has no timetables yet."""
+        return (
+            '<span id="ctl00_lblCurrent">263 - Fall 2026 (Semester), '
+            "263 - Fall 2026 (Trimester)</span>"
+            '<select name="ctl00$MainContainer$ddlSemester" id="ddlSemester">'
+            '<option selected="selected" value="119">271 - Spring 2027</option>'
+            '<option value="118">263 - Fall 2026</option>'
+            '<option value="116">262 - Summer 2026</option></select>'
+        )
+
+    def routine_method(self, name: str, acId: int, targetFacultyID: int | None = None):
+        assert isinstance(acId, int)
+        if name == "GetFacultyList":
+            return [{"__type": "ListItem", "Value": value, "Text": text}
+                    for value, text in self.teachers.get(str(acId), {}).items()]
+        assert name == "GetRoutineDataForViewer" and isinstance(targetFacultyID, int)
+        return self.weeks.get(targetFacultyID, [])

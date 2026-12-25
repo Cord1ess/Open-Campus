@@ -21,7 +21,8 @@ _HOW_IT_WORKS = (
     "your own device so it loads instantly, and refreshes it from UCAM; logging out "
     "clears it. Our server holds your live UCAM session, and a few things already read "
     "with it such as marks, only in memory. That ends when you log out, or after about "
-    "an hour, and is never written to disk."
+    "an hour, and is never written to disk. Teachers' timetables are the same for every "
+    "student, so those stay in memory for everyone, for a few hours."
 )
 
 

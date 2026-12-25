@@ -50,7 +50,7 @@ class UcamSessionExpired(UcamError):
 @dataclass
 class NavState:
     """What this session has learned about UCAM's menu (see navigator.py). Keys
-    are lower-cased page paths."""
+    are lower-cased page paths, with the query where a path has a second address."""
 
     urls: dict[str, str] = field(default_factory=dict)  # path -> mmi-tokenized URL
     depth: dict[str, int] = field(default_factory=dict)  # link hops from the home page
@@ -61,16 +61,14 @@ class NavState:
 
 @dataclass
 class MarksState:
-    """Reusable form states of the cascading marks page (see endpoints/marks.py)
-    and what has been read from it so far."""
+    """What has been read from the marks page so far (see endpoints/marks.py).
+    Courses are identified by their section number."""
 
-    page_form: dict[str, str] | None = None  # form fields with nothing selected
+    form: dict[str, str] | None = None  # the page's form, to post back from
     trimesters: set[str] = field(default_factory=set)  # the values it offers
-    trimester: str | None = None
-    trimester_form: dict[str, str] | None = None  # form fields with it selected
     courses: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
-    marks: dict[tuple[str, str], CourseMarks] = field(default_factory=dict)
-    no_marks_at: dict[tuple[str, str], float] = field(default_factory=dict)
+    marks: dict[str, CourseMarks] = field(default_factory=dict)
+    no_marks_at: dict[str, float] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 

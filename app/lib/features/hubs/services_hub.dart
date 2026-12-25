@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/widgets.dart';
+import '../faculty/faculty_page.dart';
 import '../services/gpa_calculator_page.dart';
 import '../services/registration_closed_page.dart';
 import '../services/tuition_tool_page.dart';
@@ -66,17 +67,15 @@ class ServicesHub extends StatelessWidget {
             status: FeatureStatus.opensInUcam,
           ),
         ]),
-        const HubGroup('Academic', [
-          // Faculty schedules have no backend source yet; listed so the intent
-          // is visible, without shipping sample data.
+        HubGroup('Academic', [
           HubFeature(
             icon: AppIcons.faculty,
             title: 'Faculty Schedules',
             subtitle: 'Class times, counselling hours and rooms',
-            status: FeatureStatus.comingSoon,
+            onTap: (c) => c.push(const FacultyPage()),
           ),
           // Course evaluation is currently switched off in UCAM.
-          HubFeature(
+          const HubFeature(
             icon: AppIcons.evaluation,
             title: 'Course Evaluation',
             subtitle: 'Evaluate your courses',

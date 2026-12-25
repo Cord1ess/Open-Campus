@@ -1,4 +1,4 @@
-"""ASP.NET PageMethods: the JSON endpoints behind the StudentHome page."""
+"""ASP.NET PageMethods: the JSON endpoints behind UCAM's pages."""
 from __future__ import annotations
 
 import json
@@ -16,21 +16,24 @@ log = logging.getLogger("open_campus.ucam")
 Row = TypeVar("Row", bound=BaseModel)
 
 
-async def call_page_method(session: UcamSession, method: str, payload: dict) -> object:
-    """POST a JSON body to a StudentHome PageMethod and unwrap its {"d": ...}
-    envelope, e.g. call_page_method(s, "GetNotice", {...})."""
+async def call_page_method(
+    session: UcamSession, method: str, payload: dict,
+    *, page: str | None = None, referer: str | None = None,
+) -> object:
+    """POST a JSON body to a PageMethod (of the home page, unless told otherwise) and
+    unwrap its {"d": ...} envelope, e.g. call_page_method(s, "GetNotice", {...})."""
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", method):
         raise UcamError(f"Refusing to call invalid PageMethod name: {method!r}")
     resp = await ucam_request(
         session,
         "POST",
-        f"{settings.ucam_home_path}/{method}",
+        f"{page or settings.ucam_home_path}/{method}",
         content=json.dumps(payload),
         headers={
             "Content-Type": "application/json; charset=UTF-8",
             "X-Requested-With": "XMLHttpRequest",
             "Accept": "application/json, text/javascript, */*; q=0.01",
-            "Referer": session.landing_url,
+            "Referer": referer or session.landing_url,
         },
     )
     # A non-JSON 200 that isn't the login page is a blip (maintenance splash,

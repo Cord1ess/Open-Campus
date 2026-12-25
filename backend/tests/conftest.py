@@ -8,6 +8,7 @@ from app import main
 from app.auth import login_guard, session_store
 from app.config import settings
 from app.ucam import http as ucam_http
+from app.ucam.endpoints import faculty
 from app.ucam.login import login
 
 from .fake_ucam import FakeUcam
@@ -28,6 +29,7 @@ def ucam(monkeypatch) -> FakeUcam:
 
     monkeypatch.setattr(settings, "per_user_min_interval_seconds", 0.0)
     monkeypatch.setattr(ucam_http, "new_ucam_client", new_fake_client)
+    faculty._cache.clear()
     login_guard.account_limiter._hits.clear()
     login_guard.address_limiter._hits.clear()
     session_store._sessions.clear()

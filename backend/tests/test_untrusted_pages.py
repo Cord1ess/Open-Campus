@@ -6,9 +6,9 @@ import time
 
 import pytest
 
-from app.ucam.endpoints import academic_calendar, home, marks, notices_uiu
+from app.ucam.endpoints import academic_calendar, faculty, home, marks, notices_uiu
 from app.ucam.endpoints.exam_routine import parse_exam_routine
-from app.ucam.html import web_url
+from app.ucam.html import room, web_url
 from app.ucam.login import _extract_roll, _find_update_panel, _parse_async_redirect
 from app.ucam.navigator import _LINK_RE
 
@@ -70,8 +70,10 @@ def test_exam_routine_url_entities_are_decoded():
     (parse_exam_routine, "<script>", ""),
     (parse_exam_routine, "<iframe ", ""),
     (parse_exam_routine, "<", ""),
-    (marks._split_label_max, " ", "("),
-    (marks._split_label_max, "(", ")"),
+    (room, "(Room:", ""),
+    (marks._clock, "1:", ""),
+    (lambda t: faculty.parse_teachers([{"Value": "1", "Text": t}]), "a (", ")"),
+    (faculty._ROOM_NOTE_RE.fullmatch, "Room: ", ""),
     (home._parse_terms, "1 - a ", "(b("),
     (home._parse_terms, " ", "x("),
     (_find_update_panel, "PageRequestManager._initialize(", ""),

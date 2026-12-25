@@ -56,3 +56,18 @@ def hidden_fields(tree: HTMLParser) -> dict[str, str]:
         for node in tree.css("input[type=hidden]")
         if (name := node.attributes.get("name"))
     }
+
+
+def clean(value: str | None) -> str | None:
+    """UCAM writes "-" where it has nothing."""
+    text = " ".join((value or "").split())
+    return text if text.strip("-") else None
+
+
+def room(value: str | None) -> str | None:
+    """'(Room: 919 (B)) (Room: 919 (B))' -> '919 (B)'"""
+    text = clean(value)
+    if text is None or "(Room:" not in text:
+        return text
+    rooms = [part.strip().removesuffix(")").strip() for part in text.split("(Room:")[1:]]
+    return ", ".join(dict.fromkeys(filter(None, rooms))) or None

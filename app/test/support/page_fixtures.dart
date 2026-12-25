@@ -18,6 +18,7 @@ import 'package:open_campus/features/academics/course_history_model.dart';
 import 'package:open_campus/features/academics/course_history_page.dart';
 import 'package:open_campus/features/academics/exam_routine_model.dart';
 import 'package:open_campus/features/academics/exam_routine_page.dart';
+import 'package:open_campus/features/academics/course_marks_page.dart';
 import 'package:open_campus/features/academics/marks_model.dart';
 import 'package:open_campus/features/academics/marks_page.dart';
 import 'package:open_campus/features/academics/uiu_notices_model.dart';
@@ -30,6 +31,8 @@ import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/dashboard/models.dart';
 import 'package:open_campus/features/dashboard/notices_model.dart';
 import 'package:open_campus/features/dashboard/results_page.dart';
+import 'package:open_campus/features/faculty/faculty_model.dart';
+import 'package:open_campus/features/faculty/faculty_page.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
 import 'package:open_campus/features/finance/bill_page.dart';
 import 'package:open_campus/features/finance/payment_history_page.dart';
@@ -397,6 +400,45 @@ ScheduleCandidate _schedule() => SimulatorEngine(
       prefs: const SimulatorPreferences(),
     ).build(limit: 1).first;
 
+final _details = CourseDetails.fromJson({
+  'rank': 7,
+  'students': 38,
+  'average': 33.25,
+  'highest': 47,
+  'classes': [
+    for (var i = 0; i < 24; i++)
+      {
+        'date': '2026-${i < 12 ? '11' : '10'}-'
+            '${(28 - i % 12 * 2).toString().padLeft(2, '0')}',
+        'status': i % 7 == 3 ? 'absent' : 'present',
+        'punched_at': i % 7 == 3 ? null : '08:3${i % 10} AM',
+      },
+  ],
+  'schedule': [
+    for (final day in ['Saturday', 'Tuesday'])
+      {'day': day, 'time': '08:30 AM - 09:50 AM', 'room': '0421'},
+  ],
+  'teacher': {
+    'name': 'Dr. Example Faculty Member',
+    'initials': 'EFM',
+    'designation': 'Associate Professor',
+    'email': 'example.faculty@example.edu',
+    'room': '919 (B)',
+    'counselling': [
+      {
+        'day': 'Sunday',
+        'times': ['09:50 AM - 11:10 AM', '03:10 PM - 04:30 PM'],
+        'room': '919 (B)',
+      },
+      {
+        'day': 'Wednesday',
+        'times': ['11:10 AM - 12:30 PM'],
+        'room': '919 (B)'
+      },
+    ],
+  },
+});
+
 /// Every data provider pinned to the fixtures above.
 List<Override> testOverrides() => [
       authControllerProvider.overrideWith((ref) => _SignedIn(ref)),
@@ -452,12 +494,57 @@ List<Override> testOverrides() => [
             'total_obtained': 41.5,
             'total_max': 50,
             'components': [
-              {'name': 'Class Test (Best 3)', 'obtained': 16.5, 'max': 20},
+              {
+                'name': 'Class Tests',
+                'obtained': 16.5,
+                'max': 20,
+                'rule': 'Best 3 (Three)',
+                'tests': [
+                  {'name': 'Class Tests 1', 'obtained': 18, 'max': 20},
+                  {'name': 'Class Tests 2', 'obtained': 15, 'max': 20},
+                  {'name': 'Class Tests 3', 'max': 20, 'absent': true},
+                ],
+              },
               {'name': 'Mid Term', 'obtained': 25, 'max': 30},
               {'name': 'Final'},
             ],
           })),
+      courseDetailsProvider.overrideWith((ref, key) async => _details),
+      facultyProvider.overrideWith((ref) => FixedResource(ref, _faculty)),
+      facultyWeekProvider.overrideWith((ref, id) async => _facultyWeek),
     ];
+
+final _faculty = FacultyData.fromJson({
+  'trimester': 'Fall 2026',
+  'teachers': [
+    {
+      'id': '1',
+      'name': 'Dr. A Teacher With A Fairly Long Name Indeed',
+      'initials': 'ATWFL',
+    },
+    {'id': '2', 'name': 'B Teacher'},
+    for (var i = 3; i < 360; i++)
+      {'id': '$i', 'name': 'Teacher Number $i', 'initials': 'TN$i'},
+  ],
+});
+
+final _facultyWeek = FacultyWeek.fromJson({
+  'slots': [
+    for (final (kind, title, room) in [
+      ('class', 'CSE 4165 (A)', '0524'),
+      ('counselling', null, '919 (B)'),
+      ('office', 'Departmental Meeting', null),
+    ])
+      for (final day in ['Saturday', 'Sunday', 'Tuesday', 'Wednesday'])
+        {
+          'day': day,
+          'time': '08:30 AM - 09:50 AM',
+          'kind': kind,
+          'title': title,
+          'room': room,
+        },
+  ],
+});
 
 /// Every screen of the app, by a short name.
 final pages = <String, Widget Function()>{
@@ -470,6 +557,13 @@ final pages = <String, Widget Function()>{
   'routine': () => const ClassRoutinePage(),
   'calendar': () => const CalendarPage(),
   'marks': () => const MarksPage(),
+  'course marks': () => const CourseMarksPage(
+      trimester: '261',
+      course: TrimesterOption(
+          value: '1',
+          label: 'CSE 3421: CSE 3421: Software Engineering (A) 3.00')),
+  'faculty': () => const FacultyPage(),
+  'teacher': () => TeacherPage(_faculty.teachers.first),
   'notices': () => const UiuNoticesPage(),
   'advising': () => const AdvisingPage(),
   'exam': () => const ExamRoutinePage(),

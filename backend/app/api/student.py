@@ -1,7 +1,8 @@
 """Student data routes.
 
 STATELESS: every response is fetched live from the student's own UCAM session and
-nothing is stored. (The Flutter app may cache the last view on the user's own
+nothing is stored. The one exception holds no student data: the teachers' timetables,
+which are the same for everyone and stay in memory for a few hours. (The Flutter app may cache the last view on the user's own
 device; that's client-side only.) UCAM failures are mapped to 409/502 centrally,
 see errors.py.
 """
@@ -10,16 +11,19 @@ from __future__ import annotations
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Query, Response, status
+from fastapi import APIRouter, HTTPException, Path, Query, Response, status
 
 from app.auth.deps import CurrentSession
 from app.schemas.student import (
     AdvisingResponse,
     AttendanceResponse,
     BillResponse,
+    CourseDetails,
     CourseHistoryResponse,
     CourseMarks,
     ExamRoutineResponse,
+    FacultyList,
+    FacultyWeek,
     HomeSummary,
     NoticesResponse,
     ResultsResponse,
@@ -30,6 +34,7 @@ from app.ucam.endpoints import (
     bill,
     course_history,
     exam_routine,
+    faculty,
     home,
     marks,
     notices,
@@ -129,6 +134,14 @@ async def get_mark_course(
     return await marks.fetch_marks_for_course(session, trimester, course)
 
 
+@router.get("/marks/details", response_model=CourseDetails)
+async def get_mark_details(
+    session: CurrentSession, trimester: OptionValue, course: OptionValue
+):
+    """One course's rank in the class, attendance dates, class times and teacher."""
+    return await marks.fetch_course_details(session, trimester, course)
+
+
 def _options(options: list[tuple[str, str]]) -> list[dict[str, str]]:
     return [{"value": value, "label": label} for value, label in options]
 
@@ -137,6 +150,20 @@ def _options(options: list[tuple[str, str]]) -> list[dict[str, str]]:
 async def get_exam_routine(session: CurrentSession):
     """Published exam-routine links (Google Sheets) by program."""
     return await exam_routine.fetch_exam_routine(session)
+
+
+@router.get("/faculty", response_model=FacultyList)
+async def get_faculty(session: CurrentSession):
+    """This trimester's teachers."""
+    return await faculty.fetch_faculty(session)
+
+
+@router.get("/faculty/{teacher}", response_model=FacultyWeek)
+async def get_faculty_week(
+    session: CurrentSession, teacher: Annotated[str, Path(max_length=16)]
+):
+    """A teacher's week: classes, counselling and office hours, with rooms."""
+    return await faculty.fetch_week(session, teacher)
 
 
 @router.get("/results", response_model=ResultsResponse, response_model_by_alias=False)

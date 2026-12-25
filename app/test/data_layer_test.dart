@@ -8,6 +8,7 @@ import 'package:open_campus/core/domain/installments.dart';
 import 'package:open_campus/core/domain/term_code.dart';
 import 'package:open_campus/core/json/json_read.dart';
 import 'package:open_campus/features/academics/marks_model.dart';
+import 'package:open_campus/features/common/course_names.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/dashboard/models.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
@@ -192,6 +193,38 @@ void main() {
       expect(m.code, 'CSE 2217');
       expect(m.title, 'Data Structure (A)');
       expect(m.components, isEmpty);
+    });
+
+    test('course details with gaps', () {
+      final empty = CourseDetails.fromJson({});
+      expect((empty.rank, empty.teacher), (null, null));
+      expect(empty.classes, isEmpty);
+      final d = CourseDetails.fromJson({
+        'classes': [
+          {'date': 'soon', 'status': 'present'},
+          {'date': '2026-11-03', 'status': 'late', 'punched_at': '08:41 AM'},
+        ],
+        'teacher': {
+          'name': 'Dr. A',
+          'counselling': [
+            {
+              'day': 'Sunday',
+              'times': ['09:00 AM - 10:00 AM', '1:00 PM']
+            },
+          ],
+        },
+      });
+      expect(d.classes.single.date, DateTime(2026, 11, 3));
+      expect(
+          d.teacher!.counselling.single.time, '09:00 AM - 10:00 AM, 1:00 PM');
+    });
+
+    test('course labels', () {
+      expect(splitCourseLabel('CSE 2217: CSE 2217: Data Structure (A) 3.00'),
+          ('CSE 2217', 'Data Structure (A)'));
+      expect(splitCourseLabel('MATH 2183: Calculus 2'),
+          ('MATH 2183', 'Calculus 2'));
+      expect(splitCourseLabel('CSE 2217'), ('CSE 2217', null));
     });
 
     test('readers', () {

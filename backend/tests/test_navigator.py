@@ -10,15 +10,30 @@ from app.ucam import navigator
 from app.ucam.navigator import fetch_page, resolve_page_url
 from app.ucam.session import UcamError, UcamSessionExpired
 
-from .fake_ucam import ADVISING, BILL, HISTORY, HOME, MARKS
+from .fake_ucam import ADVISING, BILL, HISTORY, HOME, MARKS, REGISTRATION_HUB, ROUTINES
 
-LIBRARY_HUB = "/Library/LibraryHome.aspx"
+ADMIN_HUB = "/Admin/AdminHome.aspx"
 BILL_HUB = "/Bill/BillHome.aspx"
 
 
-async def test_opens_only_the_hub_of_the_pages_own_section(session, ucam):
-    assert await resolve_page_url(session, BILL) == f"https://ucam.uiu.ac.bd{BILL}?mmi=ab12"
-    assert ucam.log == [f"GET {BILL_HUB}"]
+@pytest.mark.parametrize("page, hub", [
+    (BILL, BILL_HUB),
+    (ADVISING, "/Registration/RegistrationHome.aspx"),
+    (HISTORY, "/Registration/RegistrationHome.aspx"),
+    (MARKS, "/GradeSheetAdmin/GradeSheetHome.aspx"),
+])
+async def test_opens_only_the_hub_that_links_to_the_page(session, ucam, page, hub):
+    assert await resolve_page_url(session, page) == f"https://ucam.uiu.ac.bd{page}?mmi=ab12"
+    assert ucam.log == [f"GET {hub}"]
+
+
+async def test_a_second_menu_entry_on_the_same_page_is_opened_too(session, ucam):
+    # "Registration" and "Scheduler" differ in their token only.
+    url = await resolve_page_url(session, ROUTINES)
+    assert url == f"https://ucam.uiu.ac.bd{ROUTINES}?mmi=cd34"
+    assert ucam.log == [f"GET {REGISTRATION_HUB}"] * 2
+    assert (await resolve_page_url(session, HISTORY)).endswith("?mmi=ab12")
+    assert ucam.calls == 2
 
 
 async def test_concurrent_searches_share_the_crawl(session, ucam):
@@ -29,7 +44,9 @@ async def test_concurrent_searches_share_the_crawl(session, ucam):
 async def test_missing_page_is_searched_once_then_remembered(session, ucam, monkeypatch):
     ucam.menu[BILL_HUB] = []
     assert await resolve_page_url(session, BILL) is None
-    assert len(set(ucam.log)) == len(ucam.log)  # nothing opened twice
+    # Nothing opened twice, but for the page that two menu entries share.
+    opened = [call for call in ucam.log if call != f"GET {REGISTRATION_HUB}"]
+    assert len(set(opened)) == len(opened) == len(ucam.log) - 2
     ucam.reset_log()
     assert "empty shell" in await fetch_page(session, BILL)
     assert ucam.log == [f"GET {BILL}"]
@@ -54,7 +71,7 @@ async def test_hub_trouble_is_an_error_not_an_empty_page(session, ucam, trouble)
 
 
 async def test_an_unrelated_broken_hub_does_not_matter(session, ucam):
-    ucam.status[LIBRARY_HUB] = 500
+    ucam.status[ADMIN_HUB] = 500
     for page in (HISTORY, ADVISING, BILL, MARKS):
         assert await resolve_page_url(session, page)
 
@@ -62,8 +79,8 @@ async def test_an_unrelated_broken_hub_does_not_matter(session, ucam):
 @pytest.mark.parametrize("trouble", ["timeout", "leaves UCAM"])
 async def test_an_unusable_menu_page_does_not_block_the_rest(session, ucam, trouble):
     # The page sits in a hub that is only reached after the broken one.
-    ucam.menu[LIBRARY_HUB].append("/Misc/Odd.aspx")
-    broken = "/Student/StudentHub.aspx"
+    ucam.menu[ADMIN_HUB].append("/Misc/Odd.aspx")
+    broken = "/COE/COEHome.aspx"
     if trouble == "timeout":
         ucam.failing.add(broken)
     else:
@@ -96,13 +113,8 @@ async def test_dead_session_stops_the_crawl(session, ucam):
     assert [c for c in ucam.log if "Login" not in c] == [f"GET {BILL_HUB}", f"GET {HOME}"]
 
 
-async def test_never_follows_login_or_logout_links(session, ucam):
-    ucam.menu["/Security/Logout.aspx"] = []
+async def test_searching_for_a_page_that_is_gone_opens_nothing_but_hubs(session, ucam):
+    # Opening "Trusted Devices" and following its links would end the session.
     ucam.menu[BILL_HUB] = []
-    await session.aclose()
-    from app.ucam.login import login
-
-    fresh = await login("x", "y")
-    await resolve_page_url(fresh, BILL)
-    assert not any("Logout" in c for c in ucam.log)
-    await fresh.aclose()
+    assert await resolve_page_url(session, BILL) is None
+    assert all(call.endswith("Home.aspx") for call in ucam.log)

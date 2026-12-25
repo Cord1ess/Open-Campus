@@ -96,7 +96,7 @@ Open Campus is built to hold **as little as possible, for as short as possible**
 | Our server never stores your password | It is used once to log into UCAM, then discarded. Only the UCAM session cookie is held in memory, until you log out or for about an hour. |
 | Saving it on your phone is your choice | The Android app can remember your login for 30 days in the phone's encrypted storage, only if you tick "Keep me signed in". The web app never saves it; your browser's own password manager can. |
 | No database, no student records | The backend is stateless. There is no persistence layer of any kind for user data. |
-| Nothing is written to disk | Pages are read from your own UCAM session. The little the server reuses, such as marks already read, stays in memory with that session and goes when it ends. |
+| Nothing is written to disk | Pages are read from your own UCAM session. The little the server reuses, such as marks already read, stays in memory with that session and goes when it ends. Only the teachers' timetables, which are the same for every student, are kept in memory for everyone, for a few hours. |
 | You see only your own data | Every request goes through your own UCAM session. The backend never trusts a client-supplied identity, it reads your ID from the authenticated page itself. |
 | On-device cache, cleared on logout | The app keeps your last view on your own device only, so it launches instantly. Logging out wipes it. |
 | Good-citizen behaviour toward UCAM | Humane request pacing and login rate limiting, so the proxy never floods the university's servers. |
@@ -225,7 +225,7 @@ Open-Campus/
 │   │   └── schemas/      Pydantic response models
 │   └── tests/    offline route, parsing and security tests against a fake portal
 ├── tools/        beta_check.py (scan for personal data), add_web_csp.py (web security policy),
-│                 deep_capture.py (inspect a portal page with your own login)
+│                 deep_capture.py (read-only capture of the portal with your own login)
 └── .github/      CI workflows (test, deploy-web, keepalive)
 ```
 
@@ -285,7 +285,7 @@ Backend settings are environment driven (prefix `OC_`). Copy `.env.example` to
 |----------|----------|---------|-------|
 | `OC_SESSION_SECRET` | Yes (prod) | dev placeholder | Signs the app token. Generate with `python -c "import secrets; print(secrets.token_urlsafe(48))"`. The server refuses to start in non-debug mode with the placeholder. |
 | `OC_SESSION_TTL_MINUTES` | No | `60` | App token lifetime. |
-| `OC_PER_USER_MIN_INTERVAL_SECONDS` | No | `1.0` | Minimum spacing between a session's UCAM requests. |
+| `OC_PER_USER_MIN_INTERVAL_SECONDS` | No | `0.3` | Minimum spacing between a session's UCAM requests. |
 | `OC_TRUSTED_PROXY_HOPS` | No | `0` | How many trusted proxies stand in front of the server, for per-visitor limits. Confirm it as described in [backend/README.md](backend/README.md). |
 | `OC_CORS_ORIGINS` | Web only | `[]` | JSON list of allowed web origins. Never `"*"`. |
 | `OC_DEBUG` | No | `false` | Local dev only. Bypasses the production-safety gate. |

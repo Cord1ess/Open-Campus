@@ -12,6 +12,7 @@ import '../academics/course_history_model.dart';
 import '../academics/exam_routine_model.dart';
 import '../academics/marks_model.dart';
 import '../academics/uiu_notices_model.dart';
+import '../faculty/faculty_model.dart';
 import '../finance/bill_model.dart';
 import '../sections/section_catalog_model.dart';
 import 'home_model.dart';
@@ -250,6 +251,11 @@ final billProvider =
 final advisingProvider =
     _studentResource('advising', '/student/advising', AdvisingData.fromJson);
 
+/// This trimester's teachers.
+final facultyProvider = _studentResource(
+    'faculty', '/student/faculty', FacultyData.fromJson,
+    freshFor: const Duration(hours: 12));
+
 /// Every course and section on offer. Rebuilt once per trimester, and ~0.5 MB,
 /// so the copy is kept for a long time.
 final sectionCatalogProvider = StateNotifierProvider<
@@ -301,8 +307,8 @@ final uiuNoticesProvider = FutureProvider.family<UiuNoticesData, int>(
         (j) => UiuNoticesData.fromJson(j as Map<String, dynamic>),
         auth: false));
 
-// Marks are slow UCAM postbacks, so they load in steps — trimesters, then the
-// courses of one, then each course's marks — and stay loaded for the session.
+// Marks load in steps — trimesters, then the courses of one, then each course's
+// marks, then what its own page shows — and stay loaded for the session.
 
 final markTrimestersProvider = FutureProvider<List<TrimesterOption>>(
     (ref) => _get(ref, '/student/marks/trimesters', _options));
@@ -327,6 +333,20 @@ final markCourseProvider = FutureProvider.family<CourseMarks?, MarkCourseKey>(
         (j) => j == null
             ? null
             : CourseMarks.fromJson(j as Map<String, dynamic>)));
+
+/// One course's class standing, attendance dates, class times and teacher.
+final courseDetailsProvider =
+    FutureProvider.family<CourseDetails, MarkCourseKey>((ref, key) => _get(
+        ref,
+        '/student/marks/details'
+        '?trimester=${Uri.encodeQueryComponent(key.trimester)}'
+        '&course=${Uri.encodeQueryComponent(key.course)}',
+        (j) => CourseDetails.fromJson(j as Map<String, dynamic>)));
+
+/// A teacher's classes, counselling hours and rooms, by their id.
+final facultyWeekProvider = FutureProvider.family<FacultyWeek, String>(
+    (ref, id) => _get(ref, '/student/faculty/${Uri.encodeComponent(id)}',
+        (j) => FacultyWeek.fromJson(j as Map<String, dynamic>)));
 
 /// The student's profile photo, proxied through the backend. Null while loading
 /// or when there is none.

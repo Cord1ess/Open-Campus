@@ -6,6 +6,7 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../common/course_names.dart';
 import '../dashboard/dashboard_controller.dart';
+import 'course_marks_page.dart';
 import 'marks_model.dart';
 
 /// Item-wise marks: pick a trimester, then each course loads independently and
@@ -134,7 +135,7 @@ class _CourseSection extends ConsumerWidget {
     final total = marks.maybeWhen(
       data: (cm) => cm?.totalObtained != null
           ? StatusBadge(
-              'Total ${_fmt(cm!.totalObtained!)} / ${_fmt(cm.totalMax ?? 100.0)}',
+              'Total ${formatMarks(cm!.totalObtained!)} / ${formatMarks(cm.totalMax ?? 100.0)}',
               tone: StatusTone.accent)
           : null,
       orElse: () => null,
@@ -154,7 +155,7 @@ class _CourseSection extends ConsumerWidget {
           ),
           if (total != null) ...[
             const SizedBox(width: Spacing.md),
-            Flexible(child: total),
+            Flexible(child: Align(alignment: Alignment.topRight, child: total)),
           ],
         ],
       ),
@@ -189,6 +190,16 @@ class _CourseSection extends ConsumerWidget {
             },
           ),
         ),
+        const SizedBox(height: Spacing.sm),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            onPressed: () => context
+                .push(CourseMarksPage(trimester: trimester, course: course)),
+            icon: const Icon(AppIcons.results, size: 18),
+            label: const Text('Rank, attendance and teacher'),
+          ),
+        ),
       ],
     );
   }
@@ -204,10 +215,12 @@ class _CourseMarksView extends StatelessWidget {
     final totalMax = c.totalMax ?? 100.0;
 
     final rows = <List<String>>[
-      for (final comp in c.components)
-        [comp.name, comp.obtained != null ? _fmt(comp.obtained!) : '—'],
+      for (final comp in c.components) [comp.name, formatMark(comp)],
       if (c.totalObtained != null)
-        ['Total', '${_fmt(c.totalObtained!)} / ${_fmt(totalMax)}'],
+        [
+          'Total',
+          '${formatMarks(c.totalObtained!)} / ${formatMarks(totalMax)}'
+        ],
     ];
 
     return Column(
@@ -235,7 +248,3 @@ class _CourseMarksView extends StatelessWidget {
     );
   }
 }
-
-/// Trim a trailing ".00" but keep meaningful decimals (e.g. 4.50).
-String _fmt(double v) =>
-    v == v.roundToDouble() ? v.toStringAsFixed(0) : v.toStringAsFixed(2);

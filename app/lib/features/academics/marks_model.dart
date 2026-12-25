@@ -1,4 +1,4 @@
-// Marks models: GET /student/marks/{trimesters,courses,course}.
+// Marks models: GET /student/marks/{trimesters,courses,course,details}.
 
 import '../../core/json/json_read.dart';
 
@@ -6,7 +6,21 @@ class MarkComponent {
   final String name;
   final double? obtained;
   final double? max;
-  const MarkComponent({required this.name, this.obtained, this.max});
+  final bool absent;
+
+  /// How the tests count, e.g. "Best 3 (Three)".
+  final String? rule;
+
+  /// The single tests behind this result.
+  final List<MarkComponent> tests;
+  const MarkComponent({
+    required this.name,
+    this.obtained,
+    this.max,
+    this.absent = false,
+    this.rule,
+    this.tests = const [],
+  });
 
   double get ratio => (max != null && max! > 0 && obtained != null)
       ? (obtained! / max!).clamp(0, 1)
@@ -16,6 +30,9 @@ class MarkComponent {
         name: readString(j['name']) ?? '',
         obtained: readDouble(j['obtained']),
         max: readDouble(j['max']),
+        absent: j['absent'] == true,
+        rule: readText(j['rule']),
+        tests: readList(j['tests'], MarkComponent.fromJson),
       );
 }
 
@@ -67,6 +84,113 @@ class CourseMarks {
         components: readList(j['components'], MarkComponent.fromJson),
         totalObtained: readDouble(j['total_obtained']),
         totalMax: readDouble(j['total_max']),
+      );
+}
+
+/// One class that was held.
+class ClassMeeting {
+  final DateTime date;
+  final String status; // present | absent | late | unknown
+  final String? punchedAt; // "08:31 AM"
+  const ClassMeeting(
+      {required this.date, required this.status, this.punchedAt});
+
+  static ClassMeeting? tryParse(Map<String, dynamic> j) {
+    final date = DateTime.tryParse(readString(j['date']) ?? '');
+    return date == null
+        ? null
+        : ClassMeeting(
+            date: date,
+            status: readString(j['status']) ?? 'unknown',
+            punchedAt: readText(j['punched_at']),
+          );
+  }
+}
+
+/// A weekly time slot: a class, or the teacher's counselling hours.
+class WeeklySlot {
+  final String day;
+  final String time;
+  final String? note;
+  final String? room;
+  const WeeklySlot(
+      {required this.day, required this.time, this.note, this.room});
+}
+
+class CourseTeacher {
+  final String name;
+  final String? initials;
+  final String? designation;
+  final String? email;
+  final String? room;
+  final List<WeeklySlot> counselling;
+  const CourseTeacher({
+    required this.name,
+    this.initials,
+    this.designation,
+    this.email,
+    this.room,
+    this.counselling = const [],
+  });
+
+  factory CourseTeacher.fromJson(Map<String, dynamic> j) => CourseTeacher(
+        name: readString(j['name']) ?? '',
+        initials: readText(j['initials']),
+        designation: readText(j['designation']),
+        email: readText(j['email']),
+        room: readText(j['room']),
+        counselling: readList(
+            j['counselling'],
+            (c) => WeeklySlot(
+                  day: readString(c['day']) ?? '',
+                  time: [
+                    if (c['times'] is List)
+                      for (final t in c['times'] as List) '$t'
+                  ].join(', '),
+                  room: readText(c['room']),
+                )),
+      );
+}
+
+/// A course beyond its marks: standing in the class, classes held, teacher.
+class CourseDetails {
+  final String? grade;
+
+  /// Null, like the figures below it, until there are marks to rank by.
+  final int? rank;
+  final int? students;
+  final double? average;
+  final double? highest;
+  final List<ClassMeeting> classes; // newest first
+  final List<WeeklySlot> schedule;
+  final CourseTeacher? teacher;
+  const CourseDetails({
+    this.grade,
+    this.rank,
+    this.students,
+    this.average,
+    this.highest,
+    this.classes = const [],
+    this.schedule = const [],
+    this.teacher,
+  });
+
+  factory CourseDetails.fromJson(Map<String, dynamic> j) => CourseDetails(
+        grade: readText(j['grade']),
+        rank: readInt(j['rank']),
+        students: readInt(j['students']),
+        average: readDouble(j['average']),
+        highest: readDouble(j['highest']),
+        classes:
+            readList(j['classes'], ClassMeeting.tryParse).nonNulls.toList(),
+        schedule: readList(
+            j['schedule'],
+            (s) => WeeklySlot(
+                  day: readString(s['day']) ?? '',
+                  time: readString(s['time']) ?? '',
+                  room: readText(s['room']),
+                )),
+        teacher: readObject(j['teacher'], CourseTeacher.fromJson),
       );
 }
 
