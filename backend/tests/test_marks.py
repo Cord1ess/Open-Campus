@@ -5,6 +5,7 @@ import asyncio
 
 import pytest
 
+from app.schemas.student import Term
 from app.ucam.endpoints.marks import (
     fetch_class_times,
     fetch_course_details,
@@ -108,6 +109,33 @@ async def test_a_course_without_an_answer_does_not_hide_the_others(walk, ucam, m
     ucam.courses["261"] = ["11"]
     with pytest.raises(UcamError):
         await fetch_class_times(walk)
+
+
+async def test_a_portal_that_stops_answering_is_not_a_missing_room(walk, ucam):
+    ucam.failing.add(f"{MARKS}/GetStudentClassSchedule")
+    with pytest.raises(UcamError):
+        await fetch_class_times(walk)
+    assert ucam.log.count(f"POST {MARKS}/GetStudentClassSchedule") == 1
+
+
+@pytest.mark.parametrize("term, course", [
+    (Term(code="253", name="Fall 2025"), "CSE 21: Course 21"),
+    (Term(name="Fall 2025"), "CSE 21: Course 21"),
+    (Term(code="999", name="Fall 1999"), "CSE 11: Course 11"),
+    (None, "CSE 11: Course 11"),
+])
+async def test_rooms_are_of_the_trimester_that_runs(walk, ucam, term, course):
+    """The page opens with the latest one, which may not have begun."""
+    walk.current_term = term
+    assert (await fetch_class_times(walk))[0].course == course
+
+
+async def test_a_page_without_its_course_list_is_an_error(walk, ucam, monkeypatch):
+    await fetch_overview(walk)
+    monkeypatch.setattr(ucam, "marks_page", lambda trimester: (
+        type(ucam).marks_page(ucam, trimester).replace("ddlCourse", "gone")))
+    with pytest.raises(UcamError):
+        await fetch_course_options(walk, "253")
 
 
 async def test_courses_without_a_time_or_teacher(walk, ucam):

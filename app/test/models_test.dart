@@ -271,6 +271,88 @@ void main() {
     });
   });
 
+  group('calendars', () {
+    final now = DateTime.now();
+    String day(int d) => DateTime(now.year, now.month, now.day + d)
+        .toIso8601String()
+        .split('T')
+        .first;
+    AcademicCalendarData of(List<(String, String, int)> calendars) =>
+        AcademicCalendarData.fromJson({
+          'calendars': [
+            for (final (term, program, d) in calendars)
+              {
+                'term': term,
+                'program': program,
+                'events': [
+                  {'event': 'Final exams', 'start_date': day(d)},
+                ],
+              },
+          ],
+        });
+
+    test('stay with this trimester until its last date', () {
+      final data = of([
+        ('Spring 2027', 'Undergraduate', 60),
+        ('Fall 2026', 'Undergraduate', 7),
+        ('Fall 2026', 'Graduate', 9),
+      ]);
+      expect(data.calendarNow()!.term, 'Fall 2026');
+      expect(data.calendarNow(current: 271)!.term, 'Spring 2027');
+      final over = of([
+        ('Spring 2027', 'Undergraduate', 60),
+        ('Fall 2026', 'Undergraduate', -1),
+      ]);
+      expect(over.calendarNow(current: 263)!.term, 'Spring 2027');
+      expect(of([]).calendarNow(), isNull);
+    });
+
+    test('are those of the student\'s programme', () {
+      final data = of([
+        ('Fall 2026', 'Undergraduate', 7),
+        ('Fall 2026', 'Graduate', 9),
+        ('Spring 2027', 'Undergraduate', 60),
+      ]);
+      String? of263(String? programme) =>
+          data.calendarOf(263, programme: programme)?.program;
+      expect(of263(null), 'Undergraduate');
+      expect(of263('B.Sc. in Computer Science & Engineering'), 'Undergraduate');
+      expect(of263('BBA in AIS'), 'Undergraduate');
+      for (final p in ['M.Sc. in CSE', 'MBA', 'Executive MBA', 'Masters']) {
+        expect(of263(p), 'Graduate', reason: p);
+      }
+      expect(data.calendarOf(271, programme: 'MBA'), isNull,
+          reason: 'better no date than the wrong one');
+    });
+
+    test('know the days without classes', () {
+      final c = AcademicCalendar.fromJson({
+        'events': [
+          {
+            'event': 'Eid Holiday',
+            'start_date': '2026-03-20',
+            'end_date': '2026-03-22',
+          },
+          {'event': 'Classes resume after Eid', 'start_date': '2026-03-23'},
+          {'event': 'Mid-term exam', 'start_date': '2026-03-25'},
+        ],
+      });
+      expect([
+        for (final d in [19, 20, 22, 23, 25])
+          c.isDayOff(DateTime(2026, 3, d, 10)),
+      ], [
+        false,
+        true,
+        true,
+        false,
+        false
+      ]);
+      expect(c.noteOn(DateTime(2026, 3, 25))!.title, 'Mid-term exam');
+      expect(c.noteOn(DateTime(2026, 3, 19)), isNull);
+      expect(c.end, DateTime(2026, 3, 25));
+    });
+  });
+
   group('CalendarEvent', () {
     test('ids are namespaced by term so cross-calendar events do not collide',
         () {

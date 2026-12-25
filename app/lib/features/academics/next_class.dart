@@ -35,15 +35,17 @@ class ClassNow {
   final DateTime target;
   const ClassNow(this.session, {required this.live, required this.target});
 
-  static ClassNow? of(List<ClassSession> routine, DateTime now) {
+  /// There are no classes on a day [off].
+  static ClassNow? of(List<ClassSession> routine, DateTime now, {DayOff? off}) {
+    final today = !(off?.call(now) ?? false);
     for (final s in routine) {
-      if (!isOngoing(s, now)) continue;
+      if (!today || !isOngoing(s, now)) continue;
       final (hour, minute) = parseClock(s.end)!; // or it wouldn't be ongoing
       return ClassNow(s,
           live: true,
           target: DateTime(now.year, now.month, now.day, hour, minute));
     }
-    final next = nextClass(routine, now);
+    final next = nextClass(routine, now, off: off);
     return next == null
         ? null
         : ClassNow(next.session, live: false, target: next.start);

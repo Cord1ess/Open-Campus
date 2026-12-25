@@ -4,7 +4,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/domain/course_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
-import '../academics/calendar_model.dart';
 import '../academics/next_class.dart';
 import '../common/course_colors.dart';
 import '../common/course_names.dart';
@@ -17,10 +16,16 @@ import 'schedule_state.dart';
 import 'teacher_picker.dart';
 import 'week_math.dart';
 
+/// A class by the name of its course, as far as it is known.
+String _titleOf(WidgetRef ref, ClassSession s) =>
+    s.title ??
+    ref.watch(courseTitlesProvider)[
+        normalizeCourseCode(splitCourseLabel(s.courseCode).$1)] ??
+    courseTitle(s.courseCode);
+
 /// The student's classes as calendar events: the course, its section, its room.
 List<WeekEvent> classEvents(
     BuildContext context, WidgetRef ref, List<ClassSession> routine) {
-  final titles = ref.watch(courseTitlesProvider);
   return [
     for (final (i, s) in routine.indexed)
       if (s.weekTime case final time?)
@@ -29,9 +34,7 @@ List<WeekEvent> classEvents(
           day: time.day,
           start: time.start,
           end: time.end,
-          title: s.title ??
-              titles[normalizeCourseCode(splitCourseLabel(s.courseCode).$1)] ??
-              courseTitle(s.courseCode),
+          title: _titleOf(ref, s),
           details: [
             if (sessionSection(s) case final section?) section,
             if (s.room != null) 'Room ${s.room}',
@@ -68,15 +71,19 @@ List<ClassSession> _shownClasses(WidgetRef ref) {
   ];
 }
 
-/// When the picked teacher has counselling; null until that is known.
-List<MeetingTime>? _meetings(WidgetRef ref, List<ClassSession> classes) {
+/// When the picked teacher has counselling; null until that is known. Classes that
+/// were taken off the calendar still take place.
+List<MeetingTime>? _meetings(WidgetRef ref) {
   final teacher = ref.watch(scheduleTeacherProvider);
   if (teacher == null) return null;
   final hours = ref.watch(teacherHoursProvider(teacher)).valueOrNull;
   return hours == null
       ? null
       : meetingTimes(
-          hours, [for (final s in classes) s.weekTime].nonNulls.toList());
+          hours,
+          [for (final s in ref.watch(routineProvider)) s.weekTime]
+              .nonNulls
+              .toList());
 }
 
 /// The week with the student's classes and, if they picked a teacher, the hours
@@ -84,44 +91,55 @@ List<MeetingTime>? _meetings(WidgetRef ref, List<ClassSession> classes) {
 class WeekView extends ConsumerWidget {
   const WeekView({super.key});
 
-  /// What a whole day is about, from the academic calendar.
-  static Map<int, String> _notes(WidgetRef ref, DateTime today) {
-    final events =
-        ref.watch(academicCalendarProvider).dataOrNull?.defaultCalendar?.events;
-    if (events == null) return const {};
-    final saturday =
-        DateTime(today.year, today.month, today.day - weekIndex(today));
-    final notes = <int, String>{};
-    for (final e in events) {
-      if (e.type != CalendarEventType.holiday &&
-          e.type != CalendarEventType.exam) {
-        continue;
-      }
-      for (var d = 0; d < 7; d++) {
-        final date = DateTime(saturday.year, saturday.month, saturday.day + d);
-        if (daysBetween(e.date, date) >= 0 &&
-            daysBetween(date, e.endDate ?? e.date) >= 0) {
-          notes.putIfAbsent(d, () => e.title);
-        }
-      }
-    }
-    return notes;
-  }
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => ClassWeek(
+        _shownClasses(ref),
+        // On a desktop most of the day fits on the screen.
+        hourHeight: Breakpoints.isExpanded(context)
+            ? ((MediaQuery.sizeOf(context).height - 200) / 11).clamp(72, 80)
+            : 72,
+        others: meetingEvents(context, _meetings(ref) ?? const []),
+      );
+}
+
+/// This week with [classes] and the holidays and exams in it. A class without a
+/// time that can be read has no place on it and is named below.
+class ClassWeek extends ConsumerWidget {
+  final List<ClassSession> classes;
+  final List<WeekEvent> others;
+  final double hourHeight;
+  const ClassWeek(this.classes,
+      {super.key, this.others = const [], this.hourHeight = 72});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final classes = _shownClasses(ref);
     final now = ref.watch(minuteProvider);
-    return WeekCalendar(
-      now: now,
-      dayNotes: _notes(ref, now),
-      // On a desktop most of the day fits on the screen.
-      hourHeight: Breakpoints.isExpanded(context)
-          ? ((MediaQuery.sizeOf(context).height - 200) / 11).clamp(72, 80)
-          : 72,
-      events: [
-        ...classEvents(context, ref, classes),
-        ...meetingEvents(context, _meetings(ref, classes) ?? const []),
+    final calendar = ref.watch(currentCalendarProvider);
+    final untimed = {
+      for (final s in classes)
+        if (s.weekTime == null) _titleOf(ref, s),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        WeekCalendar(
+          now: now,
+          dayNotes: {
+            for (var d = 0; d < 7; d++)
+              if (calendar?.noteOn(DateTime(
+                      now.year, now.month, now.day - weekIndex(now) + d))
+                  case final note?)
+                d: note.title,
+          },
+          hourHeight: hourHeight,
+          events: [...classEvents(context, ref, classes), ...others],
+        ),
+        if (untimed.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: Spacing.sm),
+            child: Text('Without a fixed time: ${untimed.join(', ')}.',
+                style: context.text.bodySmall),
+          ),
       ],
     );
   }
@@ -145,7 +163,7 @@ class MeetTeacher extends ConsumerWidget {
       ]);
     }
     final hours = ref.watch(teacherHoursProvider(teacher));
-    final meetings = _meetings(ref, _shownClasses(ref)) ?? const [];
+    final meetings = _meetings(ref) ?? const [];
     return RowGroup(
       children: [
         ListRow(
@@ -162,12 +180,19 @@ class MeetTeacher extends ConsumerWidget {
           ),
         ),
         ...hours.when(
+          skipLoadingOnRefresh: !hours.hasError,
           loading: () => const [
             RowFrame(child: LoadingState(verticalPadding: Spacing.sm)),
           ],
           error: (_, __) => [
-            const ListRow(
-                icon: AppIcons.offline, title: 'Couldn’t load their hours'),
+            ListRow(
+              icon: AppIcons.offline,
+              title: 'Couldn’t load their hours',
+              subtitle: 'Tap to try again',
+              chevron: false,
+              onTap: () =>
+                  ref.invalidate(facultyWeekProvider(teacher.member!.id)),
+            ),
           ],
           data: (_) => [
             if (meetings.isEmpty)

@@ -34,7 +34,7 @@ _GATEWAY_NAMES = {
 
 
 async def fetch_bill(session: UcamSession) -> BillResponse:
-    bill = parse_bill(await fetch_page(session, _PATH))
+    bill = parse_bill(await fetch_page(session, _PATH, landmark="txtBalance"))
     if bill.balance is None:
         bill.balance = (await fetch_home(session)).current_balance
     return bill

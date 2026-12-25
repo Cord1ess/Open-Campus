@@ -1,7 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../core/cache/key_value_store.dart';
 import '../../core/notifications/notification_service.dart';
 import '../../core/notifications/web_notify.dart';
 import '../dashboard/dashboard_controller.dart';
@@ -58,7 +61,15 @@ class CalendarReminders extends StateNotifier<Set<String>> {
     return result;
   }
 
+  /// In a browser they go with the tab, like all of the student's data; a phone
+  /// needs them for as long as the notifications are scheduled.
+  final KeyValueStore? _tab = openTabStore();
+
   Future<Set<String>> _stored() async {
+    if (_tab case final tab?) {
+      final text = tab.read(_key);
+      return text == null ? {} : {...(jsonDecode(text) as List).cast<String>()};
+    }
     final prefs = await SharedPreferences.getInstance();
     return {...?prefs.getStringList(_key)};
   }
@@ -68,8 +79,12 @@ class CalendarReminders extends StateNotifier<Set<String>> {
   }
 
   Future<void> _save(Set<String> ids) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setStringList(_key, ids.toList());
+    if (_tab case final tab?) {
+      await tab.write(_key, jsonEncode(ids.toList()));
+    } else {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_key, ids.toList());
+    }
     _update(ids);
   }
 
@@ -108,6 +123,11 @@ class CalendarReminders extends StateNotifier<Set<String>> {
         await _save((await _stored())..remove(event.id));
         await _cancel(event.id);
       });
+
+  /// Earlier versions kept them for the whole browser, whoever used it next.
+  static Future<void> forgetShared() async {
+    if (kIsWeb) await (await SharedPreferences.getInstance()).remove(_key);
+  }
 
   /// Drop every reminder (logout).
   Future<void> clear() => _run(() async {

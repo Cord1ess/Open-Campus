@@ -22,6 +22,27 @@
       .then(function () { return caches.delete('open-campus'); });
   }
 
+  // For a tab that stays open: looks for an update when someone comes back to it, and
+  // starts it once nobody has looked for a while. The session goes with the tab, so
+  // the student stays signed in.
+  var AWAY = 5 * 60000, BETWEEN_LOOKS = 30 * 60000;
+  function keepCurrent(registration) {
+    var timer, looked = Date.now();
+    document.addEventListener('visibilitychange', function () {
+      clearTimeout(timer);
+      if (document.visibilityState === 'visible') {
+        if (Date.now() - looked < BETWEEN_LOOKS) return;
+        looked = Date.now();
+        registration.update().catch(function () {});
+        return;
+      }
+      timer = setTimeout(function () {
+        if (!registration.waiting || document.visibilityState === 'visible') return;
+        start(registration.waiting).then(function () { location.reload(); });
+      }, AWAY);
+    });
+  }
+
   var started = false;
   if (workers) {
     workers.getRegistrations().then(function (all) {
@@ -51,11 +72,14 @@
 
     // Only now, so that it never competes with the page itself. There is no sw.js
     // under `flutter run`.
+    // The engine that runs isn't always the one the page loaded ahead: without WebGL
+    // it is CanvasKit.
+    var canvasKit = !!window.flutterCanvasKit;
     var engine = performance.getEntriesByType('resource')
       .map(function (r) { return /\/(canvaskit\/.+)\.wasm$/.exec(r.name); })
-      .filter(Boolean)[0];
+      .filter(function (m) { return m && !/skwasm/.test(m[1]) === canvasKit; })[0];
     if (workers && engine) {
-      workers.register('sw.js?' + engine[1]).catch(function () {});
+      workers.register('sw.js?' + engine[1]).then(keepCurrent).catch(function () {});
     }
   });
 })();

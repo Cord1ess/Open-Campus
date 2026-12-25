@@ -12,7 +12,6 @@ import '../courses/course_standing.dart';
 import '../courses/term_courses.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
-import '../finance/payment_plan.dart';
 import 'transcript.dart';
 
 /// Where the CGPA is heading: the running courses with the grades their marks
@@ -91,7 +90,9 @@ class _PlannerState extends ConsumerState<_Planner> {
         if (grade(c) case final point?)
           (code: c.courseCode!, credits: c.credit!, point: point),
     ];
-    final now = _transcript.cgpaWith(const []);
+    // As UCAM rounds it, so that it is the same everywhere.
+    final computed = _transcript.cgpaWith(const []);
+    final now = computed == null ? null : widget.history.cgpa ?? computed;
     if (now == null && running.isEmpty) {
       return const EmptyState(
         icon: AppIcons.results,
@@ -309,7 +310,8 @@ class _Retakes extends ConsumerWidget {
           (course: c, gain: transcript.gainFrom(c)),
     ]..sort((a, b) => b.gain.compareTo(a.gain));
     if (gains.isEmpty) return const SizedBox();
-    final perCredit = ref.watch(paymentPlanProvider)?.fees.perCredit;
+    final perCredit = ref
+        .watch(billProvider.select((b) => b.dataOrNull?.pricedFees?.perCredit));
     // The hidden CGPA could be worked out from these.
     final shown = ref.watch(revealedSecretsProvider
         .select((secrets) => secrets.contains(Secrets.cgpa)));

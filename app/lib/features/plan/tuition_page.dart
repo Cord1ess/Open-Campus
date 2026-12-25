@@ -68,16 +68,20 @@ class _EstimateState extends ConsumerState<_Estimate> {
 
   /// The share of the tuition waived this trimester, or in the one before: UIU
   /// enters waivers weeks after the fees.
-  double get _usualWaiver {
+  double _usualWaiver(Transcript? transcript) {
     for (final f in widget.bill.fees.take(2)) {
       if (f.waived <= 0) continue;
       final titles = ref.read(courseTitlesProvider);
-      final project = [
+      // First retakes are known by their discount.
+      bool uncovered(String key) =>
+          isProjectCourse(titles[key]) ||
+          (transcript?.attempts(key, before: termCode(f.term)) ?? 0) > 1;
+      final rest = [
         for (final MapEntry(key: code, value: c) in f.courses.entries)
-          if (isProjectCourse(titles[normalizeCourseCode(code)])) c
+          if (uncovered(normalizeCourseCode(code))) c
       ].fold(0.0, (sum, c) => sum + c);
       final covered =
-          f.tuition - 2 * f.retakeDiscount - project * (f.perCredit ?? 0);
+          f.tuition - 2 * f.retakeDiscount - rest * (f.perCredit ?? 0);
       if (covered <= 0) continue;
       final share = f.waived / covered;
       return waiverShares
@@ -88,7 +92,7 @@ class _EstimateState extends ConsumerState<_Estimate> {
 
   @override
   Widget build(BuildContext context) {
-    final fees = widget.bill.latestFees;
+    final fees = widget.bill.pricedFees;
     final perCredit = fees?.perCredit ?? usualPerCredit;
     final trimesterFee =
         (fees?.trimesterFee ?? 0) > 0 ? fees!.trimesterFee : usualTrimesterFee;
@@ -99,17 +103,21 @@ class _EstimateState extends ConsumerState<_Estimate> {
       null => null,
     };
 
-    final courses = {
-      for (final c in [...offer.taken, ...offer.offered])
-        if (_key(c).isNotEmpty) _key(c): c
-    };
-    // Once a trimester has started, its courses are no longer the next ones.
+    // Until pre-advising opens, UCAM lists this trimester's courses as taken.
     final mine = {
       for (final c in offer.taken)
-        if (!(transcript?.isRunning(_key(c)) ?? false)) _key(c)
+        if (_key(c).isNotEmpty && !(transcript?.isOfNow(_key(c)) ?? false))
+          _key(c)
+    };
+    final courses = {
+      for (final c in offer.taken)
+        if (mine.contains(_key(c))) _key(c): c,
+      for (final c in offer.offered)
+        if (_key(c).isNotEmpty && !(transcript?.isRunning(_key(c)) ?? false))
+          _key(c): c,
     };
     final picked = _picked ?? mine;
-    final waiver = _waiver ?? _usualWaiver;
+    final waiver = _waiver ?? _usualWaiver(transcript);
     final credits =
         _credits ?? ((fees?.credits ?? 0) > 0 ? fees!.credits : 12.0);
 
@@ -243,11 +251,11 @@ class _EstimateState extends ConsumerState<_Estimate> {
           Reveal(
             index: 4,
             child: Text(
-              fees?.perCredit == null
+              fees == null
                   ? 'With UIU’s usual ${bdt(perCredit)} per credit. Your own '
                       'price shows after your first bill.'
                   : '${bdt(perCredit)} per credit and ${bdt(trimesterFee)} '
-                      'trimester fee, from your ${termLabel(fees!.term)} bill.',
+                      'trimester fee, from your ${termLabel(fees.term)} bill.',
               style: context.text.bodySmall,
             ),
           ),

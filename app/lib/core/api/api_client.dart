@@ -157,7 +157,10 @@ class ApiClient {
         _gate.lost();
         if (last) return r;
       } on DioException catch (e) {
-        if (e.type != DioExceptionType.connectionError) rethrow;
+        if (e.type != DioExceptionType.connectionError &&
+            !isDeadConnection(e.error)) {
+          rethrow;
+        }
         _gate.lost();
         if (last) rethrow;
       }

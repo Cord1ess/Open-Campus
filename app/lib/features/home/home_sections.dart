@@ -120,7 +120,8 @@ class UpcomingSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(academicCalendarProvider);
-    final events = state.dataOrNull?.defaultCalendar?.nextEvents(3) ?? const [];
+    final events =
+        ref.watch(currentCalendarProvider)?.nextEvents(3) ?? const [];
     final today = ref.watch(todayProvider);
     void open() {
       ref.read(scheduleViewProvider.notifier).state = ScheduleView.dates;

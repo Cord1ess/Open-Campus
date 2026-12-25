@@ -22,6 +22,7 @@ class BillRow extends StatelessWidget {
     final course = kind == BillKind.charge && code != null;
     final (amount, color) = switch (kind) {
       BillKind.payment => ('+${bdt((item.payment ?? 0).abs())}', green),
+      BillKind.adjustment when item.waiver < 0 => (bdt(-item.waiver), null),
       BillKind.adjustment => ('−${bdt(item.waiver)}', green),
       BillKind.charge => (bdt(item.netCharge), null),
     };

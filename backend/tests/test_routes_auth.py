@@ -1,9 +1,11 @@
 """Route-level tests for /auth/* and the small meta endpoints."""
 from __future__ import annotations
 
+import httpx
 import pytest
 
-from app.auth import session_store
+from app.auth import login_guard, session_store
+from app.main import app
 from app.ucam import http
 
 from .conftest import CREDENTIALS
@@ -34,6 +36,16 @@ async def test_wrong_password_is_401(ucam, anon):
 async def test_login_with_portal_down_is_502(ucam, anon):
     ucam.failing.add(LOGIN)
     assert (await anon.post("/auth/login", json=CREDENTIALS)).status_code == 502
+
+
+@pytest.mark.parametrize("answer", [
+    "0|error|500|Object reference not set|", "<html>under maintenance</html>", ""])
+async def test_a_portal_error_is_not_a_wrong_password(ucam, anon, monkeypatch, answer):
+    form = ucam._login
+    monkeypatch.setattr(ucam, "_login", lambda request: (
+        form(request) if request.method == "GET" else httpx.Response(200, text=answer)))
+    assert (await anon.post("/auth/login", json=CREDENTIALS)).status_code == 502
+    assert not any(login_guard.account_limiter._hits.values()), "counted as a guess"
 
 
 async def test_unreadable_landing_page_is_not_reported_as_bad_credentials(ucam, anon):
@@ -78,7 +90,8 @@ async def test_validation_errors_do_not_echo_the_password(anon, body):
 
 
 async def test_meta_endpoints(anon):
-    assert (await anon.get("/health")).json() == {"status": "ok"}
+    assert (await anon.get("/health")).json() == {
+        "status": "ok", "version": app.version}
     assert "unofficial" in (await anon.get("/disclaimer")).json()["disclaimer"]
     assert set((await anon.get("/transparency")).json()) == {
         "we_do_not_store", "how_it_works"}

@@ -3,6 +3,8 @@
 // OC_CAPTURE_DIR. A tool, not a test: the name keeps it out of `flutter test`.
 //
 //   OC_CAPTURE_DIR=C:\shots flutter test test/visual_capture.dart
+//
+// OC_CAPTURE_SCALE=2 doubles the resolution, as for the README's pictures.
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -42,7 +44,9 @@ void main() {
     final boundary =
         key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
     await tester.runAsync(() async {
-      final image = await boundary.toImage();
+      final image = await boundary.toImage(
+          pixelRatio:
+              double.parse(Platform.environment['OC_CAPTURE_SCALE'] ?? '1'));
       final data = await image.toByteData(format: ui.ImageByteFormat.png);
       image.dispose();
       File('$dir/$name.png').writeAsBytesSync(data!.buffer.asUint8List());
@@ -65,11 +69,19 @@ void main() {
   }
 }
 
+final _now = DateTime(2026, 12, 22, 9, 5);
+
 /// A week as a student has it, on a Tuesday morning during a class.
 List<Override> _showcase() => [
-      clockProvider.overrideWithValue(() => DateTime(2026, 12, 22, 9, 5)),
+      clockProvider.overrideWithValue(() => _now),
+      academicCalendarProvider.overrideWith((ref) =>
+          FixedResource(ref, calendarFixture(term: 'Fall 2026', today: _now))),
       homeProvider.overrideWith((ref) => FixedResource(ref, _student)),
       attendanceProvider.overrideWith((ref) => FixedResource(ref, _classes)),
+      billProvider.overrideWith((ref) => FixedResource(
+          ref,
+          billFixture(
+              trimester: '2026 Fall', billed: 'Nov-26', paid: '01-Dec-26'))),
       marksOverviewProvider.overrideWith((ref) async => const MarksOverview(
             selected: '263',
             trimesters: [
@@ -90,6 +102,9 @@ List<Override> _showcase() => [
                 ],
               }),
           ]),
+      courseDetailsProvider.overrideWith((ref, key) async => detailsFixture(
+          held: _held,
+          absent: _absent[_courses.indexWhere((c) => c.$1 == key.course)])),
       facultyWeekProvider.overrideWith((ref, _) async => FacultyWeek.fromJson({
             'slots': [
               for (final (day, time, kind, title) in const [
@@ -199,6 +214,9 @@ final _student = HomeSummary.fromJson({
   ],
 });
 
+/// Classes held of each course, and how many of them were missed.
+const _held = 18, _absent = [1, 2, 5, 2, 3, 0];
+
 final _classes = AttendanceData.fromJson({
   'courses': [
     for (final (i, (code, title, section, _, _, _)) in _courses.indexed)
@@ -206,9 +224,9 @@ final _classes = AttendanceData.fromJson({
         'course_code': code,
         'title': title,
         'section': section,
-        'absent': const [1, 0, 5, 2, 3, 0][i],
-        'present': 18 - const [1, 0, 5, 2, 3, 0][i],
-        'total_held': 18,
+        'absent': _absent[i],
+        'present': _held - _absent[i],
+        'total_held': _held,
       },
   ],
 });

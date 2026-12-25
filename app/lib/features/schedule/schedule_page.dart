@@ -6,6 +6,7 @@ import '../../shared/widgets.dart';
 import '../academics/calendar_model.dart';
 import '../academics/ics_export.dart';
 import '../academics/routine_schedule.dart';
+import '../courses/term_courses.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
 import '../faculty/faculty_page.dart';
@@ -34,6 +35,7 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
 
   Future<void> _refreshWeek() async {
     ref.invalidate(classTimesProvider);
+    ref.invalidate(facultyWeekProvider);
     await ref.refreshAll([homeProvider]);
   }
 
@@ -77,7 +79,12 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
             icon: const Icon(AppIcons.download),
             tooltip: 'Save classes for a calendar app',
             onPressed: () => _export(() => exportRawIcs(
-                routineIcs(routine, calendarName: 'UIU classes'),
+                routineIcs(routine,
+                    calendarName: 'UIU classes',
+                    until: ref
+                        .read(
+                            termCalendarProvider(ref.read(currentTermProvider)))
+                        ?.end),
                 calendarName: 'class-routine')),
           ),
         if (dates != null)
@@ -89,9 +96,11 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
           ),
         const ProfileButton(),
       ],
-      onRefresh: () => view == ScheduleView.week
-          ? _refreshWeek()
-          : ref.refreshAll([academicCalendarProvider]),
+      onRefresh: () {
+        if (view == ScheduleView.week) return _refreshWeek();
+        if (view == ScheduleView.exams) ref.invalidate(examRoutineProvider);
+        return ref.refreshAll([academicCalendarProvider]);
+      },
       side: !wide
           ? null
           : switch (view) {

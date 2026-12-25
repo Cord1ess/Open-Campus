@@ -292,7 +292,8 @@ class FakeUcam:
     @staticmethod
     def _advising() -> str:
         return (
-            '<table id="ctl00_MainContainer_gvCoursePreRegistration">'
+            _span("lblCGPA", "3.29")
+            + '<table id="ctl00_MainContainer_gvCoursePreRegistration">'
             + _rows([["1", "CSE 4181", "Mobile Apps", "3", "--", "10th", "Yes", ""]])
             + '</table><table id="ctl00_MainContainer_gvTakenCourse">'
             + _rows([["1", "CSE 2213", "Discrete Math", "3", "A-", "Core", "3rd"]])

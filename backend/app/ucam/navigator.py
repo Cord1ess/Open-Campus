@@ -68,6 +68,10 @@ _SHORTCUTS = {
 }
 _MAX_SHORTCUT_FAILURES = 3
 _SHORTCUT_BREAK_SECONDS = 10 * 60
+class _WrongPage(UcamError):
+    """Something else came back than the page that was asked for."""
+
+
 _shortcut_failures = 0  # in a row, each of another session
 _shortcut_failed_at = 0.0
 
@@ -147,6 +151,7 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
         failure: UcamError | None = None
         unreachable = 0
         failed: set[str] = set()
+        bounced: set[str] = set()
         session_confirmed = False
         while target not in nav.urls:
             candidates = [
@@ -169,7 +174,9 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
                 if not session_confirmed:
                     await _visit_home(session)
                     session_confirmed = True
-                nav.visited.add(path)
+                # UCAM also shows its login page now and then for no reason, so once
+                # is not enough.
+                (nav.visited if path in bounced else bounced).add(path)
             except UcamStatusError as exc:
                 log.warning("menu page unavailable: %s", exc)
                 if exc.status_code >= 500:
@@ -198,34 +205,42 @@ async def page_url(session: UcamSession, page_path: str) -> str:
     )
 
 
-async def fetch_page(session: UcamSession, page_path: str) -> str:
-    """Fetch a UCAM data page's HTML through its live mmi-tokenized URL."""
+async def fetch_page(
+    session: UcamSession, page_path: str, *, landmark: str = ""
+) -> str:
+    """Fetch a UCAM data page's HTML through its live mmi-tokenized URL.
+
+    `landmark` is part of every such page. Where the menu offers the page but the
+    answer lacks it (a maintenance notice, a redirect), that is an error: the app
+    would keep the empty answer in place of what it has."""
     global _shortcut_failures, _shortcut_failed_at
     nav, target = session.nav, page_path.lower()
+    url = await page_url(session, page_path)
+    if target not in nav.shortcuts:
+        return await _fetch_page(session, url, landmark if target in nav.urls else "")
     try:
-        html = await _fetch_page(session, page_path)
-    except UcamSessionExpired:
-        if target not in nav.shortcuts:
-            raise
-        # Either the session died or the address was wrong. The long way tells which.
-        if not (session.closed or nav.shortcut_failed):  # one session counts once
-            _shortcut_failures += 1
+        html = await _fetch_page(session, url, landmark)
+    except (UcamSessionExpired, UcamStatusError, _WrongPage) as exc:
+        # The address may have been wrong. The long way tells.
+        refused = isinstance(exc, UcamSessionExpired) or (
+            isinstance(exc, UcamStatusError) and exc.status_code < 500)
+        if refused and not (session.closed or nav.shortcut_failed):
+            _shortcut_failures += 1  # one session counts once
             _shortcut_failed_at = time.monotonic()
         nav.shortcut_failed = True
-        nav.shortcuts.discard(target)
-        nav.urls.pop(target, None)
-        return await _fetch_page(session, page_path)
+        if target in nav.shortcuts:  # else a request beside this one did it
+            nav.shortcuts.discard(target)
+            nav.urls.pop(target, None)
+        return await fetch_page(session, page_path, landmark=landmark)
     if target in nav.shortcuts:
         nav.shortcuts.discard(target)
         _shortcut_failures = 0
     return html
 
 
-async def _fetch_page(session: UcamSession, page_path: str) -> str:
+async def _fetch_page(session: UcamSession, url: str, landmark: str) -> str:
     resp = await ucam_request(
-        session,
-        "GET",
-        await page_url(session, page_path),
-        headers={"Referer": session.landing_url},
-    )
+        session, "GET", url, headers={"Referer": session.landing_url})
+    if landmark not in resp.text:
+        raise _WrongPage(f"{_path(url)} came without its content")
     return resp.text

@@ -27,6 +27,13 @@ class _FinancePageState extends ConsumerState<FinancePage> {
   bool _history = false;
 
   @override
+  void initState() {
+    super.initState();
+    // Which programme's calendar has the payment dates.
+    ref.ensureLoaded([courseHistoryProvider]);
+  }
+
+  @override
   Widget build(BuildContext context) => PageScaffold(
         title: 'Finance',
         actions: const [ProfileButton()],

@@ -17,7 +17,7 @@ _PATH = "/Student/StudentCourseHistory.aspx"
 
 
 async def fetch_course_history(session: UcamSession) -> CourseHistoryResponse:
-    return parse_course_history(await fetch_page(session, _PATH))
+    return parse_course_history(await fetch_page(session, _PATH, landmark="lblCGPA"))
 
 
 def parse_course_history(html: str) -> CourseHistoryResponse:

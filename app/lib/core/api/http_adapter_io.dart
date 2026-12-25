@@ -8,3 +8,7 @@ import 'package:dio/io.dart';
 HttpClientAdapter platformAdapter() => IOHttpClientAdapter(
     createHttpClient: () =>
         HttpClient()..idleTimeout = const Duration(seconds: 90));
+
+/// Whether a request failed on a connection that was kept open and has died since,
+/// which dio reports as an unknown error. A new one may well work.
+bool isDeadConnection(Object? error) => error is IOException;

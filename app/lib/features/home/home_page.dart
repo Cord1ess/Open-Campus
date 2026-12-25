@@ -21,13 +21,20 @@ class HomePage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    Future<void> refresh() => ref.refreshAll([
-          homeProvider,
-          noticesProvider,
-          resultsProvider,
-          attendanceProvider,
-          academicCalendarProvider,
-        ]);
+    Future<void> refresh() {
+      // The rooms; they hardly change and take UCAM long.
+      if (ref.read(classTimesProvider).hasError) {
+        ref.invalidate(classTimesProvider);
+      }
+      return ref.refreshAll([
+        homeProvider,
+        noticesProvider,
+        resultsProvider,
+        attendanceProvider,
+        academicCalendarProvider,
+      ]);
+    }
+
     final state = ref.watch(homeProvider);
     final name = state.dataOrNull?.name?.trim().split(' ').first ?? '';
     final attention = AttentionSection.rows(context, ref).isNotEmpty;
@@ -110,10 +117,7 @@ class _ThisWeek extends ConsumerWidget {
         },
         child: const Text('Open schedule'),
       ),
-      child: WeekCalendar(
-        now: ref.watch(minuteProvider),
-        events: classEvents(context, ref, routine),
-      ),
+      child: ClassWeek(routine),
     );
   }
 }

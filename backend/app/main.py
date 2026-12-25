@@ -73,7 +73,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Open Campus API",
-    version="0.1.0",
+    version="2.0.0",
     description="Unofficial companion API for UIU's UCAM portal. " + DISCLAIMER,
     lifespan=lifespan,
     # The interactive docs are for local development only.
@@ -110,7 +110,8 @@ app.include_router(catalog_api.router)
 
 @app.get("/health", tags=["meta"])
 async def health() -> dict:
-    return {"status": "ok"}
+    # The website is only published once its version of the server is live.
+    return {"status": "ok", "version": app.version}
 
 
 @app.get("/disclaimer", tags=["meta"])

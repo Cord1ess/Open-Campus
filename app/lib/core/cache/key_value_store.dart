@@ -1,5 +1,8 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+export 'tab_store_stub.dart' if (dart.library.js_interop) 'tab_store_web.dart'
+    show openTabStore;
+
 import 'tab_store_stub.dart' if (dart.library.js_interop) 'tab_store_web.dart';
 
 /// A plain store of texts on the device.

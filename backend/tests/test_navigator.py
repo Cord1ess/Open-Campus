@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 
+import httpx
 import pytest
 
 from app.ucam import navigator
@@ -41,6 +42,44 @@ async def test_rejected_shortcut_finds_the_page_the_long_way(session, ucam, monk
     ucam.reset_log()
     assert "gvStudentBillView" in await fetch_page(session, BILL)
     assert ucam.log == [f"GET {BILL}"]
+
+
+@pytest.mark.parametrize("answer", [404, 500, "another page"])
+async def test_a_shortcut_that_leads_elsewhere_is_replaced(session, ucam, monkeypatch, answer):
+    odd = "/Nowhere/Odd.aspx"
+    monkeypatch.setattr(navigator, "urljoin", lambda *_: f"https://ucam.uiu.ac.bd{odd}?mmi=x")
+    if answer == "another page":
+        ucam.bodies[odd] = "<html>elsewhere</html>"
+    else:
+        ucam.status[odd] = answer
+    for _ in range(2):
+        assert "gvStudentBillView" in await fetch_page(session, BILL, landmark="txtBalance")
+    assert ucam.log == [f"GET {odd}", f"GET {BILL_HUB}", f"GET {BILL}", f"GET {BILL}"]
+    assert navigator._shortcut_failures == (1 if answer == 404 else 0)
+
+
+async def test_two_requests_on_one_wrong_shortcut_both_find_the_page(session, ucam, monkeypatch):
+    monkeypatch.setitem(navigator._SHORTCUTS, BILL.lower(), "/nowhere/home.aspx")
+    session.nav.urls["/nowhere/home.aspx"] = "https://ucam.uiu.ac.bd/Nowhere/Home.aspx?mmi=bad"
+    ucam.rejected_tokens.add("bad")
+    pages = await asyncio.gather(*(fetch_page(session, BILL) for _ in range(3)))
+    assert all("gvStudentBillView" in page for page in pages)
+    assert navigator._shortcut_failures == 1
+
+
+@pytest.mark.usefixtures("long_way")
+async def test_one_bounce_to_the_login_page_hides_nothing(session, ucam, monkeypatch):
+    page, bounced = type(ucam).__call__, []
+
+    async def bounce_once(self, request):
+        if request.url.path == BILL_HUB and not bounced:
+            bounced.append(request)
+            return httpx.Response(302, headers={"location": "/Security/Login.aspx"})
+        return await page(self, request)
+
+    monkeypatch.setattr(type(ucam), "__call__", bounce_once)
+    assert await resolve_page_url(session, BILL)
+    assert bounced
 
 
 async def test_shortcuts_pause_after_failing_in_a_row(ucam, monkeypatch):

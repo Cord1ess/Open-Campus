@@ -20,6 +20,9 @@ class ServerGate {
   /// Well under the 15 minutes, since another clock counts them.
   static const _staysAwake = Duration(minutes: 10);
 
+  /// Longer than waking ever takes. A ping can hang for a minute by itself.
+  static const _limit = Duration(seconds: 90);
+
   /// Seconds between pings: about a minute in all.
   static const _pauses = [1, 2, 4, 8, 8, 8, 8, 8, 8, 8];
 
@@ -38,10 +41,18 @@ class ServerGate {
     if (heardAt != null && _now().difference(heardAt) < _staysAwake) {
       return true;
     }
-    return _waking ??= _wake().whenComplete(() => _waking = null);
+    return _waking ??= _wakeInTime().whenComplete(() => _waking = null);
   }
 
-  Future<bool> _wake() async {
+  Future<bool> _wakeInTime() {
+    var over = false;
+    return _wake(() => over).timeout(_limit, onTimeout: () {
+      over = true;
+      return false;
+    });
+  }
+
+  Future<bool> _wake(bool Function() isOver) async {
     var unreachable = 0;
     for (final pause in _pauses) {
       final found = await _ping();
@@ -50,7 +61,7 @@ class ServerGate {
         return true;
       }
       unreachable = found == Ping.unreachable ? unreachable + 1 : 0;
-      if (unreachable == unreachableTries) return false;
+      if (unreachable == unreachableTries || isOver()) return false;
       await Future<void>.delayed(Duration(seconds: pause));
     }
     return false;

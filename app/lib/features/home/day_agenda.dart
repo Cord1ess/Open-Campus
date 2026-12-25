@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/domain/clock.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
+import '../academics/date_tile.dart';
 import '../academics/next_class.dart';
 import '../academics/routine_schedule.dart';
 import '../common/course_colors.dart';
@@ -35,9 +36,20 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
     final saturday =
         DateTime(today.year, today.month, today.day - weekIndex(today));
 
+    final date = DateTime(saturday.year, saturday.month, saturday.day + day);
+    final calendar = ref.watch(currentCalendarProvider);
+    final note = calendar?.noteOn(date);
+    final off = calendar?.isDayOff(date) ?? false;
+
     final classes = RowGroup(
       children: [
-        if (sessions.isEmpty)
+        if (note != null)
+          ListRow(
+            leading: DateTile(note),
+            title: note.title,
+            subtitle: off && sessions.isNotEmpty ? 'No classes' : null,
+          ),
+        if (sessions.isEmpty && !off)
           const ListRow(icon: AppIcons.freeDay, title: 'No classes this day'),
         for (final s in sessions)
           RowFrame(
@@ -51,8 +63,9 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
                   Text(clockLabel(start),
                       style: context.text.titleSmall
                           ?.copyWith(fontFeatures: tabularFigures)),
-                if (ref
-                    .watch(minuteProvider.select((now) => isOngoing(s, now))))
+                if (!off &&
+                    ref.watch(
+                        minuteProvider.select((now) => isOngoing(s, now))))
                   const StatusBadge('Now', tone: StatusTone.accent)
                 else if (clockMinutes(s.end) case final end?)
                   Text('to ${clockLabel(end)}', style: context.text.bodySmall),

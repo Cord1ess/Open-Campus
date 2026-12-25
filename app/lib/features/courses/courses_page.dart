@@ -39,6 +39,7 @@ class _CoursesPageState extends ConsumerState<CoursesPage> {
       return ref.refreshAll([resultsProvider, courseHistoryProvider]);
     }
     ref.invalidate(markCourseProvider);
+    ref.invalidate(courseDetailsProvider);
     ref.invalidate(marksOverviewProvider);
     await ref.refreshAll([attendanceProvider, homeProvider]);
   }

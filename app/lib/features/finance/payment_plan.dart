@@ -4,6 +4,7 @@ import '../../core/domain/fees.dart';
 import '../../core/domain/term_code.dart';
 import '../../shared/widgets.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../schedule/schedule_state.dart';
 import 'bill_model.dart';
 
 /// One of UIU's payment dates.
@@ -78,10 +79,7 @@ final paymentPlanProvider = Provider<PaymentPlan?>((ref) {
   final bill = ref.watch(billProvider).dataOrNull;
   final fees = bill?.latestFees;
   if (bill == null || fees == null) return null;
-  final calendar = ref
-      .watch(academicCalendarProvider)
-      .dataOrNull
-      ?.calendarOf(termCode(fees.term));
+  final calendar = ref.watch(termCalendarProvider(termCode(fees.term)));
   final registration = registrationPayment(
       ref.watch(homeProvider.select((s) => s.dataOrNull?.roll)));
   final balance = bill.balance ?? 0;

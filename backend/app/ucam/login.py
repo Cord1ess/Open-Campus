@@ -91,6 +91,14 @@ def _parse_async_redirect(text: str) -> str | None:
     return target if target.startswith(("/", "http")) else None
 
 
+def _is_form_answer(text: str) -> bool:
+    """Whether an async postback was answered as such, e.g. with the form and its
+    message for wrong credentials. A maintenance page isn't, and neither is
+    '0|error|500|...|': the password may have been right."""
+    record = re.match(r"\s*\d+\|(\w+)\|", text)
+    return record is not None and "|error|" not in text
+
+
 # Where the landing page shows the student's roll. Only places that name it as such:
 # any other number on the page could belong to someone else.
 _ROLL_RES = [
@@ -237,6 +245,8 @@ async def _authenticate(form: _LoginForm, student_id: str, password: str) -> Uca
     answer.raise_for_status()
 
     redirect = _parse_async_redirect(answer.text)
+    if redirect is None and not _is_form_answer(answer.text):
+        raise UcamError("the login was answered with something else than its form")
     if redirect is None or is_login_url(redirect):
         raise UcamLoginError("UCAM did not authenticate")
 
@@ -260,5 +270,6 @@ async def _authenticate(form: _LoginForm, student_id: str, password: str) -> Uca
         raise UcamError("no roll on the landing page; UCAM's layout may have changed")
 
     session = UcamSession(client=client, roll=roll, landing_url=landing_url)
-    session.landing_home = home.read_home(session, landing.text)
+    if home.is_home(landing.text):
+        session.landing_home = home.read_home(session, landing.text)
     return session

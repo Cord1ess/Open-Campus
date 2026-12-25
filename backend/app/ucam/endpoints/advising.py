@@ -17,7 +17,7 @@ _PATH = "/Registration/PreAdvising.aspx"
 
 
 async def fetch_advising(session: UcamSession) -> AdvisingResponse:
-    return parse_advising(await fetch_page(session, _PATH))
+    return parse_advising(await fetch_page(session, _PATH, landmark="lblCGPA"))
 
 
 def _group(text: str) -> str | None:

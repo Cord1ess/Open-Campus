@@ -1,9 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/session_state.dart';
+import '../academics/calendar_model.dart';
 import '../academics/marks_model.dart';
 import '../common/course_colors.dart';
 import '../common/course_names.dart';
+import '../courses/term_courses.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/home_model.dart';
 import '../faculty/faculty_model.dart';
@@ -27,6 +29,23 @@ final routineProvider = Provider.autoDispose<List<ClassSession>>((ref) {
   final times = ref.watch(classTimesProvider).valueOrNull;
   return times == null ? routine : withRooms(routine, times);
 });
+
+/// What the student studies, once their course history is there.
+final _programmeProvider = Provider.autoDispose<String?>((ref) =>
+    ref.watch(courseHistoryProvider.select((h) => h.dataOrNull?.program)));
+
+/// UIU's calendar for the student's programme and the current trimester.
+final currentCalendarProvider = Provider.autoDispose<AcademicCalendar?>((ref) =>
+    ref.watch(academicCalendarProvider).dataOrNull?.calendarNow(
+        current: ref.watch(currentTermProvider),
+        programme: ref.watch(_programmeProvider)));
+
+/// The same for any trimester ([termCode]); null when there is none.
+final termCalendarProvider = Provider.autoDispose
+    .family<AcademicCalendar?, int>((ref, term) => ref
+        .watch(academicCalendarProvider)
+        .dataOrNull
+        ?.calendarOf(term, programme: ref.watch(_programmeProvider)));
 
 /// Each class in the room listed for its hour, or in the only room of its course.
 List<ClassSession> withRooms(

@@ -139,7 +139,7 @@ class _WeekCalendarState extends State<WeekCalendar> {
     double top(int minutes) => (minutes - from) / 60 * hour;
 
     return LayoutBuilder(builder: (context, c) {
-      final gutter = (c.maxWidth < 480 ? 40.0 : 52.0) * math.min(large, 1.3);
+      final gutter = (c.maxWidth < 480 ? 40.0 : 52.0) * math.min(large, 1.8);
       final room = c.maxWidth - gutter;
       final placed = [
         for (final day in days)

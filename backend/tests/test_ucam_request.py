@@ -11,6 +11,7 @@ import pytest
 
 from app.config import settings
 from app.ucam.page_methods import call_page_method
+from app.ucam import session as ucam_session
 from app.ucam.session import (
     UcamError,
     UcamSession,
@@ -159,6 +160,25 @@ async def test_closing_the_session_during_a_request_is_an_expiry():
     for task in (running, queued):
         with pytest.raises(UcamSessionExpired):
             await task
+
+
+async def test_a_request_does_not_wait_for_its_turn_forever(monkeypatch):
+    monkeypatch.setattr(ucam_session, "_MAX_WAIT_SECONDS", 0.02)
+    go = asyncio.Event()
+
+    async def handler(request):
+        await go.wait()
+        return httpx.Response(200, text="ok")
+
+    session = _session(handler)
+    slow = asyncio.create_task(ucam_request(session, "GET", URL))
+    await asyncio.sleep(0)
+    with pytest.raises(UcamError):
+        await ucam_request(session, "GET", URL)
+    go.set()
+    assert (await slow).text == "ok"
+    assert (await ucam_request(session, "GET", URL)).text == "ok"
+    assert session._queued == 0
 
 
 async def test_a_session_cannot_pile_up_requests():

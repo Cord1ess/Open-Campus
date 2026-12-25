@@ -13,7 +13,7 @@ from app.schemas.student import Advisor, ClassSession, HomeSummary, Term
 from app.ucam.html import MAIN, attr_by_id, clean, number, text_by_id, web_url
 from app.ucam.http import is_ucam_url, with_tls
 from app.ucam.navigator import record_links
-from app.ucam.session import UcamSession, ucam_request
+from app.ucam.session import UcamError, UcamSession, ucam_request
 
 # Login already downloads this page. The first /student/home right after it is
 # answered from that copy; every later one is fetched live.
@@ -24,12 +24,18 @@ _MAX_PHOTO_BYTES = 2 * 1024 * 1024
 log = logging.getLogger("open_campus.ucam")
 
 
+def is_home(html: str) -> bool:
+    """Not a maintenance notice in place of the page."""
+    return MAIN in html
+
+
 def read_home(session: UcamSession, html: str) -> HomeSummary:
     """Parse a freshly fetched home page and remember on the session what other
-    endpoints need from it: program id, photo URL and menu links."""
+    endpoints need from it: program id, photo URL, trimester and menu links."""
     summary = parse_home(html, fallback_roll=session.roll)
     session.program_id = summary.program_id
     session.photo_url = summary.photo_url
+    session.current_term = summary.current_term
     record_links(session, html, session.landing_url)
     return summary
 
@@ -38,6 +44,8 @@ async def fetch_home(session: UcamSession) -> HomeSummary:
     """Fetch the home page live."""
     session.landing_home = None
     resp = await ucam_request(session, "GET", session.landing_url)
+    if not is_home(resp.text):
+        raise UcamError("the home page came without its content")
     return read_home(session, resp.text)
 
 

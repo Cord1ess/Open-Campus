@@ -21,7 +21,12 @@ class TeacherPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) => PageScaffold(
         title: 'Teacher',
-        onRefresh: () => ref.refresh(facultyWeekProvider(teacher.id).future),
+        onRefresh: () async {
+          ref.invalidate(facultyWeekProvider(teacher.id));
+          try {
+            await ref.read(facultyWeekProvider(teacher.id).future);
+          } catch (_) {/* the page shows it */}
+        },
         body: TeacherWeek(teacher),
       );
 }
@@ -62,7 +67,12 @@ class TeacherWeek extends ConsumerWidget {
               ),
           ],
         ),
+        if (week.hasError && week.hasValue)
+          const InfoNote(
+              icon: AppIcons.offline,
+              text: 'Couldn’t refresh, so this may be out of date.'),
         week.when(
+          skipError: true,
           loading: () => const LoadingState(label: 'Loading their week…'),
           error: (e, _) => ErrorState(
             title: 'Couldn’t load this schedule',

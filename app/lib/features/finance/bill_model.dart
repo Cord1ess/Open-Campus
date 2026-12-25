@@ -1,5 +1,7 @@
 // Bill model — mirrors GET /student/bill.
 
+import 'dart:math' as math;
+
 import '../../core/domain/term_code.dart';
 import '../../core/json/json_read.dart';
 
@@ -117,8 +119,9 @@ class BillItem {
   bool get isPayment => kind == BillKind.payment;
   bool get isAdjustment => kind == BillKind.adjustment;
 
-  /// The waiver on this row as a positive amount (UCAM stores it negative).
-  double get waiver => (discount ?? 0).abs();
+  /// The waiver on this row as a positive amount (UCAM stores it negative). On a
+  /// line of its own, a positive one takes an earlier waiver back.
+  double get waiver => isAdjustment ? -discount! : (discount ?? 0).abs();
 
   /// The billed amount less the waiver on the same row.
   double get netCharge => (amount ?? 0) - waiver;
@@ -283,9 +286,29 @@ class BillData {
         for (final i in items)
           if (_termOf(i) == term) i
       ]),
-  ].where((f) => f.total > 0).toList();
+  ].where((f) => f.tuition + f.trimesterFee > 0).toList();
 
   TermFees? get latestFees => fees.firstOrNull;
+
+  /// The newest trimester that shows what a credit costs this student.
+  TermFees? get pricedFees =>
+      fees.where((f) => f.perCredit != null).firstOrNull;
+
+  /// What is still open of each trimester, by its name in [statementByTrimester].
+  /// Money goes to the oldest debt first, so whatever is open is of the newest.
+  late final Map<String, double> openByTrimester = () {
+    final sums = {
+      for (final e in statementByTrimester.entries) e.key: BillSums(e.value),
+    };
+    double rest = balance ?? sums.values.fold(0.0, (sum, s) => sum + s.net);
+    final open = <String, double>{};
+    for (final MapEntry(key: term, value: s) in sums.entries) {
+      final left = math.max(0.0, math.min(rest, s.billed - s.waived));
+      open[term] = left;
+      rest -= left;
+    }
+    return open;
+  }();
 
   factory BillData.fromJson(Map<String, dynamic> j) => BillData(
         totalBilled: readDouble(j['total_billed']),
@@ -358,9 +381,15 @@ class TermFees {
       } else if (r.courseCode != null || type.contains('tuition')) {
         tuition += amount;
         final credit = r.credit ?? 0;
+        if (amount < 0) {
+          // A dropped course, given back.
+          credits -= credit;
+          courses.remove(r.courseCode);
+          continue;
+        }
         credits += credit;
         if (r.courseCode case final code?) courses[code] = credit;
-        if (credit > 0) {
+        if (credit > 0 && amount > 0) {
           final price = amount / credit;
           prices[price] = (prices[price] ?? 0) + 1;
         }

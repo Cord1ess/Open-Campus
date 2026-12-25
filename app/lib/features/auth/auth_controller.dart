@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
@@ -54,15 +53,13 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> restore() async {
     final storage = _ref.read(tokenStorageProvider);
     unawaited(_quietly(storage.deleteSavedPassword));
+    unawaited(_quietly(CalendarReminders.forgetShared));
     try {
       final cache = _ref.read(localCacheProvider);
       final stored = await _storedToken();
       if (stored == null) {
-        // Nobody is signed in, so nothing of theirs stays behind either. A phone
-        // still knows whose reminders these are; a browser tab that was closed
-        // took that with it.
+        // Nobody is signed in, so nothing of theirs stays behind either.
         await cache.clearStudentData(keepOwner: true);
-        if (kIsWeb) await _quietly(_clearReminders);
         state = const AuthSignedOut();
         return;
       }

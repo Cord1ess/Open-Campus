@@ -51,8 +51,10 @@ def parse_rows(model: type[Row], rows: object) -> list[Row]:
     """Validate PageMethod rows, skipping (and logging) malformed ones so a single
     odd row can't take down the whole list. If NO row fits, the format has changed:
     raise rather than report an empty list."""
-    if not isinstance(rows, list):
+    if not rows:
         return []
+    if not isinstance(rows, list):
+        raise UcamError(f"the {model.__name__} rows had an unexpected format")
     parsed: list[Row] = []
     for row in rows:
         try:

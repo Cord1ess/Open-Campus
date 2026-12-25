@@ -13,6 +13,7 @@ import json
 import logging
 import re
 
+import httpx
 from pydantic import BaseModel, Field
 from selectolax.parser import HTMLParser
 
@@ -100,23 +101,40 @@ async def fetch_course_details(
 
 
 async def fetch_class_times(session: UcamSession) -> list[CourseTimes]:
-    """The rooms and teachers of the courses the marks page opens with. A course UCAM
-    has no answer for is left out."""
+    """The rooms and teachers of this trimester's courses. A course UCAM has no answer
+    for is left out."""
     times: list[CourseTimes] = []
     failure: UcamError | None = None
-    for course in (await fetch_overview(session)).courses:
-        if not course.value.isdecimal():
+    for value, label in await _current_courses(session):
+        if not value.isdecimal():
             continue
         try:
-            answer = await _lookup(session, "GetStudentClassSchedule", course.value)
-            times.append(_course_times(course.label, answer))
+            answer = await _lookup(session, "GetStudentClassSchedule", value)
+            times.append(_course_times(label, answer))
         except UcamSessionExpired:
             raise
         except UcamError as exc:
+            if isinstance(exc.__cause__, httpx.HTTPError):
+                raise  # the portal doesn't answer, so the others won't come either
             failure = exc
     if failure and not times:
         raise failure
     return times
+
+
+async def _current_courses(session: UcamSession) -> list[tuple[str, str]]:
+    """The courses of the trimester the home page names. The marks page opens with the
+    latest one, which may not have begun."""
+    overview = await fetch_overview(session)
+    term = session.current_term
+    if term is not None:
+        for option in overview.trimesters:
+            if term.code and term.code in re.findall(r"\d+", option.label) or (
+                    term.name and term.name in option.label):
+                if option.value != overview.selected:
+                    return await fetch_course_options(session, option.value)
+                break
+    return [(course.value, course.label) for course in overview.courses]
 
 
 # --- the dropdowns ----------------------------------------------------------
@@ -124,7 +142,7 @@ async def fetch_class_times(session: UcamSession) -> list[CourseTimes]:
 
 async def _open(session: UcamSession) -> HTMLParser:
     """Load the page afresh and note what its dropdowns offer."""
-    tree = HTMLParser(await fetch_page(session, _PATH))
+    tree = HTMLParser(await fetch_page(session, _PATH, landmark="ddlAcaCalBatch"))
     if tree.css_first(f'select[name="{_TRIMESTER}"]') is None:
         raise UcamError("the marks page came without its trimester list")
     session.marks.trimesters = {value for value, _ in select_options(tree, _TRIMESTER)}
@@ -134,6 +152,8 @@ async def _open(session: UcamSession) -> HTMLParser:
 
 def _remember(session: UcamSession, tree: HTMLParser) -> str:
     """Keep the page's form and course list. Returns the trimester it shows."""
+    if tree.css_first(f'select[name="{_COURSE}"]') is None:
+        raise UcamError("the marks page came without its course list")
     state = session.marks
     state.form = form_fields(tree)
     shown = state.form.get(_TRIMESTER, "")
@@ -259,8 +279,6 @@ def _component(row: _MarkRow, name: str) -> MarkComponent:
 
 def parse_marks(data: object, course: str | None = None) -> CourseMarks | None:
     """The course's marks, or None without any."""
-    if data is not None and not isinstance(data, list):
-        raise UcamError("the marks had an unexpected format")
     rows = parse_rows(_MarkRow, data)
     if not rows:
         return None
@@ -285,6 +303,8 @@ def parse_marks(data: object, course: str | None = None) -> CourseMarks | None:
 
 
 def _schedule(answer: object) -> list[ClassTime]:
+    if answer and not isinstance(answer, dict):
+        raise UcamError("the class times had an unexpected format")
     rows = answer.get("Schedule") if isinstance(answer, dict) else None
     return [ClassTime(day=row.day, time=row.time, room=room(row.room))
             for row in parse_rows(_TimeRow, rows)]

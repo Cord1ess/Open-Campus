@@ -15,7 +15,12 @@ class BillHistory extends StatelessWidget {
   Widget build(BuildContext context) {
     final terms = [
       for (final e in bill.statementByTrimester.entries)
-        (name: termLabel(e.key), items: e.value, sums: BillSums(e.value)),
+        (
+          name: termLabel(e.key),
+          items: e.value,
+          sums: BillSums(e.value),
+          open: bill.openByTrimester[e.key]!,
+        ),
     ];
     if (terms.isEmpty) {
       return const EmptyState(
@@ -31,15 +36,19 @@ class BillHistory extends StatelessWidget {
             key: ValueKey(t.name),
             initiallyOpen: i == 0,
             title: t.name,
-            subtitle: [
-              'Billed ${bdt(t.sums.billed)}',
-              if (t.sums.waived > 0) 'waived ${bdt(t.sums.waived)}',
-              'paid ${bdt(t.sums.paid)}',
-            ].join(' · '),
-            trailing: t.sums.net >= 1
-                ? StatusBadge('${bdt(t.sums.net)} open',
-                    tone: StatusTone.warning)
-                : null,
+            // What was paid in between may be for an earlier trimester, so it is
+            // only in the rows.
+            subtitle: t.sums.billed == 0
+                ? 'Paid ${bdt(t.sums.paid)}'
+                : [
+                    'Billed ${bdt(t.sums.billed)}',
+                    if (t.sums.waived > 0) 'waived ${bdt(t.sums.waived)}',
+                  ].join(' · '),
+            trailing: t.open >= 1
+                ? StatusBadge('${bdt(t.open)} open', tone: StatusTone.warning)
+                : t.sums.billed > 0
+                    ? const StatusBadge('Paid', tone: StatusTone.success)
+                    : null,
             child: Material(
               color: context.palette.canvas,
               borderRadius: BorderRadius.circular(Radii.md),

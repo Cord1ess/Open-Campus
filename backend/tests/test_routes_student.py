@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from .fake_ucam import HOME, LOGIN, PHOTO, ROLL
+from .fake_ucam import (
+    ADVISING, BILL, HISTORY, HOME, LOGIN, MARKS, PHOTO, ROLL)
 
 HAPPY = {
     "/student/results": {
@@ -230,6 +231,26 @@ async def test_dead_session_is_409(api, ucam, path):
     r = await api.get(path)
     assert r.status_code == 409
     assert r.json() == {"detail": "UCAM session expired. Please re-login."}
+
+
+@pytest.mark.parametrize("path, page", [
+    ("/student/home", HOME), ("/student/bill", BILL), ("/student/advising", ADVISING),
+    ("/student/course-history", HISTORY), ("/student/marks", MARKS)])
+async def test_a_notice_in_place_of_a_page_is_502_not_empty(api, ucam, path, page):
+    """The app would replace what it has saved with the empty answer."""
+    await api.get("/student/home")
+    ucam.bodies[page] = "<html>UCAM is under maintenance</html>"
+    assert (await api.get(path)).status_code == 502
+    del ucam.bodies[page]
+    assert (await api.get(path)).status_code == 200
+    assert (await api.get("/student/avatar")).status_code == 200
+
+
+async def test_an_error_object_is_not_an_empty_list(api, ucam):
+    ucam.methods["GetStudentAttendanceSummary"] = {"error": "x"}
+    assert (await api.get("/student/attendance")).status_code == 502
+    ucam.methods["GetStudentAttendanceSummary"] = None
+    assert (await api.get("/student/attendance")).json() == {"courses": []}
 
 
 @pytest.mark.parametrize("path", ALL_ROUTES)

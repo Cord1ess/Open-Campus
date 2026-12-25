@@ -117,6 +117,58 @@ void main() {
     expect(BillData().latestFees, isNull);
   });
 
+  BillData bill(List<Map<String, Object?>> items, [double? balance]) =>
+      BillData.fromJson({'items': items, 'balance': balance});
+  Map<String, Object?> tuition(String term, double credit, double amount) => {
+        'fee_type': 'Tuition Fee',
+        'course_code': 'CSE $credit',
+        'credit': credit,
+        'amount': amount,
+        'trimester': term,
+        'date': term == '2026 Fall' ? '25-Oct-26' : '25-Jun-26',
+      };
+
+  test('what is open is of the newest trimester, whenever it was paid', () {
+    final items = [
+      {'fee_type': 'Payment', 'payment': 20000, 'date': '26-Oct-26'},
+      tuition('2026 Fall', 3, 20000),
+      {'fee_type': 'Payment', 'payment': 5000, 'date': '26-Jun-26'},
+      tuition('2026 Summer', 3, 20000),
+    ];
+    // The second payment also covers the 15,000 left from summer.
+    expect(bill(items, 15000).openByTrimester,
+        {'2026 Fall': 15000, '2026 Summer': 0});
+    expect(bill(items, 25000).openByTrimester,
+        {'2026 Fall': 20000, '2026 Summer': 5000});
+    expect(bill(items).openByTrimester, {'2026 Fall': 15000, '2026 Summer': 0});
+    expect(bill(items, -3000).openByTrimester.values, [0, 0]);
+  });
+
+  test('corrections on a bill take back what they correct', () {
+    final f = bill([
+      tuition('2026 Fall', 3, 18000),
+      tuition('2026 Fall', 1, 6000),
+      tuition('2026 Fall', 1, -6000),
+      {'fee_type': 'Waiver', 'discount': -9000, 'trimester': '2026 Fall'},
+      {'fee_type': 'Waiver', 'discount': 4500, 'trimester': '2026 Fall'},
+    ]).latestFees!;
+    expect(
+        (f.credits, f.perCredit, f.tuition, f.waived), (3, 6000, 18000, 4500));
+    expect(f.courses.keys, ['CSE 3.0']);
+  });
+
+  test('a waived trimester counts, but the price comes from one that has it',
+      () {
+    final b = bill([
+      {'fee_type': 'Trimester Fee', 'amount': 6500, 'trimester': '2026 Fall'},
+      {'fee_type': 'Waiver', 'discount': -6500, 'trimester': '2026 Fall'},
+      tuition('2026 Summer', 3, 15000),
+    ]);
+    expect((b.latestFees!.term, b.latestFees!.total), ('2026 Fall', 0));
+    expect(
+        (b.pricedFees!.term, b.pricedFees!.perCredit), ('2026 Summer', 5000));
+  });
+
   group('the CGPA', () {
     final courses = [
       _course('CSE 1', '251', 3, 4),
@@ -150,8 +202,49 @@ void main() {
     test('starts from what UCAM says when the courses don’t add up to it', () {
       final t = of(3.9);
       expect(t.cgpaWith(const []), closeTo(3.9, 1e-9));
+      // UCAM's CGPA has the failed course in it, the completed credits don't.
       expect(t.cgpaWith([(code: 'CSE 4', credits: 6, point: 4)]),
-          closeTo((3.9 * 6 + 24) / 12, 1e-9));
+          closeTo((3.9 * 9 + 24) / 15, 1e-9));
+      expect(t.cgpaWith([(code: 'CSE 3', credits: 3, point: 4)]),
+          closeTo((3.9 * 9 + 12) / 9, 1e-9));
+      expect(t.towards(3.9)!.needed, closeTo((3.9 * 12 - 3.9 * 9) / 6, 1e-9));
+    });
+
+    test('leaves out courses without a grade that counts', () {
+      const dropped = HistoryCourse(
+          courseCode: 'CSE 1',
+          trimester: '252',
+          credit: 3,
+          grade: 'W',
+          point: 0);
+      final t = Transcript(CourseHistoryData(
+          courses: [_course('CSE 1', '251', 3, 4), dropped], cgpa: 4));
+      expect(t.cgpaWith(const []), 4);
+      expect(t.attempts('CSE1'), 1);
+    });
+
+    test('of a transfer student starts with the first grade', () {
+      final t = Transcript(const CourseHistoryData(
+          cgpa: 0, completedCredits: 30, degreeRequirement: 137));
+      expect(t.cgpaWith(const []), isNull);
+      expect(t.cgpaWith([(code: 'CSE 1', credits: 3, point: 3)]), 3);
+    });
+
+    test('tells the courses of now from the next ones', () {
+      final t = Transcript(CourseHistoryData(courses: [
+        ...courses,
+        const HistoryCourse(
+            courseCode: 'CSE 5', trimester: '252', isRunning: true),
+      ]));
+      expect([
+        for (final c in ['CSE1', 'CSE2', 'CSE3', 'CSE5']) t.isOfNow(c)
+      ], [
+        false,
+        true,
+        false,
+        true
+      ]);
+      expect((t.attempts('CSE2'), t.attempts('CSE2', before: 252)), (2, 1));
     });
 
     test('is unknown to a new student', () {

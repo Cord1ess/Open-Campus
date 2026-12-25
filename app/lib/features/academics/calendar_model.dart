@@ -32,6 +32,19 @@ class CalendarEvent {
     return (endDate ?? date).isBefore(DateTime(n.year, n.month, n.day));
   }
 
+  bool covers(DateTime day) {
+    final d = DateTime(day.year, day.month, day.day);
+    return !d.isBefore(date) && !d.isAfter(endDate ?? date);
+  }
+
+  static final _aboutClasses = RegExp(
+      r'\b(class(es)?|resumes?|before|after|last|begins?|starts?|ends?)\b',
+      caseSensitive: false);
+
+  /// Whether there are no classes: a holiday, but not "Classes resume after Eid".
+  bool get isDayOff =>
+      type == CalendarEventType.holiday && !_aboutClasses.hasMatch(title);
+
   /// Integer id for the notification system, which keeps it across app updates.
   int get notificationId => stableNotificationId(id);
 
@@ -189,6 +202,23 @@ class AcademicCalendar {
     return null;
   }
 
+  /// The holiday or exams [day] falls into.
+  CalendarEvent? noteOn(DateTime day) => events
+      .where((e) =>
+          (e.type == CalendarEventType.holiday ||
+              e.type == CalendarEventType.exam) &&
+          e.covers(day))
+      .firstOrNull;
+
+  bool isDayOff(DateTime day) => events.any((e) => e.isDayOff && e.covers(day));
+
+  /// The last day it says something about.
+  DateTime? get end => events.isEmpty
+      ? null
+      : events
+          .map((e) => e.endDate ?? e.date)
+          .reduce((a, b) => b.isAfter(a) ? b : a);
+
   /// The next [n] upcoming events (ranges not yet over), in date order.
   List<CalendarEvent> nextEvents(int n) {
     final out = <CalendarEvent>[];
@@ -250,26 +280,38 @@ class AcademicCalendarData {
         calendars: readList(j['calendars'], AcademicCalendar.fromJson),
       );
 
-  List<AcademicCalendar> get _undergraduate {
-    final ug = calendars
-        .where((c) => c.program.toLowerCase().contains('undergrad'))
-        .toList();
-    return ug.isEmpty ? calendars : ug;
+  static final _graduate = RegExp(
+      r'\b(m\.?\s?sc|m\.?\s?s|e?mba|m\.?\s?b\.?\s?a|mds|masters?)\b',
+      caseSensitive: false);
+
+  /// The calendars for students of [programme] ("B.Sc. in CSE"); one that isn't
+  /// known is taken as undergraduate.
+  List<AcademicCalendar> _of(String? programme) {
+    final graduate = _graduate.hasMatch(programme ?? '');
+    bool under(AcademicCalendar c) =>
+        c.program.toLowerCase().contains('undergrad');
+    if (graduate) return [...calendars.where((c) => !under(c))];
+    return calendars.any(under) ? [...calendars.where(under)] : calendars;
   }
 
-  /// The calendar of a trimester ([termCode]).
-  AcademicCalendar? calendarOf(int term) =>
-      _undergraduate.where((c) => termCode(c.term) == term).firstOrNull;
+  /// The calendar of a trimester ([termCode]). Null if there is none for the
+  /// programme: another one's dates would be wrong.
+  AcademicCalendar? calendarOf(int term, {String? programme}) =>
+      _of(programme).where((c) => termCode(c.term) == term).firstOrNull;
 
-  /// The best default calendar: prefer an Undergraduate one whose range covers
-  /// today (or the nearest upcoming), else the first Undergraduate, else first.
-  AcademicCalendar? get defaultCalendar {
-    if (calendars.isEmpty) return null;
-    final pool = _undergraduate;
-    // Prefer the first one with an upcoming event (the current/next term).
+  /// The calendar to show first: of the trimester [current] while it has dates to
+  /// come, else of the earliest one that does. UIU publishes the next trimester's
+  /// before the exams of this one.
+  AcademicCalendar? calendarNow({int? current, String? programme}) {
+    final own = _of(programme);
+    final pool = own.isEmpty ? calendars : own;
+    AcademicCalendar? best;
     for (final c in pool) {
-      if (c.nextEvent != null) return c;
+      if (c.nextEvent == null) continue;
+      final term = termCode(c.term);
+      if (term == current) return c;
+      if (best == null || term < termCode(best.term)) best = c;
     }
-    return pool.first;
+    return best ?? pool.firstOrNull;
   }
 }

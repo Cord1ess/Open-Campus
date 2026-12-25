@@ -30,8 +30,10 @@ class NextClassCard extends ConsumerWidget {
     final text = context.text;
     final home = ref.watch(homeProvider).dataOrNull;
     final now = ref.watch(minuteProvider);
-    final lead =
-        home == null ? null : ClassNow.of(ref.watch(routineProvider), now);
+    final lead = home == null
+        ? null
+        : ClassNow.of(ref.watch(routineProvider), now,
+            off: ref.watch(currentCalendarProvider)?.isDayOff);
     final term = home?.currentTerm;
 
     final Widget content;

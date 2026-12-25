@@ -4,6 +4,7 @@ import '../core/theme/app_theme.dart';
 import '../core/theme/motion.dart';
 import 'app_icons.dart';
 import 'group.dart';
+import 'responsive.dart';
 
 /// The title of a group of content, with something small at its right.
 class SectionHeading extends StatelessWidget {
@@ -12,33 +13,46 @@ class SectionHeading extends StatelessWidget {
   const SectionHeading({super.key, required this.title, this.trailing});
 
   @override
-  Widget build(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(left: Spacing.xs, bottom: Spacing.sm),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 32),
-          child: Row(
-            children: [
-              Expanded(
-                child: Semantics(
-                  header: true,
-                  child: Text(title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.text.titleMedium),
-                ),
+  Widget build(BuildContext context) {
+    final heading = Semantics(
+      header: true,
+      child: Text(title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: context.text.titleMedium),
+    );
+    final small = trailing == null
+        ? null
+        : DefaultTextStyle.merge(
+            style: context.text.labelMedium
+                ?.copyWith(color: context.scheme.onSurfaceVariant),
+            child: trailing!,
+          );
+    // Large text leaves no room for both on one line.
+    final stacked = small != null &&
+        MediaQuery.textScalerOf(context).scale(10) > 15 &&
+        Breakpoints.isCompact(context);
+    return Padding(
+      padding: const EdgeInsets.only(left: Spacing.xs, bottom: Spacing.sm),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 32),
+        child: stacked
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [heading, small],
+              )
+            : Row(
+                children: [
+                  Expanded(child: heading),
+                  if (small != null) ...[
+                    const SizedBox(width: Spacing.md),
+                    small,
+                  ],
+                ],
               ),
-              if (trailing != null) ...[
-                const SizedBox(width: Spacing.md),
-                DefaultTextStyle.merge(
-                  style: context.text.labelMedium
-                      ?.copyWith(color: context.scheme.onSurfaceVariant),
-                  child: trailing!,
-                ),
-              ],
-            ],
-          ),
-        ),
-      );
+      ),
+    );
+  }
 }
 
 /// A heading and its content.

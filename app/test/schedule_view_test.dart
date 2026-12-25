@@ -1,9 +1,17 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/features/academics/calendar_model.dart';
+import 'package:open_campus/features/common/course_colors.dart';
+import 'package:open_campus/features/dashboard/dashboard_controller.dart';
+import 'package:open_campus/features/dashboard/home_model.dart';
+import 'package:open_campus/features/faculty/faculty_model.dart';
+import 'package:open_campus/features/schedule/schedule_state.dart';
 import 'package:open_campus/features/sections/planner_state.dart';
 import 'package:open_campus/features/sections/section_catalog_model.dart';
+import 'package:open_campus/features/shell/shell_state.dart';
 import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -35,6 +43,13 @@ final _b = _course('EEE 2', {
   'A': [('Saturday', '09:00', '10:20')],
   'B': [('Saturday', '10:00', '11:20')],
 });
+
+/// The academic calendar while UIU's site is down.
+class _Failed extends FixedResource<AcademicCalendarData> {
+  _Failed(Ref ref) : super(ref, const AcademicCalendarData(calendars: [])) {
+    state = const ResError('down');
+  }
+}
 
 void main() {
   setUpAll(loadAppFonts);
@@ -114,6 +129,67 @@ void main() {
     await settle(tester);
     expect(meetings(), isEmpty);
     expect(find.text('Meet a teacher'), findsOneWidget);
+  });
+
+  testWidgets('a class without a time is named under the week', (tester) async {
+    for (final size in const [Size(390, 3000), Size(1440, 2400)]) {
+      for (final page in ['week', if (size.width > 1000) 'home']) {
+        await pumpPage(tester, pages[page]!(), size: size, overrides: [
+          homeProvider.overrideWith((ref) => FixedResource(
+              ref,
+              HomeSummary.fromJson({
+                'routine': [
+                  {'day': 'Sunday', 'course_code': 'CSE 4000A', 'section': 'I'},
+                ],
+              }))),
+        ]);
+        expect(
+            find.text('Without a fixed time: Final Year Design Project - I.'),
+            findsOneWidget,
+            reason: '$page at $size');
+      }
+    }
+  });
+
+  testWidgets('a class taken off the calendar still takes place',
+      (tester) async {
+    await pumpPage(tester, pages['week with a teacher']!(),
+        size: const Size(1440, 2400));
+    final busy = find.text('In class').evaluate().length;
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(WeekCalendar)));
+    container.read(hiddenCoursesProvider.notifier).state = {
+      for (final s in container.read(routineProvider)) courseKey(s.courseCode),
+    };
+    await settle(tester);
+    expect(find.text('In class').evaluate().length, busy);
+  });
+
+  testWidgets('a teacher\'s hours can be asked for again', (tester) async {
+    var asked = 0;
+    await pumpPage(
+        tester,
+        InShell(ShellTab.schedule,
+            prepare: (ref) => ref.read(scheduleTeacherProvider.notifier).state =
+                ScheduleTeacher.member(
+                    ref.read(facultyProvider).dataOrNull!.teachers.first)),
+        size: const Size(1440, 2400),
+        overrides: [
+          facultyWeekProvider.overrideWith((ref, id) async =>
+              asked++ == 0 ? throw 'down' : const FacultyWeek()),
+        ]);
+    await tester.tap(find.text('Couldn’t load their hours'));
+    await settle(tester);
+    expect(asked, 2);
+    expect(find.text('No counselling hours listed'), findsOneWidget);
+  });
+
+  testWidgets('exams are only over when the calendar says so', (tester) async {
+    await pumpPage(tester, pages['exams']!(), overrides: [
+      academicCalendarProvider.overrideWith((ref) => _Failed(ref)),
+    ]);
+    expect(find.text('Couldn’t load the academic calendar'), findsOneWidget);
+    expect(find.textContaining('no more exams'), findsNothing);
   });
 
   testWidgets('every class of a planned week stays inside the calendar',

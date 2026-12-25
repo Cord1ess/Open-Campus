@@ -11,6 +11,7 @@ import '../academics/marks_model.dart';
 import '../common/course_colors.dart';
 import '../common/course_names.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../dashboard/resource_view.dart';
 import '../faculty/teacher_list.dart';
 import '../schedule/schedule_state.dart';
 import '../schedule/week_math.dart';
@@ -39,15 +40,17 @@ CourseInTerm _of(WidgetRef ref, String code, int? term) =>
 
 Future<void> refreshCourse(WidgetRef ref, String code, int? term) async {
   final key = ref.read(marksKeyProvider(_of(ref, code, term))).valueOrNull;
+  final attendance = ref.refreshAll([attendanceProvider]);
   if (key == null) {
     ref.invalidate(marksOverviewProvider);
-    return;
+    return attendance;
   }
   ref.invalidate(courseDetailsProvider(key));
   try {
     ref.invalidate(markCourseProvider(key));
     await ref.read(markCourseProvider(key).future);
   } catch (_) {/* the page shows it */}
+  await attendance;
 }
 
 /// How the course is going (marks, what they lead to, standing in the class) and

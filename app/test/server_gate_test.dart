@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
@@ -15,10 +16,18 @@ class _SleepyHost implements HttpClientAdapter {
   List<int?> asleep;
   final log = <String>[];
 
+  /// The next request goes out on a connection that is closed by now.
+  bool dead = false;
+
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     log.add(options.path);
+    if (dead) {
+      dead = false;
+      throw const HttpException('Connection closed before full header was '
+          'received');
+    }
     if (asleep.isEmpty) {
       return ResponseBody.fromString(
           jsonEncode({'token': 't', 'roll': 'r'}), 200,
@@ -111,6 +120,22 @@ void main() {
       expectSync(await gate.pass(), isFalse);
       expectSync(sent, 10);
     });
+
+    _test('it gives up on a server that never answers', () async {
+      var asked = 0;
+      final hanging = ServerGate(() async {
+        asked++;
+        await Future<void>.delayed(const Duration(seconds: 60));
+        return Ping.asleep;
+      }, unreachableTries: 2);
+      var waited = 0;
+      final clock = Timer.periodic(const Duration(seconds: 1), (_) => waited++);
+      expectSync(await hanging.pass(), isFalse);
+      clock.cancel();
+      expectSync(waited, inInclusiveRange(89, 91));
+      await Future<void>.delayed(const Duration(seconds: 100));
+      expectSync(asked, 2, reason: 'and stops asking');
+    });
   });
 
   group('client', () {
@@ -135,6 +160,16 @@ void main() {
       expectSync(await api.login('A', 'pw'), isA<ApiOk<Login>>());
       expectSync(
           host.log, ['/health', '/auth/login', '/health', '/auth/login']);
+    });
+
+    _test('a kept connection that died is replaced', () async {
+      final host = _SleepyHost([]);
+      final api = ApiClient(adapter: host);
+      await api.warmUp();
+      host.dead = true;
+      expectSync(await api.getJson<Object?>('/a', (j) => j, auth: false),
+          isA<ApiOk>());
+      expectSync(host.log, ['/health', '/a', '/health', '/a']);
     });
 
     _test('without a connection nothing but pings goes out', () async {

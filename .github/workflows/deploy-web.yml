@@ -26,7 +26,7 @@ jobs:
   build:
     needs: test
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -67,6 +67,22 @@ jobs:
       - uses: actions/upload-pages-artifact@56afc609e74202658d3ffba0e8f6dda462b719fa # v3.0.1
         with:
           path: app/build/web
+
+      # Render deploys the same push at its own pace. The new app needs the new server,
+      # while the old app gets along with it, so the server goes first. For this to
+      # tell anything, raise the version in backend/app/main.py whenever the app needs
+      # something new. Not an error if it takes too long: Render may be set to wait
+      # for this workflow.
+      - name: Wait for this version of the server
+        env:
+          API: https://open-campus-sdsw.onrender.com
+        run: |
+          version=$(sed -n 's/^ *version="\(.*\)",$/\1/p' backend/app/main.py)
+          for _ in $(seq 60); do
+            curl -fsS --max-time 20 "$API/health" | grep -q "\"version\":\"$version\"" && exit 0
+            sleep 10
+          done
+          echo "::warning::the server isn't at version $version; publishing anyway"
 
   deploy:
     needs: build

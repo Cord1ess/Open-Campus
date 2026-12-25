@@ -1,7 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/features/academics/calendar_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/home/home_page.dart';
+import 'package:open_campus/features/sections/section_catalog_model.dart';
 import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -51,6 +53,45 @@ void main() {
     expect(find.text('In class now'), findsNothing);
     expect(find.textContaining('Starts in'), findsNothing,
         reason: 'the same class is a week away');
+  });
+
+  testWidgets('on a holiday no class is on', (tester) async {
+    final today = DateTime.now();
+    final day = kWeekDays[weekIndex(today)];
+    String iso(DateTime d) => d.toIso8601String().split('T').first;
+    await pumpPage(tester, const HomePage(), overrides: [
+      clockProvider.overrideWithValue(
+          () => DateTime(today.year, today.month, today.day, 10, 30)),
+      homeProvider.overrideWith((ref) => FixedResource(
+          ref,
+          HomeSummary.fromJson({
+            'routine': [
+              {
+                'day': day,
+                'course_code': 'CSE 1111',
+                'start': '10:00 AM',
+                'end': '11:20 AM',
+              },
+            ],
+          }))),
+      academicCalendarProvider.overrideWith((ref) => FixedResource(
+          ref,
+          AcademicCalendarData.fromJson({
+            'calendars': [
+              {
+                'term': 'Spring 2026',
+                'program': 'Undergraduate',
+                'events': [
+                  {'event': 'Eid Holiday', 'start_date': iso(today)},
+                ],
+              },
+            ],
+          }))),
+    ]);
+    expect(find.text('In class now'), findsNothing);
+    expect(find.text('Now'), findsNothing);
+    expect(find.text('Eid Holiday'), findsNWidgets(2));
+    expect(find.text('No classes'), findsOneWidget);
   });
 
   testWidgets('the chosen day follows midnight until the user picks one',

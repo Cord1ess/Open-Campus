@@ -164,11 +164,12 @@ web build.
    - `OC_CORS_ORIGINS=["https://<your-web-origin>"]` (omit for native-only)
    - `OC_TRUSTED_PROXY_HOPS`, once [confirmed](#client-addresses)
 4. **Health check path:** `/health`.
-5. **Auto-Deploy:** *After CI Checks Pass*, so that nothing goes live before its tests
-   have passed. Deploy.
+5. **Auto-Deploy:** *On Commit*. The website is only published once `/health` names the
+   version in `app/main.py`, so with *After CI Checks Pass* the two would wait for each
+   other and the website would go live first. Run the tests before you push. Deploy.
 
 After deploy, confirm `https://<your-service>.onrender.com/health` returns
-`{"status":"ok"}`. That URL is what the app is built against
+`{"status":"ok","version":"…"}`. That URL is what the app is built against
 (`--dart-define=OC_API_BASE=…`).
 
 > Free-tier services sleep when idle; the first request after a sleep is slow.

@@ -96,8 +96,8 @@ class MonthCalendar extends StatelessWidget {
                   child: Text(d,
                       textAlign: TextAlign.center,
                       maxLines: 1,
-                      style: context.text.labelMedium?.copyWith(
-                          color: context.scheme.onSurfaceVariant)),
+                      style: context.text.labelMedium
+                          ?.copyWith(color: context.scheme.onSurfaceVariant)),
                 ),
             ],
           ),
@@ -195,8 +195,8 @@ class _Week extends StatelessWidget {
                             ? Text(e.title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: context.text.labelSmall?.copyWith(
-                                    color: e.colors.onContainer))
+                                style: context.text.labelSmall
+                                    ?.copyWith(color: e.colors.onContainer))
                             : null,
                       ),
                     ),
@@ -228,11 +228,11 @@ class _Week extends StatelessWidget {
         ...names,
       ].join(', '),
       excludeSemantics: true,
+      onTap: () => month.onDay(date),
       child: GroupItem(
         corners: groupCorners(row: row, rows: rows, col: d, cols: 7),
-        color: outside
-            ? scheme.surface.withValues(alpha: 0.45)
-            : scheme.surface,
+        color:
+            outside ? scheme.surface.withValues(alpha: 0.45) : scheme.surface,
         selected: selected,
         onTap: () => month.onDay(date),
         child: Align(

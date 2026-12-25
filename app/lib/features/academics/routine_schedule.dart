@@ -18,9 +18,12 @@ const _weekdayByName = {
   'friday': DateTime.friday,
 };
 
-/// The next occurrence of a session's start at-or-after [from]. Returns null if
-/// the session has no parseable day/time.
-DateTime? nextOccurrence(ClassSession s, DateTime from) {
+/// Whether there are no classes on a day.
+typedef DayOff = bool Function(DateTime day);
+
+/// The next occurrence of a session's start at-or-after [from] that isn't on a
+/// day [off]. Returns null if the session has no parseable day/time.
+DateTime? nextOccurrence(ClassSession s, DateTime from, {DayOff? off}) {
   final wd = _weekdayByName[s.day.trim().toLowerCase()];
   final hm = parseClock(s.start);
   if (wd == null || hm == null) return null;
@@ -29,17 +32,23 @@ DateTime? nextOccurrence(ClassSession s, DateTime from) {
   // change.
   DateTime at(int day) =>
       DateTime(from.year, from.month, from.day + day, hm.$1, hm.$2);
-  final next = at(days);
-  return next.isBefore(from) ? at(days + 7) : next;
+  final first = at(days).isBefore(from) ? days + 7 : days;
+  // No break is longer than this.
+  for (var week = 0; week < 10; week++) {
+    final next = at(first + 7 * week);
+    if (!(off?.call(next) ?? false)) return next;
+  }
+  return null;
 }
 
 /// The next class across the whole routine relative to [now] (the soonest
 /// upcoming session), with its start time. Null if nothing is schedulable.
 ({ClassSession session, DateTime start})? nextClass(
-    List<ClassSession> routine, DateTime now) {
+    List<ClassSession> routine, DateTime now,
+    {DayOff? off}) {
   ({ClassSession session, DateTime start})? best;
   for (final s in routine) {
-    final at = nextOccurrence(s, now);
+    final at = nextOccurrence(s, now, off: off);
     if (at == null) continue;
     if (best == null || at.isBefore(best.start)) {
       best = (session: s, start: at);
@@ -74,15 +83,22 @@ const _icalDayByWeekday = {
 
 /// Build a weekly-recurring `.ics` for the routine. Each session becomes a
 /// VEVENT whose first occurrence is the next instance of its weekday/time, with
-/// `RRULE:FREQ=WEEKLY` so it repeats. Times are floating (local) so they show at
-/// the same clock time wherever the calendar app is.
+/// `RRULE:FREQ=WEEKLY` so it repeats to the end of the trimester: the day [until]
+/// or, without one that is still ahead, about as long as a trimester takes. Times
+/// are floating (local) so they show at the same clock time wherever the calendar
+/// app is.
 String routineIcs(
   List<ClassSession> routine, {
   String calendarName = 'Class Routine',
   DateTime? from,
+  DateTime? until,
   DateTime? stampNow,
 }) {
   final now = from ?? DateTime.now();
+  final last = until != null && until.isAfter(now)
+      ? until
+      : DateTime(now.year, now.month, now.day + 14 * 7);
+  final end = icsLocalTime(DateTime(last.year, last.month, last.day, 23, 59));
   final stamp = icsUtcTime(stampNow ?? DateTime.now());
   final uids = <String, int>{};
   final lines = <String>[];
@@ -90,7 +106,7 @@ String routineIcs(
     final start = nextOccurrence(s, now);
     if (start == null) continue;
     final endTime = parseClock(s.end);
-    final end = endTime == null
+    final ends = endTime == null
         ? start.add(const Duration(hours: 1))
         : DateTime(start.year, start.month, start.day, endTime.$1, endTime.$2);
     final section = s.section == null ? '' : ' (${s.section})';
@@ -112,8 +128,8 @@ String routineIcs(
       'UID:${icsText('routine-$uid')}@opencampus',
       'DTSTAMP:$stamp',
       'DTSTART:${icsLocalTime(start)}',
-      'DTEND:${icsLocalTime(end)}',
-      'RRULE:FREQ=WEEKLY;BYDAY=$day',
+      'DTEND:${icsLocalTime(ends)}',
+      'RRULE:FREQ=WEEKLY;UNTIL=$end;BYDAY=$day',
       'SUMMARY:${icsText('${s.title ?? s.courseCode}$section')}',
       if (s.room != null) 'LOCATION:${icsText('Room ${s.room}')}',
       'END:VEVENT',

@@ -197,61 +197,66 @@ final _notices = NoticesData.fromJson({
 
 /// A trimester with a retake at half price, a final project without a waiver and
 /// half of the other tuition waived: 36,888 in all, of which 10,000 is paid.
-final _bill = BillData.fromJson({
-  'total_billed': 650000,
-  'total_discount': 17500,
-  'total_paid': 620000,
-  'balance': 26887.5,
-  'payment_methods': [
-    {'code': 'bk', 'name': 'bKash'},
-    {'code': 'vm', 'name': 'Visa / Master'},
-  ],
-  'items': [
-    {'fee_type': 'Student Payment', 'payment': 10000, 'date': '01-Mar-26'},
-    {
-      'fee_type': 'Tuition Waiver',
-      'discount': -11050,
-      'trimester': '2026 Spring',
-      'date': '26-Feb-26',
-    },
-    {
-      'fee_type': 'Retake Discount',
-      'discount': -8287.5,
-      'trimester': '2026 Spring',
-      'date': '25-Feb-26',
-      'remark': '50% Discount for 1st time Retake',
-    },
-    {
-      'fee_type': 'Trimester Fee/ Semester Fee',
-      'amount': 6500,
-      'trimester': '2026 Spring',
-      'date': '25-Feb-26',
-    },
-    for (final (code, credit) in const [
-      ('CSE 4165', 1),
-      ('CSE 3521', 3),
-      ('CSE 4000A', 2),
-      ('MATH 2205', 3),
-    ])
-      {
-        'fee_type': 'Tuition Fee',
-        'course_code': code,
-        'credit': credit,
-        'amount': credit * 5525,
-        'trimester': '2026 Spring',
-        'date': '25-Feb-26',
-      },
-    {
-      'fee_type': 'Tuition Fee',
-      'course_code': 'EEE 2113',
-      'credit': 3,
-      'amount': 16575,
-      'trimester': '2025 Fall',
-      'date': '20-Oct-25',
-    },
-    {'fee_type': 'Student Payment', 'payment': 16575, 'date': '25-Oct-25'},
-  ],
-});
+BillData billFixture({
+  String trimester = '2026 Spring',
+  String billed = 'Feb-26',
+  String paid = '01-Mar-26',
+}) =>
+    BillData.fromJson({
+      'total_billed': 650000,
+      'total_discount': 17500,
+      'total_paid': 620000,
+      'balance': 26887.5,
+      'payment_methods': [
+        {'code': 'bk', 'name': 'bKash'},
+        {'code': 'vm', 'name': 'Visa / Master'},
+      ],
+      'items': [
+        {'fee_type': 'Student Payment', 'payment': 10000, 'date': paid},
+        {
+          'fee_type': 'Tuition Waiver',
+          'discount': -11050,
+          'trimester': trimester,
+          'date': '26-$billed',
+        },
+        {
+          'fee_type': 'Retake Discount',
+          'discount': -8287.5,
+          'trimester': trimester,
+          'date': '25-$billed',
+          'remark': '50% Discount for 1st time Retake',
+        },
+        {
+          'fee_type': 'Trimester Fee/ Semester Fee',
+          'amount': 6500,
+          'trimester': trimester,
+          'date': '25-$billed',
+        },
+        for (final (code, credit) in const [
+          ('CSE 4165', 1),
+          ('CSE 3521', 3),
+          ('CSE 4000A', 2),
+          ('MATH 2205', 3),
+        ])
+          {
+            'fee_type': 'Tuition Fee',
+            'course_code': code,
+            'credit': credit,
+            'amount': credit * 5525,
+            'trimester': trimester,
+            'date': '25-$billed',
+          },
+        {
+          'fee_type': 'Tuition Fee',
+          'course_code': 'EEE 2113',
+          'credit': 3,
+          'amount': 16575,
+          'trimester': '2025 Fall',
+          'date': '20-Oct-25',
+        },
+        {'fee_type': 'Student Payment', 'payment': 16575, 'date': '25-Oct-25'},
+      ],
+    });
 
 /// The graded courses add up to the CGPA, as on UCAM.
 final _history = CourseHistoryData.fromJson({
@@ -298,8 +303,9 @@ final _history = CourseHistoryData.fromJson({
   ],
 });
 
-AcademicCalendarData calendarFixture() {
-  final now = DateTime.now();
+AcademicCalendarData calendarFixture(
+    {String term = 'Spring 2026', DateTime? today}) {
+  final now = today ?? DateTime.now();
   String d(int days) {
     final t = now.add(Duration(days: days));
     return '${t.year}-${t.month.toString().padLeft(2, '0')}-${t.day.toString().padLeft(2, '0')}';
@@ -308,8 +314,8 @@ AcademicCalendarData calendarFixture() {
   return AcademicCalendarData.fromJson({
     'calendars': [
       {
-        'title': 'Academic Calendar Spring 2026',
-        'term': 'Spring 2026',
+        'title': 'Academic Calendar $term',
+        'term': term,
         'program': 'Undergraduate',
         'revised': false,
         'events': [
@@ -405,44 +411,49 @@ final _advising = AdvisingData.fromJson({
   ],
 });
 
-final _details = CourseDetails.fromJson({
-  'rank': 7,
-  'students': 38,
-  'average': 33.25,
-  'highest': 47,
-  'classes': [
-    for (var i = 0; i < 24; i++)
-      {
-        'date': '2026-${i < 12 ? '11' : '10'}-'
-            '${(28 - i % 12 * 2).toString().padLeft(2, '0')}',
-        'status': i % 7 == 3 ? 'absent' : 'present',
-        'punched_at': i % 7 == 3 ? null : '08:3${i % 10} AM',
-      },
-  ],
-  'schedule': [
-    for (final day in ['Saturday', 'Tuesday'])
-      {'day': day, 'time': '08:30 AM - 09:50 AM', 'room': '0421'},
-  ],
-  'teacher': {
-    'name': 'Dr. Example Faculty Member',
-    'initials': 'EFM',
-    'designation': 'Associate Professor',
-    'email': 'example.faculty@example.edu',
-    'room': '919 (B)',
-    'counselling': [
-      {
-        'day': 'Sunday',
-        'times': ['09:50 AM - 11:10 AM', '03:10 PM - 04:30 PM'],
-        'room': '919 (B)',
-      },
-      {
-        'day': 'Wednesday',
-        'times': ['11:10 AM - 12:30 PM'],
-        'room': '919 (B)'
-      },
+final _details = detailsFixture();
+
+CourseDetails detailsFixture({int held = 24, int absent = 3}) {
+  final missed = {for (var i = 0; i < absent; i++) (3 + i * 7) % held};
+  return CourseDetails.fromJson({
+    'rank': 7,
+    'students': 38,
+    'average': 33.25,
+    'highest': 47,
+    'classes': [
+      for (var i = 0; i < held; i++)
+        {
+          'date': '2026-${i < 12 ? '11' : '10'}-'
+              '${(28 - i % 12 * 2).toString().padLeft(2, '0')}',
+          'status': missed.contains(i) ? 'absent' : 'present',
+          'punched_at': missed.contains(i) ? null : '08:3${i % 10} AM',
+        },
     ],
-  },
-});
+    'schedule': [
+      for (final day in ['Saturday', 'Tuesday'])
+        {'day': day, 'time': '08:30 AM - 09:50 AM', 'room': '0421'},
+    ],
+    'teacher': {
+      'name': 'Dr. Example Faculty Member',
+      'initials': 'EFM',
+      'designation': 'Associate Professor',
+      'email': 'example.faculty@example.edu',
+      'room': '919 (B)',
+      'counselling': [
+        {
+          'day': 'Sunday',
+          'times': ['09:50 AM - 11:10 AM', '03:10 PM - 04:30 PM'],
+          'room': '919 (B)',
+        },
+        {
+          'day': 'Wednesday',
+          'times': ['11:10 AM - 12:30 PM'],
+          'room': '919 (B)'
+        },
+      ],
+    },
+  });
+}
 
 /// Rooms and teachers of the running courses.
 final _classTimes = [
@@ -468,7 +479,7 @@ List<Override> testOverrides() => [
       resultsProvider.overrideWith((ref) => FixedResource(ref, _results)),
       attendanceProvider.overrideWith((ref) => FixedResource(ref, _attendance)),
       noticesProvider.overrideWith((ref) => FixedResource(ref, _notices)),
-      billProvider.overrideWith((ref) => FixedResource(ref, _bill)),
+      billProvider.overrideWith((ref) => FixedResource(ref, billFixture())),
       courseHistoryProvider.overrideWith((ref) => FixedResource(ref, _history)),
       academicCalendarProvider
           .overrideWith((ref) => FixedResource(ref, calendarFixture())),

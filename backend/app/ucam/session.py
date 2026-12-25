@@ -17,13 +17,17 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.schemas.student import HomeSummary
+from app.schemas.student import HomeSummary, Term
 from app.ucam import http
 
 FIELD_USERNAME = "logMain$UserName"
 
 # Requests of one session waiting for their turn. The app never has this many.
 _MAX_QUEUED = 30
+
+# How long one waits for that. The app has given up by then (after 60 s), and work
+# that nobody reads would only hold up what it asks for next.
+_MAX_WAIT_SECONDS = 50
 
 
 class UcamError(Exception):
@@ -92,6 +96,7 @@ class UcamSession:
     # Read off the home page whenever it is fetched (see endpoints/home.py).
     program_id: int | None = None
     photo_url: str | None = None
+    current_term: Term | None = None
     landing_home: HomeSummary | None = field(default=None, repr=False)
     landed_at: float = field(default_factory=time.monotonic)
 
@@ -113,10 +118,16 @@ class UcamSession:
             raise UcamError("too many requests at once for one session")
         self._queued += 1
         try:
-            async with self._lock:
+            try:
+                await asyncio.wait_for(self._lock.acquire(), _MAX_WAIT_SECONDS)
+            except TimeoutError:
+                raise UcamError("UCAM is too slow for what was asked before") from None
+            try:
                 await self._wait_for_turn()
                 self.check_open()  # may be logged out or evicted by now
                 yield
+            finally:
+                self._lock.release()
         finally:
             self._queued -= 1
 

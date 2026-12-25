@@ -5,6 +5,8 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../academics/calendar_model.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../dashboard/resource_view.dart';
+import 'schedule_state.dart';
 import 'term_dates.dart';
 
 /// When exams are, and the routines UIU publishes for each programme.
@@ -14,10 +16,9 @@ class ExamsView extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final today = ref.watch(todayProvider);
-    final events =
-        ref.watch(academicCalendarProvider).dataOrNull?.defaultCalendar?.events;
     final exams = [
-      for (final e in events ?? const <CalendarEvent>[])
+      for (final e in ref.watch(currentCalendarProvider)?.events ??
+          const <CalendarEvent>[])
         if (e.type == CalendarEventType.exam &&
             daysBetween(today, e.endDate ?? e.date) >= 0)
           e,
@@ -32,12 +33,16 @@ class ExamsView extends ConsumerWidget {
           trailing: exams.isEmpty
               ? null
               : Text(relativeDay(daysBetween(today, exams.first.date))),
-          child: exams.isEmpty
-              ? const InfoNote(
-                  icon: AppIcons.exams,
-                  text: 'The academic calendar has no more exams this '
-                      'trimester.')
-              : RowGroup(children: [for (final e in exams) TermDateRow(e)]),
+          child: ResourceView(
+            provider: academicCalendarProvider,
+            errorTitle: 'Couldn’t load the academic calendar',
+            builder: (_) => exams.isEmpty
+                ? const InfoNote(
+                    icon: AppIcons.exams,
+                    text: 'The academic calendar has no more exams this '
+                        'trimester.')
+                : RowGroup(children: [for (final e in exams) TermDateRow(e)]),
+          ),
         ),
         Section(
           title: 'Exam routines',

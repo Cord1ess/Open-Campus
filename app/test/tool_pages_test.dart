@@ -56,8 +56,8 @@ void main() {
     expect(find.text('৳ 14,788'), findsNWidgets(2));
     expect(find.byType(TextField), findsNothing);
 
-    // Adding the course that was failed before: half price, no waiver.
-    await tester.tap(find.text('Probability and Statistics'));
+    // Adding a course that was taken before: half price, no waiver.
+    await tester.tap(find.text('Electrical Circuits'));
     await settle(tester);
     expect(find.text('৳ 23,075'), findsNWidgets(2));
     expect(find.text('−৳ 8,288'), findsNWidgets(2));
@@ -81,8 +81,8 @@ void main() {
               }))),
         ]);
     expect(find.text('You chose in pre-advising'), findsNothing);
-    expect(find.text('Tap what you’ll take'), findsOneWidget);
-    expect(find.text('Choose your courses'), findsOneWidget);
+    expect(find.textContaining('Database'), findsNothing);
+    expect(find.text('Credits next trimester'), findsOneWidget);
   });
 
   testWidgets('without courses to choose from the credits can be set',

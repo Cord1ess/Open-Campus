@@ -9,6 +9,7 @@ import '../academics/calendar_reminders.dart';
 import '../academics/date_tile.dart';
 import '../academics/google_calendar.dart';
 import '../dashboard/dashboard_controller.dart';
+import 'schedule_state.dart';
 
 /// Which of UIU's calendars (a trimester and programme) is shown; null is the one
 /// that covers today.
@@ -20,11 +21,14 @@ final _pickedDayProvider = StateProvider.autoDispose<DateTime?>((_) => null);
 final _monthProvider = StateProvider.autoDispose<DateTime?>((_) => null);
 
 AcademicCalendar? _calendar(WidgetRef ref) {
-  final data = ref.watch(academicCalendarProvider).dataOrNull;
   final picked = ref.watch(_pickedCalendarProvider);
   return picked == null
-      ? data?.defaultCalendar
-      : data?.calendars.elementAtOrNull(picked);
+      ? ref.watch(currentCalendarProvider)
+      : ref
+          .watch(academicCalendarProvider)
+          .dataOrNull
+          ?.calendars
+          .elementAtOrNull(picked);
 }
 
 /// The calendar shown on the Dates view, for its export.

@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/features/academics/next_class.dart';
 import 'package:open_campus/features/academics/routine_schedule.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 
@@ -46,6 +47,31 @@ void main() {
     expect(isOngoing(s('Thursday', '10:00 AM', '11:00 AM'), now), isFalse);
   });
 
+  test('a holiday is skipped', () {
+    final routine = [
+      s('Wednesday', '10:00 AM', '11:00 AM'),
+      s('Thursday', '10:00 AM', '11:00 AM'),
+    ];
+    final now = DateTime(2026, 7, 1, 10, 30); // in Wednesday's class
+    bool off(DateTime d) => d.day == 1 || d.day == 2;
+    expect(ClassNow.of(routine, now)!.live, isTrue);
+    final next = ClassNow.of(routine, now, off: off)!;
+    expect((next.live, next.target), (false, DateTime(2026, 7, 8, 10)));
+    expect(ClassNow.of(routine, now, off: (_) => true), isNull);
+  });
+
+  test('exported classes end with the trimester', () {
+    String rule(DateTime? until) => RegExp('RRULE:.*')
+        .firstMatch(routineIcs([s('Wednesday', '10:00 AM', '11:00 AM')],
+            from: DateTime(2026, 7, 1, 9), until: until))![0]!
+        .trim();
+    expect(rule(DateTime(2026, 9, 20)),
+        'RRULE:FREQ=WEEKLY;UNTIL=20260920T235900;BYDAY=WE');
+    const usual = 'RRULE:FREQ=WEEKLY;UNTIL=20261007T235900;BYDAY=WE';
+    expect(rule(null), usual);
+    expect(rule(DateTime(2026, 5, 1)), usual, reason: 'of an old calendar');
+  });
+
   test('routineIcs builds weekly recurring VEVENTs', () {
     final ics = routineIcs(
       [s('Wednesday', '10:00 AM', '11:00 AM')],
@@ -53,7 +79,7 @@ void main() {
       stampNow: DateTime.utc(2026, 6, 30, 12),
     );
     expect(ics.contains('BEGIN:VCALENDAR\r\n'), isTrue);
-    expect(ics.contains('RRULE:FREQ=WEEKLY;BYDAY=WE'), isTrue);
+    expect(ics.contains('RRULE:FREQ=WEEKLY;'), isTrue);
     expect(ics.contains('DTSTART:20260701T100000'), isTrue);
     expect(ics.contains('DTEND:20260701T110000'), isTrue);
     expect(ics.contains('SUMMARY:CSE 1234 (A)'), isTrue);

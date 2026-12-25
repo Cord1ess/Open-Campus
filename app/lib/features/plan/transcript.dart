@@ -1,4 +1,5 @@
 import '../../core/domain/course_code.dart';
+import '../../core/domain/grading.dart';
 import '../../core/domain/term_code.dart';
 import '../academics/course_history_model.dart';
 
@@ -10,27 +11,34 @@ typedef CourseGrade = ({String code, double credits, double point});
 class Transcript {
   final CourseHistoryData history;
   final Map<String, HistoryCourse> _counted = {};
-  final Map<String, int> _attempts = {};
+
+  /// The trimesters ([termCode]) in which each course was graded.
+  final Map<String, List<int>> _attempts = {};
   final Set<String> _running = {};
+  int _newestTerm = -1;
 
   /// Quality points and the credits they are divided by.
   double _points = 0;
   double _credits = 0;
 
-  /// Whether the courses add up to the CGPA UCAM gives. If not, the
-  /// calculations start from that CGPA instead.
-  bool _exact = false;
+  static final _letters = {for (final g in uiuGrades) g.letter};
+
+  /// Whether the grade counts, unlike a withdrawn or incomplete course.
+  static bool _isGraded(HistoryCourse c) =>
+      c.point != null &&
+      (c.grade == null || _letters.contains(c.grade!.trim().toUpperCase()));
 
   Transcript(this.history) {
     for (final c in history.courses) {
       final code = normalizeCourseCode(c.courseCode ?? '');
+      final term = termCode(c.trimester);
+      if (term > _newestTerm) _newestTerm = term;
       if (c.isRunning) _running.add(code);
-      if (code.isEmpty || c.isRunning || c.point == null) continue;
+      if (code.isEmpty || c.isRunning || !_isGraded(c)) continue;
       if ((c.credit ?? 0) <= 0) continue;
-      _attempts[code] = (_attempts[code] ?? 0) + 1;
+      (_attempts[code] ??= []).add(term);
       final before = _counted[code];
-      if (before == null ||
-          termCode(c.trimester) >= termCode(before.trimester)) {
+      if (before == null || term >= termCode(before.trimester)) {
         _counted[code] = c;
       }
     }
@@ -38,20 +46,39 @@ class Transcript {
       _credits += c.credit!;
       _points += c.credit! * c.point!;
     }
-    final cgpa = history.cgpa, completed = history.completedCredits;
-    _exact = _credits > 0 &&
-        (cgpa == null || (_points / _credits - cgpa).abs() < 0.0101);
-    if (!_exact) {
-      _credits = completed ?? 0;
-      _points = (cgpa ?? 0) * _credits;
+    final cgpa = history.cgpa;
+    if (cgpa != null &&
+        (_credits == 0 || (_points / _credits - cgpa).abs() >= 0.0101)) {
+      // The courses don't add up to UCAM's CGPA, so the calculations start from
+      // that. It counts failed courses, which aren't among the completed ones;
+      // without any grade it is 0, whatever credits were transferred.
+      _credits = cgpa <= 0 ? 0 : (history.completedCredits ?? 0) + _failed;
+      _points = cgpa * _credits;
     }
   }
 
-  /// How often a course, by its normalized code, was graded so far.
-  int attempts(String code) => _attempts[code] ?? 0;
+  /// The credits of the courses that are still failed.
+  double get _failed =>
+      counted.fold(0, (sum, c) => c.point! > 0 ? sum : sum + c.credit!);
+
+  /// How often a course, by its normalized code, was graded so far, or before
+  /// the trimester [before] ([termCode]).
+  int attempts(String code, {int? before}) => (_attempts[code] ?? const [])
+      .where((term) => before == null || term < before)
+      .length;
 
   /// Whether a course, by its normalized code, is taken this trimester.
   bool isRunning(String code) => _running.contains(code);
+
+  /// Whether a course is of this trimester or was just passed, so that its
+  /// registration can't be for the next one.
+  bool isOfNow(String code) {
+    final last = _counted[code];
+    return isRunning(code) ||
+        last != null &&
+            last.point! > 0 &&
+            termCode(last.trimester) == _newestTerm;
+  }
 
   /// The latest graded attempt of each course.
   Iterable<HistoryCourse> get counted => _counted.values;
@@ -69,8 +96,7 @@ class Transcript {
       final before = _counted[normalizeCourseCode(g.code)];
       if (before != null) {
         points -= before.credit! * before.point!;
-        // Without the exact sum, a failed course isn't in the credits.
-        if (_exact || before.point! > 0) credits -= before.credit!;
+        credits -= before.credit!;
       }
       points += g.credits * g.point;
       credits += g.credits;
@@ -96,10 +122,7 @@ class Transcript {
     final left = creditsLeft;
     if (left == null) return null;
     // A failed course is among those left; retaking it replaces the F.
-    final failed = !_exact
-        ? 0.0
-        : counted.fold(0.0, (sum, c) => c.point! > 0 ? sum : sum + c.credit!);
-    final total = _credits - failed + left;
+    final total = _credits - (_credits > 0 ? _failed : 0) + left;
     return (
       needed: (goal * total - _points) / left,
       best: (_points + 4 * left) / total,

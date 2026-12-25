@@ -67,7 +67,8 @@ void main() {
           academicCalendarProvider
               .overrideWith((ref) => FixedResource(ref, calendar)),
         ]);
-    expect(find.text('Mid-term week'), findsOneWidget);
+    expect(find.text('Mid-term week'), findsNWidgets(2),
+        reason: 'for today and coming up');
     expect(find.text('Now'), findsOneWidget);
   });
 }
