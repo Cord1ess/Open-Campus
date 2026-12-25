@@ -13,7 +13,7 @@ from app.ucam.endpoints.marks import (
     parse_course_marks,
 )
 from app.ucam.navigator import resolve_page_url
-from app.ucam.session import UcamError, UcamSessionExpired
+from app.ucam.session import UcamSessionExpired, UcamUnknownOption
 
 from .fake_ucam import MARKS
 
@@ -100,9 +100,16 @@ async def test_unconfirmed_empty_page_is_not_remembered_as_no_marks(walk, ucam, 
     assert (await fetch_marks_for_course(walk, "261", "12")).components
 
 
-async def test_unknown_course_is_an_error(walk, ucam):
-    with pytest.raises(UcamError):
+async def test_unknown_selections_cost_no_postback(walk, ucam):
+    with pytest.raises(UcamUnknownOption):
+        await fetch_course_options(walk, "999")
+    assert ucam.log == [GET]
+    with pytest.raises(UcamUnknownOption):
         await fetch_marks_for_course(walk, "261", "999")
+    assert ucam.log == [GET, POST]  # the trimester, to learn its courses
+    with pytest.raises(UcamUnknownOption):
+        await fetch_marks_for_course(walk, "261", "998")
+    assert ucam.log == [GET, POST]
 
 
 async def test_expiry_during_the_walk_is_reported(walk, ucam):
@@ -153,6 +160,18 @@ def test_rows_of_different_length_drop_blanks():
 @pytest.mark.parametrize("html", ["<html></html>", _panel(HEADER)])
 def test_no_marks(html):
     assert not parse_course_marks(html).has_marks
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("Attendance(5.00)", ("Attendance", 5.0)),
+    (" Mid-term Exam ( 30 ) ", ("Mid-term Exam", 30.0)),
+    ("Best 2 (Two)", ("Best 2 (Two)", None)),
+    ("CT (best 2) (20.00)", ("CT (best 2)", 20.0)),
+    ("Odd (1.2.3)", ("Odd (1.2.3)", None)),
+    ("Total Class", ("Total Class", None)),
+])
+def test_label_and_maximum(text, expected):
+    assert marks._split_label_max(text) == expected
 
 
 def test_selected_option_names_the_course():

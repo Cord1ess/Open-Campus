@@ -18,6 +18,7 @@ import httpx
 
 from app.config import settings
 from app.schemas.student import CourseMarks, HomeSummary
+from app.ucam import http
 
 FIELD_USERNAME = "logMain$UserName"
 
@@ -32,6 +33,10 @@ class UcamStatusError(UcamError):
     def __init__(self, message: str, status_code: int) -> None:
         super().__init__(message)
         self.status_code = status_code
+
+
+class UcamUnknownOption(UcamError):
+    """The requested dropdown value isn't one UCAM offers this student."""
 
 
 class UcamLoginError(UcamError):
@@ -60,6 +65,7 @@ class MarksState:
     and what has been read from it so far."""
 
     page_form: dict[str, str] | None = None  # form fields with nothing selected
+    trimesters: set[str] = field(default_factory=set)  # the values it offers
     trimester: str | None = None
     trimester_form: dict[str, str] | None = None  # form fields with it selected
     courses: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
@@ -142,6 +148,7 @@ async def ucam_request(
     session: UcamSession, method: str, url: str, **kwargs
 ) -> httpx.Response:
     """Send one paced request on the student's session and return a good response.
+    `kwargs` go to http.fetch().
 
     Raises UcamSessionExpired ONLY on positive evidence the session is dead
     (401/403, or the login page came back). Anything else that isn't usable is a
@@ -152,7 +159,7 @@ async def ucam_request(
     what = f"{method} {urlparse(url).path}"
     try:
         async with session.pacing():
-            resp = await session.client.request(method, url, **kwargs)
+            resp = await http.fetch(session.client, method, url, **kwargs)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise UcamError(f"{what} failed: {type(exc).__name__}") from exc
 

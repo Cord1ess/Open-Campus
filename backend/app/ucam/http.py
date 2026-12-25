@@ -1,4 +1,4 @@
-"""httpx client factories.
+"""httpx client factories and the bounded fetch every outgoing request uses.
 
 Building a TLS context parses the whole CA bundle, which blocks the event loop for
 tens of milliseconds and holds hundreds of kilobytes. The context carries no
@@ -13,16 +13,87 @@ from app.config import settings
 
 _TLS_CONTEXT = httpx.create_ssl_context()
 
+# UCAM and UIU pages are a few hundred kilobytes at most.
+MAX_PAGE_BYTES = 5 * 1024 * 1024
+
 _ACCEPT_HTML = (
     "text/html,application/xhtml+xml,application/xml;q=0.9,"
     "image/avif,image/webp,*/*;q=0.8"
 )
 
 
+class BlockedRequest(httpx.HTTPError):
+    """A request (or redirect) was headed somewhere other than UCAM."""
+
+
+class ResponseTooLarge(httpx.HTTPError):
+    """The decompressed body exceeded the limit."""
+
+
+def is_ucam_url(url: str | httpx.URL) -> bool:
+    try:
+        url = httpx.URL(url)
+    except httpx.InvalidURL:
+        return False
+    return (
+        url.scheme == "https"
+        and url.host == httpx.URL(settings.ucam_base_url).host
+        and url.port is None  # httpx drops the default port
+    )
+
+
+def with_tls(url: str | httpx.URL) -> httpx.URL:
+    """`url`, over https if it is UCAM's own plain-http address: behind a TLS proxy an
+    ASP.NET site may describe itself that way. Nothing is ever sent unencrypted."""
+    url = httpx.URL(url)
+    secure = url.copy_with(scheme="https") if url.scheme == "http" else url
+    return secure if is_ucam_url(secure) else url
+
+
+def _keep_on_ucam(client: httpx.AsyncClient):
+    """A hook that runs for every hop, redirects included, so neither a tampered page
+    nor a redirect can point the server (and the student's cookies) at another host."""
+
+    async def check(request: httpx.Request) -> None:
+        secure = with_tls(request.url)
+        if secure != request.url:
+            request.url = secure
+            # Secure cookies were left out of a plain-http request.
+            request.headers.pop("cookie", None)
+            client.cookies.set_cookie_header(request)
+        if not is_ucam_url(request.url):
+            raise BlockedRequest("refusing a request outside UCAM")
+
+    return check
+
+
+async def fetch(
+    client: httpx.AsyncClient, method: str, url: str,
+    *, max_bytes: int = MAX_PAGE_BYTES, **kwargs,
+) -> httpx.Response:
+    """Like client.request(), but gives up once the body exceeds `max_bytes`."""
+    resp = await client.send(client.build_request(method, url, **kwargs), stream=True)
+    body = bytearray()
+    try:
+        async for chunk in resp.aiter_bytes():
+            body += chunk
+            if len(body) > max_bytes:
+                raise ResponseTooLarge(f"response over {max_bytes} bytes")
+    finally:
+        await resp.aclose()
+    # The body is decoded now, so it no longer matches these headers.
+    headers = [
+        (k, v) for k, v in resp.headers.multi_items()
+        if k not in ("content-encoding", "content-length", "transfer-encoding")
+    ]
+    return httpx.Response(
+        resp.status_code, headers=headers, content=bytes(body), request=resp.request)
+
+
 def new_ucam_client() -> httpx.AsyncClient:
     """A client for one student's UCAM session. The headers match what the
     configured browser User-Agent would send."""
-    return httpx.AsyncClient(
+    client = httpx.AsyncClient(
         base_url=settings.ucam_base_url,
         verify=_TLS_CONTEXT,
         # Fail fast if UCAM is unreachable, but give a slow-but-alive UCAM time to
@@ -48,6 +119,8 @@ def new_ucam_client() -> httpx.AsyncClient:
             "Upgrade-Insecure-Requests": "1",
         },
     )
+    client.event_hooks = {"request": [_keep_on_ucam(client)]}
+    return client
 
 
 _public_client: httpx.AsyncClient | None = None

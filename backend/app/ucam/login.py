@@ -57,7 +57,8 @@ def _find_update_panel(html: str) -> str:
     else the first id starting with 'up'."""
     if f'id="{_DEFAULT_UPDATE_PANEL}"' in html:
         return _DEFAULT_UPDATE_PANEL
-    m = re.search(r"PageRequestManager\._initialize\([^)]*?\[([^\]]*)\]", html)
+    init = html.partition("PageRequestManager._initialize(")[2][:2000]
+    m = re.match(r"[^)\[]*\[([^\]]*)\]", init)
     if m:
         ids = re.findall(r"'([^']+)'", m.group(1))
         if _DEFAULT_UPDATE_PANEL in ids:
@@ -81,22 +82,23 @@ def _parse_async_redirect(text: str) -> str | None:
     return target if target.startswith(("/", "http")) else None
 
 
-def _extract_roll(home_html: str) -> tuple[str | None, str]:
-    """Read the student's roll from the landing page.
+# Where the landing page shows the student's roll. Only places that name it as such:
+# any other number on the page could belong to someone else.
+_ROLL_RES = [
+    re.compile(pattern, re.IGNORECASE) for pattern in (
+        r'id="ctl00_MainContainer_Label1"[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}<',
+        r"lbtnUserName[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}</a>",
+        r"var\s{1,50}roll\s{0,50}=\s{0,50}['\"](\d{6,})['\"]",
+        r"roll\s{0,50}:\s{0,50}['\"](\d{6,})['\"]",
+    )
+]
 
-    Returns (roll, how) where `how` names the pattern that matched, so the caller
-    can warn when only the brittle fallback did."""
-    for pattern, how in (
-        (r'id="ctl00_MainContainer_Label1"[^>]*>\s*(\d{6,})\s*<', "label_span"),
-        (r"lbtnUserName[^>]*>\s*(\d{6,})\s*</a>", "username_link"),
-        (r"var\s+roll\s*=\s*['\"](\d{6,})['\"]", "js_var"),
-        (r"roll\s*:\s*['\"](\d{6,})['\"]", "js_obj"),
-        (r"\b(0\d{9})\b", "digit_fallback"),
-    ):
-        m = re.search(pattern, home_html, re.IGNORECASE)
-        if m:
-            return m.group(1), how
-    return None, "none"
+
+def _extract_roll(home_html: str) -> str | None:
+    for pattern in _ROLL_RES:
+        if m := pattern.search(home_html):
+            return m.group(1)
+    return None
 
 
 async def login(student_id: str, password: str) -> UcamSession:
@@ -107,7 +109,8 @@ async def login(student_id: str, password: str) -> UcamSession:
     client = http.new_ucam_client()
     try:
         return await _login(client, student_id, password)
-    except httpx.HTTPError as exc:
+    # ValueError: a malformed redirect target or link on the page.
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         await client.aclose()
         raise UcamError(f"login request failed: {type(exc).__name__}") from exc
     except BaseException:
@@ -116,7 +119,7 @@ async def login(student_id: str, password: str) -> UcamSession:
 
 
 async def _login(client: httpx.AsyncClient, student_id: str, password: str) -> UcamSession:
-    login_page = await client.get(settings.ucam_login_path)
+    login_page = await http.fetch(client, "GET", settings.ucam_login_path)
     login_page.raise_for_status()
     html = login_page.text
     form = hidden_fields(HTMLParser(html))
@@ -133,7 +136,9 @@ async def _login(client: httpx.AsyncClient, student_id: str, password: str) -> U
         "__EVENTARGUMENT": form.get("__EVENTARGUMENT", ""),
         "__ASYNCPOST": "true",
     }
-    answer = await client.post(
+    answer = await http.fetch(
+        client,
+        "POST",
         settings.ucam_login_path,
         data=form,
         headers={
@@ -150,7 +155,8 @@ async def _login(client: httpx.AsyncClient, student_id: str, password: str) -> U
     if redirect is None or is_login_url(redirect):
         raise UcamLoginError("UCAM did not authenticate")
 
-    landing = await client.get(urljoin(settings.ucam_base_url, redirect))
+    landing = await http.fetch(
+        client, "GET", urljoin(settings.ucam_base_url, redirect))
     landing.raise_for_status()
     if looks_like_login_page(landing.text):
         raise UcamLoginError("login appeared to succeed but landed back on login")
@@ -164,11 +170,9 @@ async def _login(client: httpx.AsyncClient, student_id: str, password: str) -> U
     # The roll is the trusted identity for every data call. If the authenticated
     # page doesn't show it, refuse: falling back to the typed id would trust
     # client-supplied input.
-    roll, how = _extract_roll(landing.text)
+    roll = _extract_roll(landing.text)
     if roll is None:
         raise UcamError("no roll on the landing page; UCAM's layout may have changed")
-    if how == "digit_fallback":
-        log.warning("login: roll matched only via the %s pattern", how)
 
     session = UcamSession(client=client, roll=roll, landing_url=landing_url)
     session.landing_home = home.read_home(session, landing.text)

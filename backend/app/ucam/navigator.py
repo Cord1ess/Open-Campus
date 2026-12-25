@@ -15,6 +15,7 @@ import time
 from urllib.parse import urljoin, urlparse
 
 from app.config import settings
+from app.ucam.html import web_url
 from app.ucam.session import (
     UcamSession,
     UcamSessionExpired,
@@ -52,9 +53,11 @@ def record_links(session: UcamSession, html: str, page_url: str, *, depth: int =
     nav.visited.add(_path(page_url))
     host = urlparse(settings.ucam_base_url).netloc
     for href in _LINK_RE.findall(html):
-        url = urljoin(page_url, href.replace("&amp;", "&"))
+        url = web_url(page_url, href.replace("&amp;", "&"))
+        if url is None or urlparse(url).netloc != host:
+            continue
         path = _path(url)
-        if urlparse(url).netloc == host and not path.endswith(_NEVER_FOLLOW):
+        if not path.endswith(_NEVER_FOLLOW):
             nav.urls.setdefault(path, url)
             nav.depth.setdefault(path, depth + 1)
 

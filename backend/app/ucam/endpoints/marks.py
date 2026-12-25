@@ -22,7 +22,13 @@ from app.schemas.student import CourseMarks, MarkComponent
 from app.ucam.html import MAIN, number
 from app.ucam.navigator import fetch_page, page_url
 from app.ucam.postback import form_fields, is_placeholder, postback, select_options
-from app.ucam.session import UcamError, UcamSession, UcamSessionExpired
+from app.ucam.session import (
+    MarksState,
+    UcamError,
+    UcamSession,
+    UcamSessionExpired,
+    UcamUnknownOption,
+)
 
 log = logging.getLogger("open_campus.marks")
 
@@ -33,7 +39,7 @@ _COURSE = "ctl00$MainContainer$ddlCourse"
 # Marks may be entered at any time, so "none yet" is only remembered briefly.
 _NO_MARKS_TTL_SECONDS = 5 * 60
 
-_LABEL_MAX_RE = re.compile(r"\s*(.*?)\s*\(\s*([\d.]+)\s*\)\s*$")
+_MAXIMUM_RE = re.compile(r"\d+(?:\.\d+)?|\.\d+")
 
 
 async def fetch_trimester_options(session: UcamSession) -> list[tuple[str, str]]:
@@ -82,7 +88,17 @@ async def _open(session: UcamSession) -> HTMLParser:
     """Load the marks page afresh, with nothing selected."""
     tree = HTMLParser(await fetch_page(session, _PATH))
     session.marks.page_form = form_fields(tree)
+    session.marks.trimesters = {value for value, _ in select_options(tree, _TRIMESTER)}
     return tree
+
+
+def _check_known(state: MarksState, trimester: str, course: str | None) -> None:
+    """Reject values that UCAM's own dropdowns, as far as we've seen them, don't offer."""
+    if state.trimesters and trimester not in state.trimesters:
+        raise UcamUnknownOption("No such trimester.")
+    courses = state.courses.get(trimester)
+    if course is not None and courses and course not in dict(courses):
+        raise UcamUnknownOption("No such course in that trimester.")
 
 
 async def _go_to(
@@ -92,16 +108,18 @@ async def _go_to(
     confirms that selection."""
     state = session.marks
     if state.page_form is not None:
+        _check_known(state, trimester, course)
         try:
             tree, confirmed = await _walk(session, trimester, course)
             if confirmed:
                 return tree, True
-        except UcamSessionExpired:
+        except (UcamSessionExpired, UcamUnknownOption):
             raise
         except UcamError as exc:
             log.info("marks: remembered form state rejected (%s); starting over", exc)
         state.page_form = state.trimester_form = state.trimester = None
     await _open(session)
+    _check_known(state, trimester, course)
     return await _walk(session, trimester, course)
 
 
@@ -120,8 +138,7 @@ async def _walk(
             courses = select_options(tree, _COURSE)
             if courses:
                 state.courses[trimester] = courses
-            if course is not None and course not in dict(courses):
-                raise UcamError("the requested course is not in that trimester")
+            _check_known(state, trimester, course)
         if course is None:
             return tree, confirmed
     return await _select(
@@ -149,8 +166,12 @@ async def _select(
 
 def _split_label_max(text: str) -> tuple[str, float | None]:
     """'Attendance(5.00)' -> ('Attendance', 5.0); 'Best 2 (Two)' -> ('Best 2 (Two)', None)."""
-    m = _LABEL_MAX_RE.match(text)
-    return (m.group(1), float(m.group(2))) if m else (text.strip(), None)
+    text = text.strip()
+    if text.endswith(")"):
+        label, paren, maximum = text[:-1].rpartition("(")
+        if paren and _MAXIMUM_RE.fullmatch(maximum.strip()):
+            return label.strip(), float(maximum)
+    return text, None
 
 
 def _header_and_values(panel) -> tuple[list[str], list[str]] | None:

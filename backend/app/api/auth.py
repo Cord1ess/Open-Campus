@@ -5,21 +5,17 @@ stores the live session, and returns OUR JWT. The password is never stored.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 
 from app.auth import session_store
 from app.auth.deps import BearerToken, CurrentSession
-from app.auth.rate_limit import login_limiter, rate_limited
+from app.auth.login_guard import login_attempt
+from app.auth.rate_limit import client_ip
 from app.ucam.login import login as ucam_login
 from app.ucam.session import UcamLoginError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
-
-_login_rate = rate_limited(
-    login_limiter,
-    detail="Too many login attempts. Please wait a few minutes and try again.",
-)
 
 
 class LoginRequest(BaseModel):
@@ -37,10 +33,11 @@ class MeResponse(BaseModel):
     roll: str
 
 
-@router.post("/login", response_model=LoginResponse, dependencies=[Depends(_login_rate)])
-async def login(body: LoginRequest) -> LoginResponse:
+@router.post("/login", response_model=LoginResponse)
+async def login(body: LoginRequest, request: Request) -> LoginResponse:
     try:
-        session = await ucam_login(body.student_id, body.password)
+        async with login_attempt(body.student_id, client_ip(request)):
+            session = await ucam_login(body.student_id, body.password)
     except UcamLoginError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

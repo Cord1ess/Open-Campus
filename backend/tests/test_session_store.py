@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 
+import jwt
 import pytest
 
 from app.auth import session_store
@@ -78,8 +79,44 @@ async def test_close_all_survives_a_client_that_fails_to_close():
         async def aclose(self):
             raise RuntimeError("boom")
 
-    ok = _FakeUcamSession()
-    await session_store.create_session(_Broken())
-    await session_store.create_session(ok)
-    await session_store.close_all()
-    assert ok.closed
+    for close in (session_store.close_all, session_store.sweep_expired):
+        ok = _FakeUcamSession()
+        await session_store.create_session(_Broken())
+        await session_store.create_session(ok)
+        for entry in session_store._sessions.values():
+            entry.expires_at = 0
+        await close()
+        assert ok.closed
+        assert not session_store._sessions
+
+
+async def test_oldest_session_of_a_student_gives_way():
+    other = _FakeUcamSession("other")
+    await session_store.create_session(other)
+    mine = [_FakeUcamSession("me") for _ in range(6)]
+    tokens = [await session_store.create_session(s) for s in mine]
+    assert [s.closed for s in mine] == [True, True, False, False, False, False]
+    assert not other.closed
+    assert session_store.resolve(tokens[0]) is None
+    assert session_store.resolve(tokens[-1]) is mine[-1]
+
+
+async def test_total_sessions_are_capped(monkeypatch):
+    monkeypatch.setattr(session_store.settings, "max_sessions", 3)
+    sessions = [_FakeUcamSession(str(i)) for i in range(5)]
+    for s in sessions:
+        await session_store.create_session(s)
+    assert len(session_store._sessions) == 3
+    assert [s.closed for s in sessions] == [True, True, False, False, False]
+
+
+@pytest.mark.parametrize("missing", ["exp", "sub"])
+async def test_tokens_must_carry_exp_and_sub(missing):
+    session = _FakeUcamSession()
+    await session_store.create_session(session)
+    claims = {"sub": next(iter(session_store._sessions)), "exp": time.time() + 60}
+    del claims[missing]
+    token = jwt.encode(claims, session_store.settings.session_secret, algorithm="HS256")
+    assert session_store.resolve(token) is None
+    await session_store.destroy(token)
+    assert not session.closed

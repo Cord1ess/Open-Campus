@@ -51,7 +51,9 @@ async def create_session(ucam_session: UcamSession) -> str:
     """Store the UCAM session; return a signed Open Campus JWT for the app."""
     session_id = secrets.token_urlsafe(24)
     expires_at = time.monotonic() + _ttl_seconds()
+    evicted = _make_room(ucam_session.roll)
     _sessions[session_id] = _Entry(ucam_session, expires_at)
+    await _close(evicted)
 
     # JWT exp uses wall-clock; the store uses monotonic — both ~= ttl from now.
     now = int(time.time())
@@ -64,11 +66,21 @@ async def create_session(ucam_session: UcamSession) -> str:
     return jwt.encode(payload, settings.session_secret, algorithm=_ALGORITHM)
 
 
+def _make_room(roll: str) -> list[_Entry]:
+    """Drop the oldest sessions (dict order) so one more fits both limits."""
+    own = [sid for sid, e in _sessions.items() if e.session.roll == roll]
+    excess = own[: max(0, len(own) - settings.max_sessions_per_student + 1)]
+    evicted = [_sessions.pop(sid) for sid in excess]
+    while len(_sessions) >= settings.max_sessions:
+        evicted.append(_sessions.pop(next(iter(_sessions))))
+    return evicted
+
+
 def _decode(token: str, *, verify_exp: bool = True) -> dict | None:
     try:
         return jwt.decode(
             token, settings.session_secret, algorithms=[_ALGORITHM],
-            options={"verify_exp": verify_exp},
+            options={"verify_exp": verify_exp, "require": ["exp", "sub"]},
         )
     except jwt.PyJWTError:
         return None

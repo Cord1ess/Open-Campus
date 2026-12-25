@@ -6,19 +6,16 @@ iframes on this page with a text label right before each.
 from __future__ import annotations
 
 import re
-from html import unescape
+from urllib.parse import urlparse
 
+from selectolax.parser import HTMLParser
+
+from app.config import settings
 from app.schemas.student import ExamRoutineLink, ExamRoutineResponse
+from app.ucam.html import web_url
 from app.ucam.session import UcamSession, ucam_request
 
 _PATH = "/Student/ExamRoutineViewer.aspx"
-
-_SCRIPT_OR_STYLE_RE = re.compile(
-    r"<(script|style)\b.*?</\1>", re.IGNORECASE | re.DOTALL)
-_IFRAME_RE = re.compile(r"<iframe\b[^>]*>", re.IGNORECASE)
-_SRC_RE = re.compile(r'\bsrc="([^"]+)"')
-_SHEET_RE = re.compile(r"docs\.google\.com/spreadsheets/", re.IGNORECASE)
-_TAG_RE = re.compile(r"<[^>]+>")
 _LABEL_RE = re.compile(
     r"(?:Tentative|Revised|Exam[_ ]?Routine|Exam Template).*", re.IGNORECASE)
 
@@ -30,21 +27,33 @@ async def fetch_exam_routine(session: UcamSession) -> ExamRoutineResponse:
     return parse_exam_routine(resp.text)
 
 
+def _sheet_url(src: str | None) -> str | None:
+    url = web_url(settings.ucam_base_url, src)
+    if url is None:
+        return None
+    parts = urlparse(url)
+    is_sheet = parts.hostname == "docs.google.com" and "/spreadsheets/" in parts.path
+    return url if is_sheet else None
+
+
 def parse_exam_routine(html: str) -> ExamRoutineResponse:
-    html = _SCRIPT_OR_STYLE_RE.sub(" ", html)
+    tree = HTMLParser(html)
+    for node in tree.css("script, style"):
+        node.decompose()
+
     routines: dict[str, ExamRoutineLink] = {}
-    prev_end = 0
-    for iframe in _IFRAME_RE.finditer(html):
-        # The text since the previous iframe contains this one's label.
-        between = _TAG_RE.sub(" ", html[prev_end:iframe.start()])
-        prev_end = iframe.end()
-        src = _SRC_RE.search(iframe.group(0))
-        if not src or not _SHEET_RE.search(src.group(1)) or src.group(1) in routines:
-            continue
-        text = " ".join(unescape(between).split())
-        # Start at the first routine keyword, if any, to drop unrelated page text.
-        m = _LABEL_RE.search(text)
-        label = (m.group(0) if m else text)[:120].strip()
-        routines[src.group(1)] = ExamRoutineLink(
-            label=label or "Exam Routine", url=src.group(1))
+    text: list[str] = []  # since the previous iframe: contains the next one's label
+    for node in tree.root.traverse(include_text=True) if tree.root else ():
+        if node.tag == "-text":
+            text.append(node.text(deep=False))
+        elif node.tag == "iframe":
+            between = " ".join(" ".join(text).split())
+            text.clear()
+            url = _sheet_url(node.attributes.get("src"))
+            if url is None or url in routines:
+                continue
+            # Start at the first routine keyword, if any, to drop unrelated page text.
+            m = _LABEL_RE.search(between)
+            label = (m.group(0) if m else between)[:120].strip()
+            routines[url] = ExamRoutineLink(label=label or "Exam Routine", url=url)
     return ExamRoutineResponse(routines=list(routines.values()))

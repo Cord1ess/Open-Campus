@@ -24,7 +24,8 @@ from datetime import datetime, timezone
 from selectolax.parser import HTMLParser
 
 from app.schemas.calendar import UiuNotice, UiuNoticesResponse
-from app.ucam.http import public_client
+from app.ucam.html import web_url
+from app.ucam.http import fetch, public_client
 
 NOTICE_URL = "https://www.uiu.ac.bd/notice/"
 _PAGE_RE = re.compile(r"/notice/page/(\d+)")
@@ -43,9 +44,9 @@ def parse_notices(html: str, *, page: int) -> UiuNoticesResponse:
         link = node.css_first("div.title a")
         if link is None:
             continue
-        href = (link.attributes.get("href") or "").strip()
+        href = web_url(NOTICE_URL, link.attributes.get("href"))
         title = _clean(link.text())
-        if not href or not title:
+        if href is None or not title:
             continue
         date_el = node.css_first(".date-container .date") or node.css_first(".date")
         date_text = _clean(date_el.text()) if date_el is not None else None
@@ -64,7 +65,7 @@ def parse_notices(html: str, *, page: int) -> UiuNoticesResponse:
 async def fetch_notices(page: int) -> UiuNoticesResponse:
     """Fetch one page of notices: page 1 is /notice/, page N is /notice/page/N/."""
     url = NOTICE_URL if page == 1 else f"{NOTICE_URL}page/{page}/"
-    resp = await public_client().get(url)
+    resp = await fetch(public_client(), "GET", url)
     resp.raise_for_status()
     result = parse_notices(resp.text, page=page)
     if not result.notices:  # a maintenance page or a new layout

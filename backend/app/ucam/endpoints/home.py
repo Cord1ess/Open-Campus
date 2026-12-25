@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import re
 import time
-from urllib.parse import urljoin
 
 from selectolax.parser import HTMLParser
 
 from app.config import settings
 from app.schemas.student import Advisor, ClassSession, HomeSummary, Term
-from app.ucam.html import MAIN, attr_by_id, number, text_by_id
+from app.ucam.html import MAIN, attr_by_id, number, text_by_id, web_url
 from app.ucam.navigator import record_links
 from app.ucam.session import UcamSession, ucam_request
 
@@ -62,18 +61,15 @@ def _parse_terms(label: str | None) -> list[Term]:
     terms: dict[str, Term] = {}
     for piece in (label or "").split(","):
         piece = piece.strip()
-        if not piece:
-            continue
-        m = re.match(r"(\d+)\s*-\s*(.+?)\s*(?:\(([^)]*)\))?$", piece)
-        if m:
-            code = m.group(1)
-            terms.setdefault(code, Term(code=code, name=m.group(2).strip()))
-            continue
-        # No numeric code (other departments may format differently): keep the
-        # term by name rather than dropping it.
-        name = re.sub(r"\s*\([^)]*\)\s*$", "", piece).strip()
-        if name:
-            terms.setdefault(name, Term(name=name))
+        if piece.endswith(")") and "(" in piece:
+            piece = piece[:piece.rindex("(")].rstrip()
+        code, dash, name = (part.strip() for part in piece.partition("-"))
+        if dash and code.isdecimal() and name:
+            terms.setdefault(code, Term(code=code, name=name))
+        elif piece:
+            # No numeric code (other departments may format differently): keep the
+            # term by name rather than dropping it.
+            terms.setdefault(piece, Term(name=piece))
     return list(terms.values())
 
 
@@ -115,7 +111,6 @@ def parse_home(html: str, *, fallback_roll: str | None = None) -> HomeSummary:
     def text(name: str) -> str | None:
         return text_by_id(tree, MAIN + name)
 
-    photo_src = attr_by_id(tree, f"{MAIN}SI_Image", "src")
     program_id = attr_by_id(tree, f"{MAIN}hdnProgramId", "value")
     current_terms = _parse_terms(text_by_id(tree, "ctl00_lblCurrent"))
     advisor = Advisor(
@@ -128,7 +123,8 @@ def parse_home(html: str, *, fallback_roll: str | None = None) -> HomeSummary:
     return HomeSummary(
         name=text("SI_Name"),
         roll=text("Label1") or fallback_roll,
-        photo_url=urljoin(settings.ucam_base_url, photo_src) if photo_src else None,
+        photo_url=web_url(
+            settings.ucam_base_url, attr_by_id(tree, f"{MAIN}SI_Image", "src")),
         program_id=int(program_id) if program_id and program_id.isdigit() else None,
         dob=text("SI_DOB"),
         blood_group=text("SI_BloodGroup"),

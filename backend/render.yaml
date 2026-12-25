@@ -22,6 +22,9 @@ services:
         value: "60"
       - key: OC_PER_USER_MIN_INTERVAL_SECONDS
         value: "1.0"
+      # OC_TRUSTED_PROXY_HOPS is deliberately not set here: the right number has to be
+      # confirmed on the running service first (README.md, "Client addresses").
+      # Until then per-address limits treat all visitors as one address.
       # Web build origin(s) as a JSON list. Leave unset for a native-only app.
       # Example: ["https://open-campus.pages.dev"]
       - key: OC_CORS_ORIGINS

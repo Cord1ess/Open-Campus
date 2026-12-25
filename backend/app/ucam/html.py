@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from urllib.parse import urljoin, urlparse
 
 from selectolax.parser import HTMLParser
 
@@ -15,6 +16,17 @@ def number(text: str | None) -> float | None:
     """The first number in the text: '455,653 Tk.' -> 455653.0, '' -> None."""
     m = _NUMBER_RE.search(text or "")
     return float(m.group(0).replace(",", "")) if m else None
+
+
+def web_url(base: str, href: str | None) -> str | None:
+    """The absolute http(s) URL of a link, or None: the app opens these, so other
+    schemes (javascript:, intent:, ...) must not get through."""
+    try:
+        url = urljoin(base, (href or "").strip())
+        parts = urlparse(url)
+    except ValueError:
+        return None
+    return url if href and parts.scheme in ("http", "https") and parts.netloc else None
 
 
 def text_by_id(tree: HTMLParser, node_id: str) -> str | None:

@@ -1,5 +1,12 @@
-"""Route-level tests for the public routes: calendar, notice board, CORS, gzip."""
+"""Route-level tests for the public routes: calendar, notice board, headers, CORS."""
 from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
 
 import httpx
 import pytest
@@ -9,6 +16,8 @@ from app.api import calendar, catalog
 from app.auth.deps import current_session
 from app.config import settings
 from app.ucam import http as ucam_http
+
+BACKEND = Path(__file__).resolve().parents[1]
 
 CALENDAR_HTML = """
 <p>Spring 2026 Trimester Undergraduate Programs</p>
@@ -79,8 +88,31 @@ async def test_notice_board(anon, site):
                      "date_text": "June 30, 2026"}],
         "page": 2, "total_pages": 61,
     }
-    assert (await anon.get("/calendar/notices/uiu?page=-3")).json()["page"] == 1
+    assert (await anon.get("/calendar/notices/uiu")).json()["page"] == 1
     assert site.log == ["/notice/page/2/", "/notice/"]
+
+
+@pytest.mark.parametrize("page", ["0", "-3", "501", "9" * 4000, "x"])
+async def test_notice_board_page_bounds(anon, site, page):
+    assert (await anon.get(f"/calendar/notices/uiu?page={page}")).status_code == 422
+    assert not site.log
+
+
+async def test_notice_board_repeats_neither_failures_nor_hoards_pages(anon, site, monkeypatch):
+    monkeypatch.setattr(calendar._rate, "_max", 10_000)
+    site.down = True
+    for _ in range(20):
+        await anon.get("/calendar/notices/uiu?page=77")
+    assert len(site.log) == 1
+    site.down = False
+    for page in range(100, 200):
+        await anon.get(f"/calendar/notices/uiu?page={page}")
+    assert len(calendar._notices_cache._entries) == 50
+
+
+async def test_oversized_source_page_is_refused(anon, site, monkeypatch):
+    monkeypatch.setattr(ucam_http.fetch, "__kwdefaults__", {"max_bytes": 100})
+    assert (await anon.get("/calendar/academic")).status_code == 502
 
 
 @pytest.mark.parametrize("path", ["/calendar/academic", "/calendar/notices/uiu"])
@@ -110,32 +142,101 @@ async def test_public_routes_are_rate_limited(anon):
     assert "retry-after" in r.headers
 
 
-async def test_large_json_is_compressed_but_auth_is_not(monkeypatch, anon):
+async def test_large_json_is_compressed_but_auth_is_not(monkeypatch, anon, site):
     monkeypatch.setitem(
         main.app.dependency_overrides, current_session,
         lambda: type("S", (), {"roll": "9" * 5000})())
     assert "content-encoding" not in (await anon.get("/auth/me")).headers
-    openapi = await anon.get("/openapi.json")
-    assert openapi.headers["content-encoding"] == "gzip"
+    monkeypatch.setattr(sys.modules[__name__], "CALENDAR_HTML", CALENDAR_HTML.replace(
+        "<tr><td>", "<tr><td>" + "Jan 1, 2026</td><td>Thu</td><td>x</td></tr><tr><td>" * 50))
+    assert (await anon.get("/calendar/academic")).headers["content-encoding"] == "gzip"
 
 
-async def test_cors_headers_on_the_catalog(monkeypatch):
-    # The middleware is only installed when origins are configured at import time.
-    from fastapi.middleware.cors import CORSMiddleware
+async def test_security_headers_everywhere(anon):
+    for path in ("/health", "/student/home", "/nope", "/catalog/sections"):
+        headers = (await anon.get(path)).headers
+        assert headers["x-content-type-options"] == "nosniff"
+        assert headers["referrer-policy"] == "no-referrer"
+        assert "max-age" in headers["strict-transport-security"]
 
-    app = CORSMiddleware(main.app, allow_origins=["https://web"], allow_methods=["*"],
-                         allow_headers=["*"], max_age=7200)
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://api") as web:
-        origin = {"Origin": "https://web"}
-        r = await web.get("/catalog/sections", headers=origin)
-        assert r.headers["access-control-allow-origin"] == "https://web"
-        assert {"origin", "accept-encoding"} <= {
-            v.strip().lower() for v in r.headers["vary"].split(",")}
-        r = await web.get(
-            "/catalog/sections", headers={**origin, "If-None-Match": r.headers["etag"]})
-        assert r.status_code == 304
-        assert r.headers["access-control-allow-origin"] == "https://web"
+
+# --- behaviour that depends on configuration read at import time ------------
+
+def _run(code: str, **env: str) -> str:
+    """Run `code` against a freshly imported, production-configured app."""
+    result = subprocess.run(
+        [sys.executable, "-c", textwrap.dedent(code)],
+        cwd=BACKEND, capture_output=True, text=True, timeout=60,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "OC_DEBUG": "false",
+             "OC_SESSION_SECRET": "x" * 48, **env},
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout + result.stderr
+
+
+def test_docs_exist_only_in_debug():
+    code = """
+        from starlette.testclient import TestClient
+        from app.main import app
+        client = TestClient(app)
+        print([client.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")])
+    """
+    assert "[404, 404, 404]" in _run(code)
+    assert "[200, 404, 200]" in _run(code, OC_DEBUG="true")
+
+
+def test_cors():
+    out = _run("""
+        import json
+        from starlette.testclient import TestClient
+        from app.main import app
+        client = TestClient(app)
+        def preflight(method, header):
+            r = client.options("/auth/login", headers={
+                "Origin": "https://web", "Access-Control-Request-Method": method,
+                "Access-Control-Request-Headers": header})
+            return r.status_code, r.headers.get("access-control-max-age")
+        web = {"Origin": "https://web"}
+        catalog = client.get("/catalog/sections", headers=web)
+        cached = client.get("/catalog/sections", headers={
+            **web, "If-None-Match": catalog.headers["etag"]})
+        big = client.post("/auth/login", headers=web, content=b"x" * 20000)
+        print("RESULT", json.dumps({
+            "ok": preflight("POST", "authorization,content-type"),
+            "method": preflight("DELETE", "authorization")[0],
+            "header": preflight("GET", "x-anything")[0],
+            "status": [catalog.status_code, cached.status_code, big.status_code],
+            "origins": [r.headers.get("access-control-allow-origin")
+                        for r in (catalog, cached, big)],
+            "expose": catalog.headers["access-control-expose-headers"],
+            "vary": catalog.headers["vary"],
+            "evil": client.get("/health", headers={"Origin": "https://evil"})
+                    .headers.get("access-control-allow-origin"),
+        }))
+    """, OC_CORS_ORIGINS='["https://web"]')
+    result = json.loads(out.split("RESULT ")[1].splitlines()[0])
+    assert result["ok"] == [200, "7200"]
+    assert result["method"] == result["header"] == 400
+    assert result["status"] == [200, 304, 413]
+    assert result["origins"] == ["https://web"] * 3
+    assert result["expose"] == "Retry-After"
+    assert "Origin" in result["vary"] and "Accept-Encoding" in result["vary"]
+    assert result["evil"] is None
+
+
+def test_startup_configuration():
+    code = """
+        from starlette.testclient import TestClient
+        from app.main import app
+        try:
+            with TestClient(app): print("STARTED")
+        except RuntimeError as exc: print("REFUSED", exc)
+    """
+    out = _run(code, OC_TRUST_FORWARDED_FOR="true")
+    assert "STARTED" in out and "OC_TRUST_FORWARDED_FOR is ignored" in out
+    for sample in ("change-me-to-a-long-random-string", "CHANGE-ME-dev-only-secret"):
+        assert "REFUSED" in _run(code, OC_SESSION_SECRET=sample)
+    assert "REFUSED" in _run(code, OC_CORS_ORIGINS='["*"]')
 
 
 async def test_lifespan_closes_everything(ucam, monkeypatch, site):

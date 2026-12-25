@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, quote
 
 import httpx
 
@@ -86,6 +86,12 @@ class FakeUcam:
         self.courses = {"261": ["11", "12", "13"], "253": ["21"]}
         self.unmarked: set[str] = set()  # course values with no marks entered
         self.balance = "-25"
+        self.redirects: dict[str, str] = {}  # path -> Location
+        self.photo_paths = {PHOTO}
+        self.photo = b"\xff\xd8\xff photo"
+        self.login_redirect = f"{HOME}?mmi=ab12"
+        self.last_request: httpx.Request | None = None
+        self.roll = ROLL
         self.latency = 0.0
 
     # -- bookkeeping -------------------------------------------------------
@@ -99,6 +105,8 @@ class FakeUcam:
     # -- transport ---------------------------------------------------------
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         path = request.url.path
+        assert request.url.scheme == "https", "sent unencrypted"
+        self.last_request = request
         self.log.append(f"{request.method} {path}")
         if self.latency:
             await asyncio.sleep(self.latency)
@@ -112,9 +120,11 @@ class FakeUcam:
             return httpx.Response(302, headers={"location": LOGIN})
         if path in self.bodies:
             return httpx.Response(200, text=self.bodies[path], headers=HTML)
-        if path == PHOTO:
+        if path in self.redirects:
+            return httpx.Response(302, headers={"location": self.redirects[path]})
+        if path in self.photo_paths:
             return httpx.Response(
-                200, content=b"JPEG", headers={"content-type": "image/jpeg"})
+                200, content=self.photo, headers={"content-type": "image/jpeg"})
         if path.startswith(HOME + "/"):
             self.method_payloads.append(json.loads(request.content))
             return httpx.Response(200, json={"d": self.methods[path.rsplit("/", 1)[1]]})
@@ -150,14 +160,14 @@ class FakeUcam:
         self.dead = False
         return httpx.Response(
             200,
-            text="9|pageRedirect||%2fSecurity%2fStudentHome.aspx%3fmmi%3dab12|",
+            text=f"9|pageRedirect||{quote(self.login_redirect, safe='')}|",
             headers={"content-type": "text/plain",
-                     "set-cookie": ".ASPXAUTH=ticket; path=/"},
+                     "set-cookie": ".ASPXAUTH=ticket; path=/; secure"},
         )
 
     def _home(self) -> str:
         return (
-            _span("Label1", ROLL) + _span("SI_Name", "Test Student")
+            _span("Label1", self.roll) + _span("SI_Name", "Test Student")
             + f'<img id="ctl00_MainContainer_SI_Image" src="{PHOTO}"/>'
             + '<input type="hidden" id="ctl00_MainContainer_hdnProgramId" value="3"/>'
             + '<span id="ctl00_lblCurrent">261 - Spring 2026 (Semester), '

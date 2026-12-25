@@ -8,12 +8,11 @@ see errors.py.
 from __future__ import annotations
 
 import logging
-from urllib.parse import urlparse
+from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, HTTPException, Query, Response, status
 
 from app.auth.deps import CurrentSession
-from app.config import settings
 from app.schemas.student import (
     AdvisingResponse,
     AttendanceResponse,
@@ -36,19 +35,30 @@ from app.ucam.endpoints import (
     notices,
     results,
 )
+from app.ucam.http import is_ucam_url, with_tls
 from app.ucam.session import ucam_request
 
 router = APIRouter(prefix="/student", tags=["student"])
 log = logging.getLogger("open_campus.student")
 
-_UCAM_HOST = urlparse(settings.ucam_base_url).netloc.lower()
+_MAX_PHOTO_BYTES = 2 * 1024 * 1024
+
+# A dropdown value from UCAM, always taken from an earlier response of ours.
+OptionValue = Annotated[str, Query(min_length=1, max_length=64)]
 
 
-def _is_ucam_url(url: str) -> bool:
-    """SSRF guard: the photo URL is read from UCAM's HTML, so pin it to UCAM's own
-    host before fetching it server-side."""
-    p = urlparse(url)
-    return p.scheme in ("http", "https") and p.netloc.lower() == _UCAM_HOST
+def _image_type(data: bytes) -> str | None:
+    """The media type by file signature. UCAM's own header isn't trusted: whatever
+    we label an image is served from our origin."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 @router.get("/avatar")
@@ -56,18 +66,15 @@ async def get_avatar(session: CurrentSession) -> Response:
     """Proxy the student's profile photo: it sits behind the UCAM session on
     another origin, so the app can't fetch it directly."""
     photo_url = await home.get_photo_url(session)
-    if photo_url and not _is_ucam_url(photo_url):
+    if photo_url and not is_ucam_url(with_tls(photo_url)):
         log.warning("avatar: refusing a photo URL outside UCAM")
         photo_url = None
     if photo_url:
-        img = await ucam_request(session, "GET", photo_url)
-        media_type = img.headers.get("content-type", "image/jpeg")
-        if media_type.startswith("image/"):
-            return Response(
-                content=img.content,
-                media_type=media_type,
-                headers={"Cache-Control": "private, max-age=3600"},
-            )
+        photo = await ucam_request(
+            session, "GET", photo_url, max_bytes=_MAX_PHOTO_BYTES)
+        media_type = _image_type(photo.content)
+        if media_type:
+            return Response(photo.content, media_type=media_type)
     raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No profile photo.")
 
 
@@ -107,7 +114,7 @@ async def get_mark_trimesters(session: CurrentSession) -> list[dict[str, str]]:
 
 @router.get("/marks/courses")
 async def get_mark_courses(
-    session: CurrentSession, trimester: str
+    session: CurrentSession, trimester: OptionValue
 ) -> list[dict[str, str]]:
     """A trimester's courses without their marks, as [{value, label}], so the app
     can list them at once and fetch each one's marks on demand."""
@@ -115,7 +122,9 @@ async def get_mark_courses(
 
 
 @router.get("/marks/course", response_model=CourseMarks | None)
-async def get_mark_course(session: CurrentSession, trimester: str, course: str):
+async def get_mark_course(
+    session: CurrentSession, trimester: OptionValue, course: OptionValue
+):
     """One course's item-wise marks; null if none are entered yet."""
     return await marks.fetch_marks_for_course(session, trimester, course)
 

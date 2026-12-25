@@ -19,7 +19,7 @@ from app.schemas.calendar import (
     AcademicCalendarResponse,
     CalendarEvent,
 )
-from app.ucam.http import public_client
+from app.ucam.http import fetch, public_client
 
 CALENDAR_URL = "https://www.uiu.ac.bd/academics/calendar/"
 
@@ -157,7 +157,7 @@ def _dedupe(cals: list[AcademicCalendar]) -> list[AcademicCalendar]:
 
 
 async def fetch_calendars() -> AcademicCalendarResponse:
-    resp = await public_client().get(CALENDAR_URL)
+    resp = await fetch(public_client(), "GET", CALENDAR_URL)
     resp.raise_for_status()
     calendars = parse_calendars(resp.text)
     if not calendars:  # a maintenance page or a new layout, not "no calendar"

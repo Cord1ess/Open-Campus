@@ -5,7 +5,9 @@ are cached server-side. No auth is required.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from app.auth.rate_limit import SlidingWindowLimiter, rate_limited
 from app.core.ttl_cache import FetchFailed, TtlCache
@@ -19,7 +21,7 @@ router = APIRouter(
     prefix="/calendar", tags=["calendar"], dependencies=[Depends(rate_limited(_rate))])
 
 _calendar_cache: TtlCache[AcademicCalendarResponse] = TtlCache(6 * 60 * 60)
-_notices_cache: TtlCache[UiuNoticesResponse] = TtlCache(15 * 60)
+_notices_cache: TtlCache[UiuNoticesResponse] = TtlCache(15 * 60, max_entries=50)
 
 
 @router.get("/academic", response_model=AcademicCalendarResponse)
@@ -34,8 +36,7 @@ async def academic_calendar():
 
 
 @router.get("/notices/uiu", response_model=UiuNoticesResponse)
-async def uiu_notices(page: int = 1):
-    page = max(1, page)
+async def uiu_notices(page: Annotated[int, Query(ge=1, le=500)] = 1):
     try:
         return await _notices_cache.get(
             f"notices page {page}", lambda: notices_uiu.fetch_notices(page))

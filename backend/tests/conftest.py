@@ -5,8 +5,7 @@ import httpx
 import pytest
 
 from app import main
-from app.auth import session_store
-from app.auth.rate_limit import login_limiter
+from app.auth import login_guard, session_store
 from app.config import settings
 from app.ucam import http as ucam_http
 from app.ucam.login import login
@@ -16,17 +15,21 @@ from .fake_ucam import FakeUcam
 
 @pytest.fixture
 def ucam(monkeypatch) -> FakeUcam:
-    """A fake portal that every UCAM client created during the test talks to."""
+    """A fake portal that every UCAM client created during the test talks to. The
+    clients are the real ones (hooks included), with only the transport replaced."""
     fake = FakeUcam()
+    new_client = ucam_http.new_ucam_client
+
+    def new_fake_client() -> httpx.AsyncClient:
+        client = new_client()
+        client._transport = httpx.MockTransport(fake)
+        client._mounts = {}
+        return client
+
     monkeypatch.setattr(settings, "per_user_min_interval_seconds", 0.0)
-    monkeypatch.setattr(
-        ucam_http, "new_ucam_client",
-        lambda: httpx.AsyncClient(
-            base_url=settings.ucam_base_url, follow_redirects=True,
-            transport=httpx.MockTransport(fake),
-        ),
-    )
-    login_limiter._hits.clear()
+    monkeypatch.setattr(ucam_http, "new_ucam_client", new_fake_client)
+    login_guard.account_limiter._hits.clear()
+    login_guard.address_limiter._hits.clear()
     session_store._sessions.clear()
     yield fake
     session_store._sessions.clear()

@@ -23,13 +23,21 @@ from app.api import (
 )
 from app.auth import session_store
 from app.config import settings
-from app.core.compression import SelectiveGZipMiddleware
+from app.core.middleware import (
+    BodyLimitMiddleware,
+    SecurityHeadersMiddleware,
+    SelectiveGZipMiddleware,
+)
 from app.ucam.http import close_public_client
 
 logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO)
 # httpx logs every request URL at INFO, and UCAM's URLs carry students' nav tokens.
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
+log = logging.getLogger("open_campus")
+
+# The largest request the app sends is a login, well under a kilobyte.
+_MAX_REQUEST_BYTES = 16 * 1024
 
 DISCLAIMER = (
     "Open Campus is an independent, unofficial, open-source project. It is NOT "
@@ -45,6 +53,8 @@ DISCLAIMER = (
 async def lifespan(app: FastAPI):
     # Fail-closed on unsafe production config (placeholder secret, "*" CORS, etc.).
     settings.require_production_safety()
+    if settings.trust_forwarded_for is not None:
+        log.warning("OC_TRUST_FORWARDED_FOR is ignored; set OC_TRUSTED_PROXY_HOPS instead")
     sweeper = asyncio.create_task(session_store.run_sweeper())
     try:
         yield
@@ -61,23 +71,30 @@ app = FastAPI(
     version="0.1.0",
     description="Unofficial companion API for UIU's UCAM portal. " + DISCLAIMER,
     lifespan=lifespan,
+    # The interactive docs are for local development only.
+    docs_url="/docs" if settings.debug else None,
+    redoc_url=None,
+    openapi_url="/openapi.json" if settings.debug else None,
 )
 
 errors.register(app)
-app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024, compresslevel=6)
 
-# CORS: a native Flutter app needs none. Only enable for a browser/web build, with
-# an explicit origin allow-list — never "*" with credentials. Since we authenticate
-# via a Bearer header (not cookies), credentials are off.
+# The last one added runs first.
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024, compresslevel=6)
+app.add_middleware(BodyLimitMiddleware, max_bytes=_MAX_REQUEST_BYTES)
+# CORS: a native app needs none. For a web build, allow only the listed origins, and
+# only what the app sends. Auth is a Bearer header, not cookies: no credentials.
 if settings.cors_origins:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+        expose_headers=["Retry-After"],
         max_age=7200,  # the longest Chrome honours; saves a preflight per request
     )
+app.add_middleware(SecurityHeadersMiddleware)
 
 app.include_router(auth.router)
 app.include_router(settings_api.router)

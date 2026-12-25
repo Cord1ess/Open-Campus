@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from .fake_ucam import ROLL
+from .fake_ucam import HOME, LOGIN, PHOTO, ROLL
 
 HAPPY = {
     "/student/results": {
@@ -108,12 +108,50 @@ async def test_home_shape(api):
     }
 
 
-async def test_avatar_proxies_the_photo(api):
+async def test_avatar_proxies_the_photo(api, ucam):
     r = await api.get("/student/avatar")
     assert r.status_code == 200
-    assert r.content == b"JPEG"
+    assert r.content == ucam.photo
     assert r.headers["content-type"] == "image/jpeg"
-    assert r.headers["cache-control"] == "private, max-age=3600"
+    # One browser may be used by several students: never reuse a cached photo.
+    assert r.headers["cache-control"] == "no-store"
+    assert r.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize("photo, status, media_type", [
+    (b"\x89PNG\r\n\x1a\n...", 200, "image/png"),
+    (b"GIF89a...", 200, "image/gif"),
+    (b"RIFF\0\0\0\0WEBPVP8 ", 200, "image/webp"),
+    (b"<svg onload=alert(1)>", 404, None),
+    (b"<script>alert(1)</script>", 404, None),
+    (b"\xff\xd8\xff" + bytes(2 * 1024 * 1024), 502, None),
+], ids=lambda v: f"{v[:12]}" if isinstance(v, bytes) else None)
+async def test_avatar_accepts_only_modest_real_images(api, ucam, photo, status, media_type):
+    ucam.photo = photo
+    r = await api.get("/student/avatar")
+    assert r.status_code == status
+    if media_type:
+        assert r.headers["content-type"] == media_type
+
+
+@pytest.mark.parametrize("target", [
+    "http://169.254.169.254/latest/", "https://evil.test/x.jpg",
+    "http://ucam.uiu.ac.bd:8080/x.jpg", "http://[bad",
+])
+async def test_avatar_redirect_never_leaves_ucam(api, ucam, target):
+    ucam.redirects[PHOTO] = target
+    r = await api.get("/student/avatar")
+    assert r.status_code == 502
+    assert ucam.log == [f"GET {PHOTO}"]
+
+
+@pytest.mark.parametrize("target", [
+    "/Upload/photo.jpg", "http://ucam.uiu.ac.bd/Upload/photo.jpg",
+])
+async def test_avatar_redirect_within_ucam_is_followed(api, ucam, target):
+    ucam.redirects["/Images/photo.jpg"] = target
+    ucam.photo_paths.add("/Upload/photo.jpg")
+    assert (await api.get("/student/avatar")).status_code == 200
 
 
 async def test_notices_use_the_students_program_and_roll(api, ucam):
@@ -132,6 +170,11 @@ async def test_course_without_marks_is_null(api, ucam):
 async def test_bill_falls_back_to_home_balance(api, ucam):
     ucam.balance = ""
     assert (await api.get("/student/bill")).json()["balance"] == -25.0
+
+
+async def test_dead_session_redirecting_over_plain_http_is_409(api, ucam):
+    ucam.redirects[f"{HOME}/GetNotice"] = f"http://ucam.uiu.ac.bd{LOGIN}"
+    assert (await api.get("/student/notices")).status_code == 409
 
 
 @pytest.mark.parametrize("path", ALL_ROUTES)
@@ -160,3 +203,24 @@ async def test_requires_a_token(anon, path):
     r = await anon.get(path, headers={"Authorization": "Bearer nope"})
     assert r.status_code == 401
     assert r.headers["www-authenticate"] == "Bearer"
+
+
+@pytest.mark.parametrize("query, status", [
+    ("courses?trimester=", 422),
+    ("courses?trimester=" + "z" * 65, 422),
+    ("courses?trimester=999", 404),
+    ("course?trimester=261&course=" + "q" * 65, 422),
+    ("course?trimester=261&course=999", 404),
+    ("course?trimester=253&course=11", 404),  # another trimester's course
+])
+async def test_marks_reject_unknown_selections(api, ucam, query, status):
+    await api.get("/student/marks/trimesters")
+    await api.get("/student/marks/courses?trimester=253")
+    assert (await api.get(f"/student/marks/{query}")).status_code == status
+
+
+async def test_student_responses_are_never_cached(api, ucam):
+    for path in ("/student/home", "/student/results", "/auth/me"):
+        assert (await api.get(path)).headers["cache-control"] == "no-store"
+    ucam.dead = True
+    assert (await api.get("/student/results")).headers["cache-control"] == "no-store"

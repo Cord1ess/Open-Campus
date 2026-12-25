@@ -40,10 +40,26 @@ jobs:
           cache-dependency-path: backend/requirements*.txt
       - name: Install deps
         working-directory: backend
-        run: pip install -r requirements-dev.txt
+        run: pip install --require-hashes -r requirements-dev.txt
       - name: pytest
         working-directory: backend
         run: python -m pytest -q
+
+  image:
+    name: Backend image builds and starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - run: docker build -t api backend
+      - name: Start it and check /health
+        run: |
+          docker run -d --name api -p 8000:8000 \
+            -e OC_SESSION_SECRET="$(openssl rand -hex 32)" api
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/health \
+            || { docker logs api; exit 1; }
 
   app:
     runs-on: ubuntu-latest

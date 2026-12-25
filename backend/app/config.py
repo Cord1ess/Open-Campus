@@ -6,9 +6,10 @@ See .env.example for the full list.
 """
 from __future__ import annotations
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-_DEV_SECRET_PLACEHOLDER = "CHANGE-ME-dev-only-secret"
+_DEV_SECRET_PLACEHOLDER = "CHANGE-ME-dev-only-secret-never-in-production"
 
 
 class Settings(BaseSettings):
@@ -37,15 +38,21 @@ class Settings(BaseSettings):
     session_secret: str = _DEV_SECRET_PLACEHOLDER
     session_ttl_minutes: int = 60  # how long our token is valid before re-login
 
+    # Live sessions held at once; the oldest is dropped beyond either limit.
+    max_sessions_per_student: int = 4
+    max_sessions: int = 500
+
     # --- Rate limiting (be a good citizen toward UCAM) ---
     # Minimum seconds between UCAM-bound requests for a single user session.
     per_user_min_interval_seconds: float = 1.0
 
-    # Trust the X-Forwarded-For header for the client IP used in rate limiting.
-    # Leave FALSE unless the app runs behind a reverse proxy that OVERWRITES XFF
-    # — otherwise any client can spoof the header and evade per-IP login limits.
-    # Set true on hosts like Render/Fly where the platform sets a trustworthy XFF.
-    trust_forwarded_for: bool = False
+    # How many trusted reverse proxies append to X-Forwarded-For in front of us; the
+    # client address is that many entries from the RIGHT. 0 ignores the header and
+    # uses the direct peer. Too high a number lets clients spoof their address, so
+    # confirm it for the host as described in README.md.
+    trusted_proxy_hops: int = Field(default=0, ge=0, le=10)
+    # Replaced by trusted_proxy_hops; only read so startup can warn that it is ignored.
+    trust_forwarded_for: str | None = None
 
     # --- App ---
     # CORS: empty by default. A native Flutter app doesn't need CORS; only set
@@ -59,8 +66,9 @@ class Settings(BaseSettings):
         if self.debug:
             return  # local dev — allow placeholder secret, etc.
         problems = []
-        if self.session_secret == _DEV_SECRET_PLACEHOLDER:
-            problems.append("OC_SESSION_SECRET is still the dev placeholder.")
+        # Covers both the default above and the sample value in .env.example.
+        if self.session_secret.lower().startswith("change-me"):
+            problems.append("OC_SESSION_SECRET is still a placeholder.")
         if len(self.session_secret) < 32:
             problems.append("OC_SESSION_SECRET is too short (use >= 32 chars).")
         if "*" in self.cors_origins:

@@ -10,14 +10,15 @@ is used once at login and never stored.
 ```bash
 cd backend
 python -m venv .venv
-.venv/Scripts/python -m pip install -r requirements-dev.txt    # Windows
-# source .venv/bin/activate && pip install -r requirements-dev.txt   # macOS/Linux
+.venv/Scripts/python -m pip install --require-hashes -r requirements-dev.txt    # Windows
+# source .venv/bin/activate && pip install --require-hashes -r requirements-dev.txt   # macOS/Linux
 
-cp .env.example .env        # then set OC_SESSION_SECRET (see below)
+cp .env.example .env        # then set OC_SESSION_SECRET (see below), or OC_DEBUG=true
 uvicorn app.main:app --reload
 ```
 
-Open http://127.0.0.1:8000/docs for the interactive API.
+With `OC_DEBUG=true`, http://127.0.0.1:8000/docs has the interactive API. It is not
+served otherwise.
 
 ### Configuration (`.env`)
 
@@ -27,16 +28,46 @@ Open http://127.0.0.1:8000/docs for the interactive API.
 | `OC_DEBUG` | no | `false` | `true` only for local dev — bypasses the prod-safety gate. Keep `false` anywhere shared. |
 | `OC_SESSION_TTL_MINUTES` | no | `60` | App token lifetime. |
 | `OC_PER_USER_MIN_INTERVAL_SECONDS` | no | `1.0` | Min spacing between a session's UCAM requests. |
+| `OC_TRUSTED_PROXY_HOPS` | no | `0` | Trusted proxies in front of the server; see [Client addresses](#client-addresses). |
+| `OC_MAX_SESSIONS_PER_STUDENT` | no | `4` | Beyond this a student's oldest session is dropped. |
+| `OC_MAX_SESSIONS` | no | `500` | The same limit across all students. |
 | `OC_CORS_ORIGINS` | web only | `[]` | JSON list of allowed web origins. Never `"*"`. |
 
 The app refuses to start in non-debug mode with the placeholder secret or a
 short key (`require_production_safety` in `config.py`).
 
+### Client addresses
+
+Per-address rate limits need the visitor's address, which behind a proxy is only in
+`X-Forwarded-For`. Visitors can put anything in that header, but each proxy appends
+the address it saw, so `OC_TRUSTED_PROXY_HOPS=N` reads the Nth entry from the right.
+With `0` the header is ignored and everyone behind the proxy shares one allowance; with
+a number that is too high, visitors can forge their address. Don't guess it:
+
+1. Restart the service with the variable unset.
+2. Straight away open `/calendar/academic` on it in a browser.
+3. In the logs, find `X-Forwarded-For has N entries`. It is written once per start, for
+   the first rate-limited request, and never contains an address. A browser sends no
+   such header itself, so all N entries come from the proxies.
+4. Repeat from another network. If both runs agree, set `OC_TRUSTED_PROXY_HOPS` to N.
+
+### Dependencies
+
+`requirements.in` and `requirements-dev.in` list the direct dependencies;
+`requirements*.txt` are compiled from them with every transitive version and hash
+pinned. To change one, edit the `.in` file and recompile both with
+[uv](https://docs.astral.sh/uv/):
+
+```bash
+uv pip compile requirements.in --universal --python-version 3.12 --generate-hashes --no-annotate --custom-compile-command "see README.md" -o requirements.txt
+uv pip compile requirements-dev.in --universal --python-version 3.12 --generate-hashes --no-annotate --custom-compile-command "see README.md" -o requirements-dev.txt
+```
+
 ## API
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/auth/login` | UCAM login → our JWT + roll. Password never stored. Rate-limited per IP. |
+| POST | `/auth/login` | UCAM login → our JWT + roll. Password never stored. 5 wrong passwords in 5 minutes block that student ID; 100 block the address. |
 | POST | `/auth/logout` | Drop the in-memory UCAM session. |
 | GET | `/auth/me` | Current student's roll. |
 | GET | `/student/home` | Profile + term + CGPA + balance + advisor + routine. |
@@ -52,7 +83,7 @@ short key (`require_production_safety` in `config.py`).
 | GET | `/student/notices` | The student's UCAM notices. |
 | GET | `/student/avatar` | Profile photo (proxied with the session). |
 | GET | `/calendar/academic` | UIU's public academic calendar (cached 6 h, no login). |
-| GET | `/calendar/notices/uiu?page=` | UIU's public notice board (cached 15 min, no login). |
+| GET | `/calendar/notices/uiu?page=` | UIU's public notice board (pages 1–500, cached 15 min, no login). |
 | GET | `/catalog/sections` | Shared section catalog (static file, gzip + ETag, no login). |
 | GET | `/transparency` | What the server does / doesn't store. |
 | GET | `/health`, `/disclaimer` | Meta. |
@@ -60,16 +91,21 @@ short key (`require_production_safety` in `config.py`).
 All student data is live. Data routes return **409** when the UCAM session has
 expired, so the app shows a gentle "tap to re-login" prompt instead of a hard logout,
 and **502** when the portal is unreachable or answers with something unusable; neither
-is ever reported as an empty 200.
+is ever reported as an empty 200. An unknown trimester or course is **404**, a request
+body over 16 KB **413**, and a rate limit **429** with `Retry-After`.
+
+Requests to UCAM can only go to its own host over https, on every redirect too, and
+response sizes are capped (`ucam/http.py`).
 
 ## Layout
 
 ```
 app/
   main.py            app wiring: routers, error handlers, middleware, lifespan
-  api/               routes; errors.py maps UCAM failures to 409/502
-  auth/              JWT <-> live session store, per-IP rate limiting
-  core/              TTL cache for public data, response compression
+  api/               routes; errors.py maps UCAM failures to 404/409/502
+  auth/              JWT <-> live session store, rate limiting, login_guard.py
+  core/              TTL cache for public data; middleware.py: body limit,
+                     security headers, compression
   schemas/           response models (a contract with the Flutter app's models)
   ucam/
     session.py       a student's UCAM session; ucam_request(), the one paced and
@@ -79,7 +115,7 @@ app/
     page_methods.py  JSON PageMethods
     postback.py      WebForms postbacks
     html.py          page-reading helpers
-    http.py          httpx client factories
+    http.py          httpx clients, https/host restriction, size cap
     endpoints/       one module per page: fetch + parse
 data/                the committed section catalog
 tests/               fake_ucam.py is an in-process portal the route tests run against
@@ -114,6 +150,7 @@ web build.
    - `OC_SESSION_SECRET` — a fresh 48-byte secret
    - `OC_DEBUG=false`
    - `OC_CORS_ORIGINS=["https://<your-web-origin>"]` (omit for native-only)
+   - `OC_TRUSTED_PROXY_HOPS`, once [confirmed](#client-addresses)
 4. **Health check path:** `/health`. Deploy.
 
 After deploy, confirm `https://<your-service>.onrender.com/health` returns

@@ -3,6 +3,7 @@ discovery, async-redirect parsing, and roll extraction. No live network.
 """
 from __future__ import annotations
 
+import pytest
 from selectolax.parser import HTMLParser
 
 from app.ucam.html import hidden_fields
@@ -57,6 +58,12 @@ def test_find_update_panel_falls_back_to_default():
     assert _find_update_panel("<html></html>") == "upMain"
 
 
+def test_find_update_panel_from_the_init_array():
+    init = "PageRequestManager._initialize('sm', 'form', [{}], [], [], 90, '')"
+    assert _find_update_panel(init.format("'tupMain','upMain'")) == "upMain"
+    assert _find_update_panel(init.format("'outer','inner'")) == "inner"
+
+
 def test_is_login_url_precise():
     assert is_login_url("/Security/Login.aspx") is True
     assert is_login_url("https://ucam.uiu.ac.bd/Security/Login.aspx?x=1") is True
@@ -85,37 +92,20 @@ def test_parse_async_redirect_none_when_absent():
     assert _parse_async_redirect("123|updatePanel|up1|<div>err</div>|") is None
 
 
-def test_extract_roll_from_label_span():
-    # The precise, verified location on the real StudentHome page.
-    html = '<span id="ctl00_MainContainer_Label1">0112330000</span>'
-    roll, how = _extract_roll(html)
-    assert roll == "0112330000"
-    assert how == "label_span"
+@pytest.mark.parametrize("html", [
+    '<span id="ctl00_MainContainer_Label1">0112330000</span>',
+    "<a href=\"javascript:__doPostBack('ctl00$lbtnUserName','')\">0112330000</a>",
+    "<script>var roll = '0112330000';</script>",
+    "<script>f({roll: '0112330000'})</script>",
+])
+def test_extract_roll(html):
+    assert _extract_roll(html) == "0112330000"
 
 
-def test_extract_roll_from_username_link():
-    html = (
-        "<a href=\"javascript:__doPostBack('ctl00$lbtnUserName','')\">"
-        "0112330000</a>"
-    )
-    roll, how = _extract_roll(html)
-    assert roll == "0112330000"
-    assert how == "username_link"
-
-
-def test_extract_roll_from_js_var():
-    roll, how = _extract_roll("<script>var roll = '0112330000';</script>")
-    assert roll == "0112330000"
-    assert how == "js_var"
-
-
-def test_extract_roll_fallback_pattern():
-    roll, how = _extract_roll("<span>Student: 0112330000 - Fall 2025</span>")
-    assert roll == "0112330000"
-    assert how == "digit_fallback"
-
-
-def test_extract_roll_none_when_absent():
-    roll, how = _extract_roll("<html>no id here</html>")
-    assert roll is None
-    assert how == "none"
+@pytest.mark.parametrize("html", [
+    "<html>no id here</html>",
+    # A number that isn't labelled as this student's roll proves nothing.
+    "<span>Advisor's student: 0112330000 - Fall 2025</span>",
+])
+def test_extract_roll_refuses_to_guess(html):
+    assert _extract_roll(html) is None
