@@ -32,6 +32,13 @@ def test_web_url(href, expected):
     assert web_url(BASE, href) == expected
 
 
+def test_deeply_nested_notices_are_read_quickly():
+    html = '<div class="notice"><div class="title"><a href="/notice/x/">T</a></div>' * 2000
+    started = time.perf_counter()
+    assert notices_uiu.parse_notices(html, page=1).notices
+    assert time.perf_counter() - started < 1
+
+
 def test_notices_with_unusable_links_are_dropped():
     html = "".join(
         f'<div class="notice"><div class="title"><a href="{h}">T</a></div></div>'

@@ -57,6 +57,21 @@ class FixedResource<T> extends ResourceController<T> {
   Future<void> load({bool force = false}) async {}
 }
 
+/// A resource that could not be loaded and has no saved copy. Counts the retries.
+class FailedResource<T> extends ResourceController<T> {
+  int loads = 0;
+  FailedResource(super.ref)
+      : super(
+            resource: 'fixture',
+            path: '/fixture',
+            parse: (_) => throw UnimplementedError()) {
+    state = ResError<T>('The server is down.');
+  }
+
+  @override
+  Future<void> load({bool force = false}) async => loads++;
+}
+
 class _SignedIn extends AuthController {
   _SignedIn(super.ref) {
     state = const AuthSignedIn('011221234');

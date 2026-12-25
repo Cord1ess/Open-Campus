@@ -41,8 +41,10 @@ short key (`require_production_safety` in `config.py`).
 Per-address rate limits need the visitor's address, which behind a proxy is only in
 `X-Forwarded-For`. Visitors can put anything in that header, but each proxy appends
 the address it saw, so `OC_TRUSTED_PROXY_HOPS=N` reads the Nth entry from the right.
-With `0` the header is ignored and everyone behind the proxy shares one allowance; with
-a number that is too high, visitors can forge their address. Don't guess it:
+With `0` the header is ignored and everyone behind the proxy shares one allowance, so
+the public catalogue and calendar then allow 1200 requests a minute in total instead of
+60 per address, and wrong passwords are only limited per student ID. With a number that is too high, visitors can forge their address. Don't
+guess it:
 
 1. Restart the service with the variable unset.
 2. Straight away open `/calendar/academic` on it in a browser.
@@ -67,7 +69,7 @@ uv pip compile requirements-dev.in --universal --python-version 3.12 --generate-
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/auth/login` | UCAM login → our JWT + roll. Password never stored. 5 wrong passwords in 5 minutes block that student ID; 100 block the address. |
+| POST | `/auth/login` | UCAM login → our JWT + roll. Password never stored. 5 wrong passwords in 5 minutes block that student ID; 100 block the address, once `OC_TRUSTED_PROXY_HOPS` is set. |
 | POST | `/auth/logout` | Drop the in-memory UCAM session. |
 | GET | `/auth/me` | Current student's roll. |
 | GET | `/student/home` | Profile + term + CGPA + balance + advisor + routine. |

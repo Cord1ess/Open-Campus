@@ -10,7 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.auth import session_store
 from app.auth.deps import BearerToken, CurrentSession
-from app.auth.login_guard import login_attempt
+from app.auth.login_guard import clean_student_id, login_attempt
 from app.auth.rate_limit import client_ip
 from app.ucam.login import login as ucam_login
 from app.ucam.session import UcamLoginError
@@ -35,14 +35,16 @@ class MeResponse(BaseModel):
 
 @router.post("/login", response_model=LoginResponse)
 async def login(body: LoginRequest, request: Request) -> LoginResponse:
+    invalid = HTTPException(
+        status.HTTP_401_UNAUTHORIZED, detail="Invalid student ID or password.")
+    student_id = clean_student_id(body.student_id)
+    if student_id is None:
+        raise invalid
     try:
-        async with login_attempt(body.student_id, client_ip(request)):
-            session = await ucam_login(body.student_id, body.password)
+        async with login_attempt(student_id, client_ip(request)):
+            session = await ucam_login(student_id, body.password)
     except UcamLoginError:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid student ID or password.",
-        )
+        raise invalid
     token = await session_store.create_session(session)
     return LoginResponse(token=token, roll=session.roll)
 

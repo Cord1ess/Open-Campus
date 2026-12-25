@@ -7,6 +7,7 @@ import '../../shared/widgets.dart';
 import '../profile/profile_page.dart';
 import 'dashboard_controller.dart';
 import 'feed_sections.dart';
+import 'home_model.dart';
 import 'next_class_hero.dart';
 import 'resource_view.dart';
 import 'summary_sections.dart';
@@ -47,9 +48,20 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         ref.watch(homeProvider.select((s) => s.dataOrNull?.advisor));
     final wide = Breakpoints.isExpanded(context);
 
-    const left = [
-      Reveal(child: NextClassHero()),
-      WeekClasses(revealIndex: 1),
+    final error = ref.watch(homeProvider
+        .select((s) => s is ResError<HomeSummary> ? s.message : null));
+
+    final left = [
+      if (error != null)
+        ErrorState(
+          title: 'Couldn’t load your classes',
+          message: error,
+          onRetry: _refresh,
+        )
+      else ...const [
+        Reveal(child: NextClassHero()),
+        WeekClasses(revealIndex: 1),
+      ],
     ];
     final after = wide ? 1 : 3;
     final right = [
@@ -84,7 +96,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             TwoColumn(
               ratio: 0.58,
               spacing: Spacing.xl,
-              left: const Stacked(children: left),
+              left: Stacked(children: left),
               right: Stacked(children: right),
             )
           else

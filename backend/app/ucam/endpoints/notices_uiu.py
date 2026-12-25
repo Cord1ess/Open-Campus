@@ -30,6 +30,8 @@ from app.ucam.http import fetch, public_client
 NOTICE_URL = "https://www.uiu.ac.bd/notice/"
 _PAGE_RE = re.compile(r"/notice/page/(\d+)")
 _WS_RE = re.compile(r"\s+")
+# Far more than UIU puts on one page; bounds the work on a broken one.
+_MAX_NOTICES = 60
 
 
 def _clean(text: str) -> str:
@@ -40,7 +42,7 @@ def parse_notices(html: str, *, page: int) -> UiuNoticesResponse:
     """Parse one notice list page, including the total page count."""
     tree = HTMLParser(html)
     notices: list[UiuNotice] = []
-    for node in tree.css("div.notice"):
+    for node in tree.css("div.notice")[:_MAX_NOTICES]:
         link = node.css_first("div.title a")
         if link is None:
             continue

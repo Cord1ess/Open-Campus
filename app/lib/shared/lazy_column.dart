@@ -14,12 +14,17 @@ class LazyColumn extends StatefulWidget {
   final IndexedWidgetBuilder itemBuilder;
   final double gap;
   final int chunk;
+
+  /// What the list shows, e.g. the search query: when it changes, the list starts
+  /// small again. A mere change of [itemCount] keeps the reader's place.
+  final Object? contents;
   const LazyColumn({
     super.key,
     required this.itemCount,
     required this.itemBuilder,
     this.gap = 0,
     this.chunk = 8,
+    this.contents,
   });
 
   @override
@@ -46,8 +51,7 @@ class _LazyColumnState extends State<LazyColumn> {
   @override
   void didUpdateWidget(LazyColumn old) {
     super.didUpdateWidget(old);
-    // A different list, e.g. after a new search: start small again.
-    if (old.itemCount != widget.itemCount) _shown = widget.chunk;
+    if (old.contents != widget.contents) _shown = widget.chunk;
     _queueCheck();
   }
 
@@ -116,6 +120,9 @@ class LazyGrid extends StatelessWidget {
 
   /// Rows added at a time.
   final int chunk;
+
+  /// See [LazyColumn.contents].
+  final Object? contents;
   const LazyGrid({
     super.key,
     required this.itemCount,
@@ -124,6 +131,7 @@ class LazyGrid extends StatelessWidget {
     this.spacing = Spacing.lg,
     this.runSpacing = Spacing.lg,
     this.chunk = 4,
+    this.contents,
   });
 
   @override
@@ -135,12 +143,14 @@ class LazyGrid extends StatelessWidget {
         itemBuilder: itemBuilder,
         gap: runSpacing,
         chunk: chunk,
+        contents: contents,
       );
     }
     return LazyColumn(
       itemCount: (itemCount / cols).ceil(),
       gap: runSpacing,
       chunk: chunk,
+      contents: contents,
       itemBuilder: (context, row) => Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

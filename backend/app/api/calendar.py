@@ -21,14 +21,18 @@ router = APIRouter(
     prefix="/calendar", tags=["calendar"], dependencies=[Depends(rate_limited(_rate))])
 
 _calendar_cache: TtlCache[AcademicCalendarResponse] = TtlCache(6 * 60 * 60)
-_notices_cache: TtlCache[UiuNoticesResponse] = TtlCache(15 * 60, max_entries=50)
+# Room for every page number, so that no visitor can push out what others read.
+_MAX_NOTICE_PAGE = 500
+_notices_cache: TtlCache[UiuNoticesResponse] = TtlCache(
+    15 * 60, max_entries=_MAX_NOTICE_PAGE)
 # Pages fetched from UIU's website, for all visitors together: walking through the
-# page numbers must not turn into a flood there.
+# page numbers must not turn into a flood there. The first page, which everyone sees,
+# is exempt; the cache alone keeps it to a few fetches an hour.
 _notice_fetches = SlidingWindowLimiter(max_events=30, window_seconds=60)
 
 
 async def _fetch_notices(page: int) -> UiuNoticesResponse:
-    if not _notice_fetches.check("uiu"):
+    if page > 1 and not _notice_fetches.check("uiu"):
         raise UcamError("too many notice pages requested in the last minute")
     return await notices_uiu.fetch_notices(page)
 
@@ -45,7 +49,7 @@ async def academic_calendar():
 
 
 @router.get("/notices/uiu", response_model=UiuNoticesResponse)
-async def uiu_notices(page: Annotated[int, Query(ge=1, le=500)] = 1):
+async def uiu_notices(page: Annotated[int, Query(ge=1, le=_MAX_NOTICE_PAGE)] = 1):
     try:
         return await _notices_cache.get(
             f"notices page {page}", lambda: _fetch_notices(page))

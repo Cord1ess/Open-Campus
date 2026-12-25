@@ -100,16 +100,21 @@ async def test_notice_board_page_bounds(anon, site, page):
     assert not site.log
 
 
-async def test_notice_board_repeats_neither_failures_nor_hoards_pages(anon, site, monkeypatch):
-    monkeypatch.setattr(calendar._notice_fetches, "_max", 10_000)
+async def test_notice_board_does_not_repeat_failures(anon, site):
     site.down = True
     for _ in range(20):
         await anon.get("/calendar/notices/uiu?page=77")
     assert len(site.log) == 1
-    site.down = False
-    for page in range(100, 200):
+
+
+async def test_no_visitor_can_take_the_first_page_from_the_others(anon, site):
+    for page in range(2, 120):  # uses up the allowance, then fails
         await anon.get(f"/calendar/notices/uiu?page={page}")
-    assert len(calendar._notices_cache._entries) == 50
+    assert (await anon.get("/calendar/notices/uiu")).status_code == 200
+    for page in range(120, 501):
+        await anon.get(f"/calendar/notices/uiu?page={page}")
+    site.down = True
+    assert (await anon.get("/calendar/notices/uiu")).status_code == 200  # still cached
 
 
 async def test_oversized_source_page_is_refused(anon, site, monkeypatch):
@@ -139,7 +144,7 @@ async def test_maintenance_page_does_not_replace_a_good_calendar(anon, site):
 async def test_walking_the_notice_board_does_not_flood_the_source(anon, site):
     codes = [
         (await anon.get(f"/calendar/notices/uiu?page={page}")).status_code
-        for page in range(1, 41)
+        for page in range(2, 42)
     ]
     assert codes == [200] * 30 + [502] * 10
     assert len(site.log) == 30

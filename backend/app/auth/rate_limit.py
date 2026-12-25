@@ -42,6 +42,11 @@ class SlidingWindowLimiter:
         hits.append(now)
         return True
 
+    def is_full(self, key: str) -> bool:
+        """Whether [key] has used up its window. Records nothing."""
+        cutoff = time.monotonic() - self._window
+        return sum(hit >= cutoff for hit in self._hits.get(key, ())) >= self._max
+
     def forget(self, key: str) -> None:
         """Take back the latest event for [key]."""
         hits = self._hits.get(key)

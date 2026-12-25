@@ -89,15 +89,15 @@ a copy of your records.
 
 ## Privacy First
 
-Open Campus is built so that there is, quite literally, **nothing to leak**.
+Open Campus is built to hold **as little as possible, for as short as possible**.
 
 | Guarantee | How it is enforced |
 |-----------|--------------------|
-| Our server never stores your password | It is used once to log into UCAM, then discarded. Only the short-lived UCAM session cookie is held in memory while you are active. |
+| Our server never stores your password | It is used once to log into UCAM, then discarded. Only the UCAM session cookie is held in memory, until you log out or for about an hour. |
 | Saving it on your phone is your choice | The Android app can remember your login for 30 days in the phone's encrypted storage, only if you tick "Keep me signed in". The web app never saves it; your browser's own password manager can. |
 | No database, no student records | The backend is stateless. There is no persistence layer of any kind for user data. |
-| Everything is live | Each screen is fetched fresh from your own UCAM session and forgotten after it is returned. |
-| You see only your own data | UCAM authorizes every request by your own session. The backend never trusts a client-supplied identity, it reads your ID from the authenticated page itself. |
+| Nothing is written to disk | Pages are read from your own UCAM session. The little the server reuses, such as marks already read, stays in memory with that session and goes when it ends. |
+| You see only your own data | Every request goes through your own UCAM session. The backend never trusts a client-supplied identity, it reads your ID from the authenticated page itself. |
 | On-device cache, cleared on logout | The app keeps your last view on your own device only, so it launches instantly. Logging out wipes it. |
 | Good-citizen behaviour toward UCAM | Humane request pacing and login rate limiting, so the proxy never floods the university's servers. |
 
@@ -160,7 +160,7 @@ what the server does and does not keep, and the app surfaces it to you in the UI
   App updates the UI and refreshes the on-device cache
         |
         v
-  Server forgets everything. Nothing is persisted.
+  Server forgets the session on logout or after about an hour. Nothing is persisted.
 ```
 
 The brittle coupling to UCAM's markup lives entirely in one backend module, so if
@@ -179,9 +179,9 @@ apps keep working off cache in the meantime.
    +-- caches the last view on YOUR device only (cleared on logout)
 ```
 
-- **Stateless proxy.** The backend logs into UCAM on your behalf, holds only the
-  in-memory session cookie while you are active, and returns clean JSON. It keeps
-  no database and no copy of your data.
+- **Stateless proxy.** The backend logs into UCAM on your behalf, holds the
+  session in memory until you log out or for about an hour, and returns clean JSON.
+  It has no database and writes none of your data to disk.
 - **Own-credentials, own-data.** Your trusted identity (roll) is read from the
   authenticated UCAM landing page, never from client input, so you can only ever
   see your own records.
@@ -199,7 +199,7 @@ apps keep working off cache in the meantime.
 | Design | Material 3 Expressive, custom design tokens (Google Sans Flex, semantic colour palette, shared components) |
 | Backend | Python, FastAPI, httpx, selectolax |
 | Auth | Signed app token (JWT), in-memory UCAM session, no server-side password storage |
-| Storage | None server side. On-device cache via shared_preferences; token in secure storage |
+| Storage | None server side. On-device cache via shared_preferences; token in secure storage (Android) or for the browser tab only (web) |
 | Web renderer | WebAssembly (skwasm) with a dart2js / CanvasKit fallback |
 | Hosting | GitHub Pages (web), Docker-portable backend (free tier or a small VPS) |
 | CI/CD | GitHub Actions (test gate, web deploy, backend keep-alive) |

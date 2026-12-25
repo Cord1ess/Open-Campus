@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/core/auth/credential_store.dart';
 import 'package:open_campus/core/auth/session_state.dart';
+import 'package:open_campus/core/auth/token_storage.dart';
 import 'package:open_campus/core/providers.dart';
 import 'package:open_campus/features/auth/auth_controller.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
@@ -13,6 +14,12 @@ import 'package:open_campus/shared/secret_value.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_backend.dart';
+
+class _UnreadableToken extends TokenStorage {
+  @override
+  Future<({String token, String? account})?> read() async =>
+      throw StateError('damaged keystore entry');
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -147,6 +154,23 @@ void main() {
       expect(prefs.containsKey('oc_v2_shared_section_catalog'), isTrue,
           reason: 'public data may stay');
     });
+
+    for (final during in [true, false]) {
+      test(
+          'forgets a remembered student '
+          '${during ? 'during' : 'after'} an expiry sign-out', () async {
+        final c = await start();
+        await auth(c).login('A', 'pw', remember: true);
+        await homeName(c);
+        final ended = auth(c).sessionEnded();
+        if (!during) await ended;
+        await auth(c).logout();
+        await ended;
+        expect(c.read(authControllerProvider), isA<AuthSignedOut>());
+        expect(await c.read(credentialStoreProvider).read(), isNull);
+        expect(await studentKeys(), isEmpty);
+      });
+    }
 
     test('revokes the token it had, exactly once', () async {
       final c = await start();
@@ -328,6 +352,16 @@ void main() {
           .read(key: 'oc_saved_credentials'))!) as Map;
       final expiry = DateTime.fromMillisecondsSinceEpoch(saved['exp'] as int);
       expect(expiry.difference(DateTime.now()).inDays, lessThanOrEqualTo(3));
+    });
+
+    test('replaces a stored token that can not be read', () async {
+      setStorage(prefs: cachedHome('A'), secure: savedLogin('A'));
+      final c = await start(overrides: [
+        tokenStorageProvider.overrideWithValue(_UnreadableToken())
+      ]);
+      expect(await homeName(c), isNotNull);
+      expect(c.read(authControllerProvider), isA<AuthSignedIn>());
+      expect(backend.logins, 1);
     });
 
     test('an expired one is not used', () async {

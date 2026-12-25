@@ -135,6 +135,36 @@ void main() {
     expect(find.text('item 99'), findsOneWidget);
   });
 
+  testWidgets('a list keeps the reader\'s place unless its contents change',
+      (tester) async {
+    Future<int> built(int count, String query) async {
+      await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: LazyColumn(
+              itemCount: count,
+              contents: query,
+              itemBuilder: (_, i) =>
+                  SizedBox(height: 100, child: Text('item $i')),
+            ),
+          ),
+        ),
+      ));
+      return find.byType(Text).evaluate().length;
+    }
+
+    await built(100, 'a');
+    for (var i = 0; i < 10; i++) {
+      await tester.drag(
+          find.byType(SingleChildScrollView), const Offset(0, -500));
+      await settle(tester, 2);
+    }
+    final before = find.byType(Text).evaluate().length;
+    expect(before, greaterThan(40));
+    expect(await built(99, 'a'), before);
+    expect(await built(99, 'b'), lessThan(20));
+  });
+
   testWidgets('collapsing a long list never strands the items below',
       (tester) async {
     await tester.pumpWidget(MaterialApp(

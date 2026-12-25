@@ -1,8 +1,8 @@
 """Transparency route.
 
-The backend is stateless — there are no per-user settings to store and no sync
-toggle, because we store nothing. This endpoint exists purely to state, in plain
-language, exactly what we do and don't keep. The app surfaces this to the user.
+There are no per-user settings and there is no sync toggle, because nothing is written
+to disk. This endpoint exists purely to state, in plain language, exactly what we do
+and don't keep. The app surfaces this to the user.
 """
 from __future__ import annotations
 
@@ -17,11 +17,11 @@ _WE_DO_NOT_STORE = [
     "We do NOT keep a database of students or their records.",
 ]
 _HOW_IT_WORKS = (
-    "Everything is fetched live from your own UCAM account each time you view it, "
-    "then shown to you and forgotten by our server. The app keeps your last view on "
-    "your own device so it loads instantly; logging out clears it. Our server is "
-    "stateless — it holds only your live session in memory while you're using it, "
-    "and that ends when you log out or it expires."
+    "Everything comes from your own UCAM account. The app keeps your last view on "
+    "your own device so it loads instantly, and refreshes it from UCAM; logging out "
+    "clears it. Our server holds your live UCAM session, and a few things already read "
+    "with it such as marks, only in memory. That ends when you log out, or after about "
+    "an hour, and is never written to disk."
 )
 
 

@@ -54,6 +54,7 @@ class AuthController extends StateNotifier<AuthState> {
   DateTime? _renewedAt;
   DateTime? _nextRenewal;
   Future<void>? _signingOut;
+  bool _forgetting = false;
 
   /// Restore the session on app start. Never throws: a storage failure lands
   /// the user on the login screen.
@@ -66,7 +67,7 @@ class AuthController extends StateNotifier<AuthState> {
     try {
       final cache = _ref.read(localCacheProvider);
       final saved = await _ref.read(credentialStoreProvider).read();
-      final stored = await _ref.read(tokenStorageProvider).read();
+      final stored = await _storedToken();
       // A token of anyone but the remembered student isn't theirs to use.
       final token =
           saved == null || stored?.account == saved.id ? stored?.token : null;
@@ -89,6 +90,15 @@ class AuthController extends StateNotifier<AuthState> {
       }
     } catch (_) {
       state = const AuthSignedOut();
+    }
+  }
+
+  /// An unreadable token is as good as none: the saved login can replace it.
+  Future<({String token, String? account})?> _storedToken() async {
+    try {
+      return await _ref.read(tokenStorageProvider).read();
+    } catch (_) {
+      return null;
     }
   }
 
@@ -240,10 +250,18 @@ class AuthController extends StateNotifier<AuthState> {
   /// told in the background. Concurrent calls share one run.
   ///
   /// With [forget] everything about the student is wiped. Otherwise someone who
-  /// chose to be remembered keeps the saved login and the data behind it.
+  /// chose to be remembered keeps the saved login and the data behind it, so a
+  /// request to forget is carried out even during or after such a sign-out.
   Future<void> _signOut({String? message, bool forget = false}) {
-    if (state is AuthSignedOut) return Future.value();
-    return _signingOut ??=
+    final running = _signingOut;
+    if (running != null) {
+      return forget && !_forgetting
+          ? running.then((_) => _signOut(message: message, forget: true))
+          : running;
+    }
+    if (state is AuthSignedOut && !forget) return Future.value();
+    _forgetting = forget;
+    return _signingOut =
         _doSignOut(message, forget).whenComplete(() => _signingOut = null);
   }
 

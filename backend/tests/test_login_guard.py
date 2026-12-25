@@ -41,6 +41,14 @@ async def test_success_and_outages_do_not_count(ucam, anon):
     assert not any(login_guard.address_limiter._hits.values())
 
 
+@pytest.mark.parametrize("spelling", [
+    "\uff10112330000", "0112330\u200b000", "0112330000\x00", "01123 30000", "  "])
+async def test_other_spellings_of_an_id_never_reach_ucam(ucam, anon, spelling):
+    ucam.reset_log()
+    assert (await _login(anon, spelling)).status_code == 401
+    assert ucam.calls == 0
+
+
 async def test_parallel_guesses_cannot_outrun_the_limit(ucam, anon, monkeypatch):
     monkeypatch.setattr(login_guard, "_slots", asyncio.Semaphore(8))
     ucam.latency = 0.01
@@ -50,7 +58,30 @@ async def test_parallel_guesses_cannot_outrun_the_limit(ucam, anon, monkeypatch)
     assert codes.count(429) == 25
 
 
-async def test_many_ids_from_one_address_are_limited_in_the_end(ucam, anon):
+async def test_nobody_can_lock_out_everyone_behind_an_unknown_proxy(ucam, anon):
+    for i in range(110):
+        assert (await _login(anon, f"id{i}", "wrong")).status_code == 401
+    assert (await _login(anon)).status_code == 200
+
+
+async def test_a_rush_of_valid_logins_from_one_address_is_served(ucam, anon, monkeypatch):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+    monkeypatch.setattr(login_guard, "_slots", asyncio.Semaphore(8))
+    results = await asyncio.gather(*(_login(anon, f"id{i}") for i in range(150)))
+    assert {r.status_code for r in results} == {200}
+
+
+async def test_queued_guesses_barely_overrun_the_address_limit(ucam, anon, monkeypatch):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
+    monkeypatch.setattr(login_guard, "_slots", asyncio.Semaphore(8))
+    codes = [r.status_code for r in await asyncio.gather(
+        *(_login(anon, f"id{i}", "wrong") for i in range(150)))]
+    assert 100 <= codes.count(401) <= 107
+    assert codes.count(401) + codes.count(429) == 150
+
+
+async def test_many_ids_from_one_address_are_limited_in_the_end(ucam, anon, monkeypatch):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
     codes = [(await _login(anon, f"id{i}", "wrong")).status_code for i in range(101)]
     assert codes == [401] * 100 + [429]
     # Being refused by address leaves that ID's own allowance untouched.

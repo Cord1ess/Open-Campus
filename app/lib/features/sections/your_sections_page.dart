@@ -48,7 +48,8 @@ class _YourSectionsPageState extends ConsumerState<YourSectionsPage> {
 
     return PageScaffold(
       title: 'Section Selection',
-      onRefresh: () => ref.refreshAll([sectionCatalogProvider]),
+      onRefresh: () =>
+          ref.refreshAll([sectionCatalogProvider, advisingProvider]),
       floatingActionButton: catalog == null
           ? null
           : FloatingActionButton.extended(
@@ -65,6 +66,9 @@ class _YourSectionsPageState extends ConsumerState<YourSectionsPage> {
           catalog: catalog,
           advising: advising.dataOrNull,
           advisingLoading: advising is ResLoading,
+          advisingError:
+              advising is ResError<AdvisingData> ? advising.message : null,
+          onRetryAdvising: () => ref.refreshAll([advisingProvider]),
           showAll: _showAll,
           search: _search,
           onToggleShowAll: (v) => setState(() => _showAll = v),
@@ -79,6 +83,8 @@ class _Content extends StatelessWidget {
   final SectionCatalogData catalog;
   final AdvisingData? advising;
   final bool advisingLoading;
+  final String? advisingError;
+  final VoidCallback onRetryAdvising;
   final bool showAll;
   final TextEditingController search;
   final ValueChanged<bool> onToggleShowAll;
@@ -88,6 +94,8 @@ class _Content extends StatelessWidget {
     required this.catalog,
     required this.advising,
     required this.advisingLoading,
+    required this.advisingError,
+    required this.onRetryAdvising,
     required this.showAll,
     required this.search,
     required this.onToggleShowAll,
@@ -110,7 +118,7 @@ class _Content extends StatelessWidget {
         missing.add(c.title ?? code);
       }
     }
-    final noPreAdvise = (advising?.taken ?? const []).isEmpty;
+    final noPreAdvise = advising != null && advising!.taken.isEmpty;
     final query = search.text.trim().toUpperCase();
     final trimester = catalog.trimester;
 
@@ -134,8 +142,7 @@ class _Content extends StatelessWidget {
                 onChanged: onToggleShowAll,
                 options: [
                   SegmentOption(false, 'My courses (${myCourses.length})',
-                      icon: AppIcons.profile,
-                      enabled: !(noPreAdvise && !advisingLoading)),
+                      icon: AppIcons.profile, enabled: !noPreAdvise),
                   SegmentOption(true, 'All (${catalog.courses.length})',
                       icon: AppIcons.course),
                 ],
@@ -172,20 +179,28 @@ class _Content extends StatelessWidget {
                 showAll ? (query.isEmpty ? 'subjects' : 'hits') : 'mine'),
             child: showAll
                 ? _AllCoursesBrowser(catalog: catalog, query: query)
-                : advisingLoading && myCourses.isEmpty
-                    ? const LoadingState(
-                        label: 'Loading your pre-advised courses…')
-                    : noPreAdvise
-                        ? EmptyState(
-                            icon: AppIcons.advising,
-                            title: 'No pre-advised courses yet',
-                            message: 'Pre-advise your courses on UCAM first '
-                                '(mark them Taken). They’ll show here with '
-                                'their sections. Or browse all courses.',
-                            actionLabel: 'Browse all courses',
-                            onAction: () => onToggleShowAll(true),
-                          )
-                        : _MyCoursesList(myCourses: myCourses, query: query),
+                : advisingError != null
+                    ? ErrorState(
+                        title: 'Couldn’t load your pre-advised courses',
+                        message: advisingError,
+                        onRetry: onRetryAdvising,
+                      )
+                    : advisingLoading
+                        ? const LoadingState(
+                            label: 'Loading your pre-advised courses…')
+                        : noPreAdvise
+                            ? EmptyState(
+                                icon: AppIcons.advising,
+                                title: 'No pre-advised courses yet',
+                                message:
+                                    'Pre-advise your courses on UCAM first '
+                                    '(mark them Taken). They’ll show here with '
+                                    'their sections. Or browse all courses.',
+                                actionLabel: 'Browse all courses',
+                                onAction: () => onToggleShowAll(true),
+                              )
+                            : _MyCoursesList(
+                                myCourses: myCourses, query: query),
           ),
         ),
         if (!showAll && missing.isNotEmpty)
@@ -258,6 +273,7 @@ class _AllCoursesBrowser extends StatelessWidget {
           LazyGrid(
             spacing: Spacing.xl,
             runSpacing: Spacing.xl,
+            contents: query,
             itemCount: math.min(hits.length, _maxHits),
             itemBuilder: (_, i) => CourseSectionsCard(course: hits[i]),
           ),

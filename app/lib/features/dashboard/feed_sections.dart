@@ -37,7 +37,9 @@ class UpcomingSection extends ConsumerWidget {
             ListRow(
               leading: DateTile(e),
               title: e.title,
-              subtitle: relativeDay(daysBetween(today, e.date)),
+              subtitle: e.date.isBefore(today)
+                  ? 'Ongoing'
+                  : relativeDay(daysBetween(today, e.date)),
               onTap: openCalendar,
             ),
         ],

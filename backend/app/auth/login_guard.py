@@ -2,14 +2,16 @@
 
 Only rejected credentials count, in two windows: a strict one per student ID, and a
 loose one per client address. The address window has to be loose because many
-students can share one address (a campus network, or our own proxy while
-OC_TRUSTED_PROXY_HOPS is unset), and one person's typos must not lock out the rest.
+students can share one address (a campus network), and one person's typos must not
+lock out the rest. It is off while OC_TRUSTED_PROXY_HOPS is unset: everyone may then
+look like one address, and anybody could lock all students out with wrong logins.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import hmac
+import re
 from contextlib import asynccontextmanager
 
 from fastapi import HTTPException, status
@@ -26,40 +28,58 @@ MAX_CONCURRENT_LOGINS = 8
 _MAX_WAIT_SECONDS = 30
 _slots = asyncio.Semaphore(MAX_CONCURRENT_LOGINS)
 
+_ID_RE = re.compile(r"[A-Za-z0-9._@-]{1,64}")
+
+
+def clean_student_id(typed: str) -> str | None:
+    """The ID as it is counted and sent to UCAM, or None if it can't be one. Look-alike
+    spellings (full-width digits, invisible characters) are refused, since each would
+    get its own allowance of guesses."""
+    student_id = typed.strip()
+    return student_id if _ID_RE.fullmatch(student_id) else None
+
 
 def _account_key(student_id: str) -> str:
     """An opaque key, so the limiter never holds student IDs."""
-    normalised = student_id.strip().casefold().encode()
+    normalised = student_id.casefold().encode()
     return hmac.new(settings.session_secret.encode(), normalised, hashlib.sha256).hexdigest()
 
 
 @asynccontextmanager
 async def login_attempt(student_id: str, address: str):
-    """Wrap one upstream login. Raises 429 when either window is full.
+    """Wrap one upstream login of a clean_student_id(). Raises 429 when either window
+    is full.
 
-    The attempt is counted up front, so parallel guesses can't slip through before
-    the first one fails, and taken back unless UCAM rejects the credentials."""
+    For the ID the attempt is counted up front, so parallel guesses can't slip through
+    before the first one fails, and taken back unless UCAM rejects the credentials. For
+    the address only rejections are counted, so a rush of valid logins from one campus
+    network is never refused; the few already in a slot may overrun the limit."""
     account = _account_key(student_id)
     if not account_limiter.check(account):
         raise too_many_requests(
             account_limiter, account,
             "Too many failed attempts for this ID. Please wait a few minutes and try again.")
-    if not address_limiter.check(address):
-        account_limiter.forget(account)
-        raise too_many_requests(
-            address_limiter, address,
-            "Too many login attempts. Please wait a few minutes and try again.")
     rejected = False
     try:
+        _check_address(address)  # don't even queue
         async with _slot():
+            _check_address(address)  # may have filled up while queued
             yield
     except UcamLoginError:
         rejected = True
+        if settings.trusted_proxy_hops:
+            address_limiter.check(address)
         raise
     finally:
         if not rejected:
             account_limiter.forget(account)
-            address_limiter.forget(address)
+
+
+def _check_address(address: str) -> None:
+    if settings.trusted_proxy_hops and address_limiter.is_full(address):
+        raise too_many_requests(
+            address_limiter, address,
+            "Too many login attempts. Please wait a few minutes and try again.")
 
 
 @asynccontextmanager
