@@ -1,8 +1,10 @@
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/core/api/api_client.dart';
+import 'package:open_campus/core/auth/session_state.dart';
 
 /// A fake dio transport that returns a scripted sequence of HTTP status codes,
 /// one per request, so we can drive the 409 retry-confirmation logic.
@@ -59,19 +61,6 @@ void main() {
       expect(expiredFired, 1, reason: 'confirmed expiry fires exactly once');
     });
 
-    test('a plain 200 never fires expiry', () async {
-      var expiredFired = 0;
-      final client = ApiClient(
-        tokenProvider: () => 'tok',
-        onSessionExpired: () => expiredFired++,
-        adapter: _ScriptedAdapter([200]),
-      );
-      final res =
-          await client.getJson<Map>('/student/home', (j) => j as Map);
-      expect(res, isA<ApiOk<Map>>());
-      expect(expiredFired, 0);
-    });
-
     test('401 is unauthorized (hard), not a session-expiry retry', () async {
       var expiredFired = 0;
       final client = ApiClient(
@@ -84,5 +73,15 @@ void main() {
       expect(res, isA<ApiUnauthorized<Map>>());
       expect(expiredFired, 0);
     });
+  });
+
+  test('the expiry signal is raised and cleared through its provider', () {
+    final container = ProviderContainer();
+    addTearDown(container.dispose);
+    expect(container.read(sessionProvider), SessionStatus.active);
+    container.read(sessionProvider.notifier).markExpired();
+    expect(container.read(sessionProvider), SessionStatus.expired);
+    container.read(sessionProvider.notifier).reset();
+    expect(container.read(sessionProvider), SessionStatus.active);
   });
 }

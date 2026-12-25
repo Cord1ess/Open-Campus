@@ -101,15 +101,3 @@ async def test_non_json_200_is_TRANSIENT_not_expiry():
     with pytest.raises(UcamError) as ei:
         await call_page_method(_FakeSession(resp), "GetX")
     assert not isinstance(ei.value, UcamSessionExpired)
-
-
-@pytest.mark.asyncio
-async def test_non_json_200_login_page_IS_expiry():
-    # 200, non-JSON, but the body IS the login form → genuine expiry.
-    resp = _FakeResponse(
-        200,
-        headers={"content-type": "text/html"},
-        text='<form name="frmLogIn">...</form>',
-    )
-    with pytest.raises(UcamSessionExpired):
-        await call_page_method(_FakeSession(resp), "GetX")

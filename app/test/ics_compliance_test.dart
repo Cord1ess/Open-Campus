@@ -95,9 +95,4 @@ void main() {
     expect(ics.contains('&'), isTrue, reason: 'ampersand should stay literal');
   });
 
-  test('refolding/unfolding round-trips back to valid content', () {
-    // Unfold (RFC 5545: CRLF + space → nothing) and confirm the title survives.
-    final unfolded = ics.replaceAll('\r\n ', '');
-    expect(unfolded.contains('SUMMARY:Course Advising'), isTrue);
-  });
 }

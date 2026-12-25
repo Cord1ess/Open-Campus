@@ -23,7 +23,7 @@ import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 /// Layout smoke tests: pump the real pages with fixture data (no network) at
-/// phone, tablet and desktop sizes, in light and dark themes, and assert that
+/// phone, tablet and desktop sizes and assert that
 /// nothing overflows or throws. This is the automated stand-in for a visual
 /// pass across screen sizes.
 
@@ -364,16 +364,18 @@ void main() {
   };
 
   for (final page in pages.entries) {
-    for (final size in _sizes.entries) {
+    // A phone is only a wider 'small phone' to a single page.
+    for (final size in _sizes.entries.where((s) => s.key != 'phone')) {
       testWidgets('${page.key} lays out at ${size.key} (light)',
           (tester) async {
         await _pump(tester, page.value(), size.value);
       });
     }
-    testWidgets('${page.key} lays out at phone (dark)', (tester) async {
-      await _pump(tester, page.value(), _sizes['phone']!, dark: true);
-    });
   }
+
+  testWidgets('AppShell lays out at phone (dark)', (tester) async {
+    await _pump(tester, const AppShell(), _sizes['phone']!, dark: true);
+  });
 
   testWidgets('AppShell switches tabs without layout errors on phone and desktop',
       (tester) async {

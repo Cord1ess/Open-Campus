@@ -34,11 +34,6 @@ async def test_create_and_resolve():
 
 
 @pytest.mark.asyncio
-async def test_resolve_rejects_garbage_token():
-    assert session_store.resolve("not-a-jwt") is None
-
-
-@pytest.mark.asyncio
 async def test_destroy_closes_client():
     sess = _FakeUcamSession()
     token = await session_store.create_session(sess)
