@@ -23,6 +23,16 @@ def test_cross_month_range():
     )
 
 
+def test_cross_year_range_without_a_first_year():
+    assert _parse_dates("Dec 29 - Jan 2, 2026") == ("2025-12-29", "2026-01-02")
+
+
+def test_impossible_date_is_rejected():
+    assert _parse_dates("Feb 30, 2026") == (None, None)
+    # A typo in the end date still leaves a usable start.
+    assert _parse_dates("Feb 28 - 30, 2026") == ("2026-02-28", "2026-02-28")
+
+
 def test_unparseable_returns_none():
     assert _parse_dates("Whenever") == (None, None)
 

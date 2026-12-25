@@ -3,16 +3,17 @@
 """
 from __future__ import annotations
 
-from app.ucam.endpoints.bill import _f, parse_bill
+from app.ucam.endpoints.bill import parse_bill
+from app.ucam.html import number
 
 
 def test_money_parse_handles_commas_and_signs():
-    assert _f("1,234.50") == 1234.5
-    assert _f("-25") == -25.0
-    assert _f("0") == 0.0
-    assert _f("") is None
-    assert _f(None) is None
-    assert _f("\xa0") is None
+    assert number("1,234.50") == 1234.5
+    assert number("-25") == -25.0
+    assert number("0") == 0.0
+    assert number("") is None
+    assert number(None) is None
+    assert number("\xa0") is None
 
 
 def _grid(rows: str) -> str:

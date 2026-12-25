@@ -6,19 +6,20 @@ UIU publishes its academic calendars as plain HTML tables on a PUBLIC page
 "Spring 2026 Trimester Undergraduate Programs [Revised]". The downloadable PDF
 is a scanned image (would need OCR), so we parse the HTML table instead — it's
 clean, structured, and always current.
-
-This data is public and identical for everyone, so — unlike student data — it's
-safe to fetch once and cache server-side with a TTL (see the router). When UIU
-posts a new calendar after a trimester, the next refresh picks it up
-automatically.
 """
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from datetime import date, datetime, timezone
 
-import httpx
 from selectolax.parser import HTMLParser
+
+from app.schemas.calendar import (
+    AcademicCalendar,
+    AcademicCalendarResponse,
+    CalendarEvent,
+)
+from app.ucam.http import public_client
 
 CALENDAR_URL = "https://www.uiu.ac.bd/academics/calendar/"
 
@@ -48,65 +49,39 @@ _RE_SINGLE = re.compile(r"([A-Za-z]{3,})\s+(\d{1,2}),?\s*(\d{4})")
 _RE_WS = re.compile(r"\s+")
 
 
-@dataclass
-class CalEvent:
-    date_text: str            # raw, e.g. "Jul 4 - 6, 2026"
-    day: str                  # e.g. "Sat-Mon"
-    event: str
-    start_date: str | None = None   # ISO yyyy-mm-dd (best effort)
-    end_date: str | None = None     # ISO; equals start for single-day
-
-
-@dataclass
-class Calendar:
-    title: str
-    term: str                 # e.g. "Spring 2026"
-    program: str              # e.g. "Undergraduate"
-    revised: bool = False
-    events: list[CalEvent] = field(default_factory=list)
-
-
-def _iso(year: int, month: int, day: int) -> str | None:
+def _date(year: int, month_name: str, day: str) -> date | None:
+    month = _MONTHS.get(month_name[:3].lower())
     try:
-        return f"{year:04d}-{month:02d}-{day:02d}"
-    except Exception:
+        return date(year, month, int(day)) if month else None
+    except ValueError:  # e.g. "Feb 30"
         return None
 
 
 def _parse_dates(text: str) -> tuple[str | None, str | None]:
-    """Parse UIU date strings into ISO start/end. Handles:
-      "Jul 6, 2026"            -> single day
-      "Jul 4 - 6, 2026"        -> range within a month
-      "Feb 23 - 25, 2026"      -> range within a month
-      "Dec 29, 2025 - Jan 2, 2026" -> cross-month range (best effort)
-    Returns (start, end); end == start for a single day. (None, None) on failure.
-    """
+    """Parse UIU date strings into ISO (start, end):
+      "Jul 6, 2026"                 -> a single day (end == start)
+      "Jul 4 - 6, 2026"             -> a range within a month
+      "Dec 29, 2025 - Jan 2, 2026"  -> a range across months
+    (None, None) without a valid start date; an invalid end date counts as a single
+    day."""
     t = _RE_WS.sub(" ", text).strip()
-    # Cross-month: "Mon DD, YYYY - Mon DD, YYYY"
-    m = _RE_CROSS_MONTH.match(t)
-    if m:
-        m1 = _MONTHS.get(m.group(1)[:3].lower())
-        m2 = _MONTHS.get(m.group(4)[:3].lower())
-        y2 = int(m.group(6))
-        y1 = int(m.group(3)) if m.group(3) else y2
-        if m1 and m2:
-            return _iso(y1, m1, int(m.group(2))), _iso(y2, m2, int(m.group(5)))
-    # Same-month range: "Mon DD - DD, YYYY"
-    m = _RE_SAME_MONTH.match(t)
-    if m:
-        mo = _MONTHS.get(m.group(1)[:3].lower())
-        y = int(m.group(4))
-        if mo:
-            return _iso(y, mo, int(m.group(2))), _iso(y, mo, int(m.group(3)))
-    # Single day: "Mon DD, YYYY"
-    m = _RE_SINGLE.match(t)
-    if m:
-        mo = _MONTHS.get(m.group(1)[:3].lower())
-        y = int(m.group(3))
-        if mo:
-            iso = _iso(y, mo, int(m.group(2)))
-            return iso, iso
-    return None, None
+    start = end = None
+    if m := _RE_CROSS_MONTH.match(t):
+        month1, day1, year1, month2, day2, year2 = m.groups()
+        end = _date(int(year2), month2, day2)
+        start = _date(int(year1 or year2), month1, day1)
+        if start and end and start > end and not year1:
+            # "Dec 29 - Jan 2, 2026" starts in the previous year.
+            start = _date(int(year2) - 1, month1, day1)
+    elif m := _RE_SAME_MONTH.match(t):
+        month, day1, day2, year = m.groups()
+        start, end = _date(int(year), month, day1), _date(int(year), month, day2)
+    elif m := _RE_SINGLE.match(t):
+        month, day, year = m.groups()
+        start = end = _date(int(year), month, day)
+    if start is None:
+        return None, None
+    return start.isoformat(), (end or start).isoformat()
 
 
 def _title_for_table(html: str, table_start: int) -> str | None:
@@ -130,12 +105,12 @@ def _split_title(title: str) -> tuple[str, str, bool]:
     return term, program, revised
 
 
-def parse_calendars(html: str) -> list[Calendar]:
+def parse_calendars(html: str) -> list[AcademicCalendar]:
     doc = HTMLParser(html)
     tables = doc.css("table")
     # Map each parsed table to its raw position so we can find its title.
     table_starts = [m.start() for m in re.finditer(r"<table", html, re.I)]
-    calendars: list[Calendar] = []
+    calendars: list[AcademicCalendar] = []
 
     for idx, tbl in enumerate(tables):
         start = table_starts[idx] if idx < len(table_starts) else 0
@@ -144,7 +119,7 @@ def parse_calendars(html: str) -> list[Calendar]:
             continue  # not a calendar table (e.g. a layout table)
 
         term, program, revised = _split_title(raw_title)
-        events: list[CalEvent] = []
+        events: list[CalendarEvent] = []
         for row in tbl.css("tr"):
             cells = [c.text(separator=" ", strip=True) for c in row.css("td,th")]
             cells = [_RE_WS.sub(" ", c).strip() for c in cells if c.strip()]
@@ -152,17 +127,16 @@ def parse_calendars(html: str) -> list[Calendar]:
                 continue
             date_text, day, event = cells[0], cells[1], " ".join(cells[2:])
             start_iso, end_iso = _parse_dates(date_text)
-            # Skip header rows ("Date | Day | Event") and any row without a real
-            # date — a header has no parseable date and no digits.
+            # Skip the header row ("Date | Day | Event"): no date and no digits.
             if start_iso is None and not _DIGIT_RE.search(date_text):
                 continue
-            events.append(CalEvent(
+            events.append(CalendarEvent(
                 date_text=date_text, day=day, event=event,
                 start_date=start_iso, end_date=end_iso,
             ))
 
         if events:
-            calendars.append(Calendar(
+            calendars.append(AcademicCalendar(
                 title=raw_title, term=term, program=program,
                 revised=revised, events=events,
             ))
@@ -170,10 +144,10 @@ def parse_calendars(html: str) -> list[Calendar]:
     return _dedupe(calendars)
 
 
-def _dedupe(cals: list[Calendar]) -> list[Calendar]:
+def _dedupe(cals: list[AcademicCalendar]) -> list[AcademicCalendar]:
     """Prefer a [Revised] calendar over its non-revised twin for the same
     term+program."""
-    best: dict[tuple[str, str], Calendar] = {}
+    best: dict[tuple[str, str], AcademicCalendar] = {}
     for c in cals:
         key = (c.term.lower(), c.program.lower())
         cur = best.get(key)
@@ -182,14 +156,11 @@ def _dedupe(cals: list[Calendar]) -> list[Calendar]:
     return list(best.values())
 
 
-async def fetch_calendars() -> list[Calendar]:
-    headers = {
-        "User-Agent": (
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-            "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
-        )
-    }
-    async with httpx.AsyncClient(timeout=30, follow_redirects=True) as client:
-        r = await client.get(CALENDAR_URL, headers=headers)
-        r.raise_for_status()
-        return parse_calendars(r.text)
+async def fetch_calendars() -> AcademicCalendarResponse:
+    resp = await public_client().get(CALENDAR_URL)
+    resp.raise_for_status()
+    calendars = parse_calendars(resp.text)
+    if not calendars:  # a maintenance page or a new layout, not "no calendar"
+        raise ValueError("no calendar found on the page")
+    return AcademicCalendarResponse(
+        calendars=calendars, fetched_at=datetime.now(timezone.utc).isoformat())

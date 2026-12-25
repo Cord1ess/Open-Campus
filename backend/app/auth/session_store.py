@@ -18,6 +18,7 @@ can't be shared across processes).
 from __future__ import annotations
 
 import asyncio
+import logging
 import secrets
 import time
 from dataclasses import dataclass
@@ -25,7 +26,9 @@ from dataclasses import dataclass
 import jwt
 
 from app.config import settings
-from app.ucam.client import UcamSession
+from app.ucam.session import UcamSession
+
+log = logging.getLogger("open_campus.session")
 
 _ALGORITHM = "HS256"
 
@@ -38,7 +41,6 @@ class _Entry:
 
 # session_id -> entry
 _sessions: dict[str, _Entry] = {}
-_lock = asyncio.Lock()
 
 
 def _ttl_seconds() -> float:
@@ -49,8 +51,7 @@ async def create_session(ucam_session: UcamSession) -> str:
     """Store the UCAM session; return a signed Open Campus JWT for the app."""
     session_id = secrets.token_urlsafe(24)
     expires_at = time.monotonic() + _ttl_seconds()
-    async with _lock:
-        _sessions[session_id] = _Entry(ucam_session, expires_at)
+    _sessions[session_id] = _Entry(ucam_session, expires_at)
 
     # JWT exp uses wall-clock; the store uses monotonic — both ~= ttl from now.
     now = int(time.time())
@@ -91,41 +92,38 @@ def resolve(token: str) -> UcamSession | None:
     return entry.session
 
 
-def roll_for(token: str) -> str | None:
-    session = resolve(token)
-    return session.roll if session else None
-
-
 async def destroy(token: str) -> None:
     """Log out: drop the UCAM session and close its client."""
     payload = _decode(token, verify_exp=False)  # allow logout of an expired token
     if not payload:
         return
-    session_id = payload.get("sub", "")
-    async with _lock:
-        entry = _sessions.pop(session_id, None)
+    entry = _sessions.pop(payload.get("sub", ""), None)
     if entry is not None:
-        await entry.session.aclose()
+        await _close([entry])
+
+
+async def _close(entries: list[_Entry]) -> None:
+    """Close the sessions' clients; one that fails must not leave the rest open."""
+    outcomes = await asyncio.gather(
+        *(e.session.aclose() for e in entries), return_exceptions=True)
+    for outcome in outcomes:
+        if isinstance(outcome, Exception):
+            log.warning("closing a session failed: %r", outcome)
 
 
 async def sweep_expired() -> int:
     """Evict and close all past-TTL sessions. Returns count evicted."""
     now = time.monotonic()
-    async with _lock:
-        expired = [sid for sid, e in _sessions.items() if e.expires_at <= now]
-        entries = [_sessions.pop(sid) for sid in expired]
-    for e in entries:
-        await e.session.aclose()
-    return len(entries)
+    expired = [sid for sid, e in _sessions.items() if e.expires_at <= now]
+    await _close([_sessions.pop(sid) for sid in expired])
+    return len(expired)
 
 
 async def close_all() -> None:
     """Close every session (app shutdown)."""
-    async with _lock:
-        entries = list(_sessions.values())
-        _sessions.clear()
-    for e in entries:
-        await e.session.aclose()
+    entries = list(_sessions.values())
+    _sessions.clear()
+    await _close(entries)
 
 
 async def run_sweeper(interval_seconds: float = 300.0) -> None:
@@ -135,5 +133,4 @@ async def run_sweeper(interval_seconds: float = 300.0) -> None:
         try:
             await sweep_expired()
         except Exception:  # never let the sweeper die silently-and-permanently
-            import logging
-            logging.getLogger("open_campus.session").exception("sweep failed")
+            log.exception("sweep failed")

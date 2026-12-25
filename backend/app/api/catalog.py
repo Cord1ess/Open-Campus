@@ -1,88 +1,93 @@
-"""Section catalog route — the shared, committed course/section catalog.
+"""Section catalog route: the shared, committed course/section catalog.
 
-Unlike per-student routes, this serves a STATIC file (backend/data/
-section_catalog.json) that is the same for every student and changes only when
-the maintainer rebuilds it (once per trimester via tools/build_catalog.py). So:
-no UCAM/ucamcloud call, no auth, no live data — just the public catalog of which
-sections exist, who teaches them, when, and how big they are.
-
-The file is loaded once and cached in memory; a small mtime check picks up a
-rebuilt file without a server restart (handy in local dev). If the file is
-missing (e.g. a fresh clone before the first capture), the route returns an
-empty catalog rather than erroring, so the app degrades gracefully.
-
-No auth is required for this route.
+Unlike the per-student routes, this serves a STATIC file (backend/data/
+section_catalog.json) that is the same for everyone and is rebuilt once per
+trimester. The file is validated and serialized once, then every request is
+answered from those bytes. A rebuilt file is picked up without a restart; a missing
+one yields an empty catalog, so the app degrades gracefully. No auth is required.
 """
 from __future__ import annotations
 
-import json
+import gzip
+import hashlib
 import logging
+from dataclasses import dataclass
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from app.auth.rate_limit import SlidingWindowLimiter
-from app.config import settings
+from app.auth.rate_limit import SlidingWindowLimiter, rate_limited
 from app.schemas.catalog import SectionCatalog
 
-router = APIRouter(prefix="/catalog", tags=["catalog"])
+_rate = SlidingWindowLimiter(max_events=60, window_seconds=60)
+router = APIRouter(
+    prefix="/catalog", tags=["catalog"], dependencies=[Depends(rate_limited(_rate))])
 log = logging.getLogger("open_campus.catalog")
 
-# backend/app/api/catalog.py -> backend/data/section_catalog.json
 _CATALOG_PATH = Path(__file__).resolve().parents[2] / "data" / "section_catalog.json"
 
-# Public + static, but cap per-IP so a client can't hammer the process.
-_rate = SlidingWindowLimiter(max_events=60, window_seconds=60)
 
-# In-memory cache keyed by the file's mtime, so a rebuilt file is picked up
-# without a restart but we don't re-read/parse on every request.
-_cache: SectionCatalog | None = None
-_cache_mtime: float | None = None
+@dataclass(frozen=True)
+class _Snapshot:
+    body: bytes
+    gzipped: bytes
+    etag: str
+    mtime: float | None  # None: there was no file
+
+    @classmethod
+    def of(cls, catalog: SectionCatalog, mtime: float | None) -> _Snapshot:
+        body = catalog.model_dump_json().encode()
+        # Weak, because the plain and gzipped representations share it.
+        etag = f'W/"{hashlib.sha256(body).hexdigest()[:16]}"'
+        return cls(body, gzip.compress(body, mtime=0), etag, mtime)
 
 
-def _client_ip(request: Request) -> str:
-    if settings.trust_forwarded_for:
-        xff = request.headers.get("x-forwarded-for")
-        if xff:
-            return xff.split(",")[0].strip()
-    return request.client.host if request.client else "unknown"
+_snapshot: _Snapshot | None = None
 
 
-def _load_catalog() -> SectionCatalog:
-    """Load (and memoize) the catalog, reloading only when the file changes."""
-    global _cache, _cache_mtime
+def _load_catalog() -> _Snapshot:
+    """The current snapshot, rebuilt only when the file changes."""
+    global _snapshot
     try:
         mtime = _CATALOG_PATH.stat().st_mtime
     except OSError:
-        # No catalog file yet (fresh clone / not captured) — serve empty.
-        if _cache is None:
-            _cache = SectionCatalog()
-        return _cache
-
-    if _cache is not None and _cache_mtime == mtime:
-        return _cache
-
+        mtime = None
+    if _snapshot is not None and mtime in (_snapshot.mtime, None):
+        return _snapshot
     try:
-        raw = json.loads(_CATALOG_PATH.read_text(encoding="utf-8"))
-        _cache = SectionCatalog.model_validate(raw)
-        _cache_mtime = mtime
-    except (json.JSONDecodeError, ValueError) as exc:
-        log.error("section_catalog.json is present but unreadable: %s", exc)
-        # Keep any previously good cache; otherwise fail loudly (bad deploy).
-        if _cache is not None:
-            return _cache
+        catalog = (
+            SectionCatalog.model_validate_json(_CATALOG_PATH.read_bytes())
+            if mtime is not None else SectionCatalog()
+        )
+    except (OSError, ValueError) as exc:
+        log.error("section_catalog.json is unreadable: %s", exc)
+        if _snapshot is not None:
+            return _snapshot
         raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Section catalog is misconfigured.",
         )
-    return _cache
+    _snapshot = _Snapshot.of(catalog, mtime)
+    return _snapshot
+
+
+def _matches(if_none_match: str | None, etag: str) -> bool:
+    tags = [t.strip() for t in (if_none_match or "").split(",")]
+    return "*" in tags or etag in tags or etag.removeprefix("W/") in tags
 
 
 @router.get("/sections", response_model=SectionCatalog)
-async def sections(request: Request) -> SectionCatalog:
-    if not _rate.check(_client_ip(request)):
-        raise HTTPException(
-            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Too many requests. Please slow down.",
-        )
-    return _load_catalog()
+async def sections(request: Request) -> Response:
+    snapshot = _load_catalog()
+    headers = {
+        "ETag": snapshot.etag,
+        "Cache-Control": "public, max-age=3600",
+        "Vary": "Accept-Encoding",
+    }
+    if _matches(request.headers.get("if-none-match"), snapshot.etag):
+        return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
+    body = snapshot.body
+    if "gzip" in request.headers.get("accept-encoding", ""):
+        body = snapshot.gzipped
+        headers["Content-Encoding"] = "gzip"
+    return Response(body, media_type="application/json", headers=headers)

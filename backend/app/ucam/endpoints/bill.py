@@ -1,20 +1,11 @@
-"""StudentGeneralBillV2.aspx — itemized bill, authoritative totals, and the
-online-payment gateways offered.
+"""StudentGeneralBillV2.aspx: itemized bill, totals and accepted payment methods.
 
-The summary input boxes carry UCAM's OWN computed totals as server-rendered
-`value` attributes (verified via a real-browser capture):
-  txtTotalFee, txtTotalDiscount, txtPaidAmount, txtBalance.
-We read those when present (they're the authoritative figures UCAM shows), and
-fall back to summing the grid rows if a field is missing. `balance` here comes
-straight from txtBalance (negative = advance / credit).
+The summary inputs (txtTotalFee, txtTotalDiscount, txtPaidAmount, txtBalance) carry
+UCAM's own computed totals, so they win over summing the grid. txtBalance is
+negative when the student is in credit.
 
-Grid ctl00_MainContainer_gvStudentBillView — 10 positional columns:
-  Sl | Fee Type | Course Code | Credit | Amount | Discount | Payment |
-  Trimester Name | Date | Remark
-
-The page also offers online payment via several gateways (bKash, Visa, Master,
-DBBL Nexus, AmEx). We surface the list of accepted methods for display only —
-the app deep-links to UCAM's own payment page rather than handling money itself.
+Grid gvStudentBillView columns:
+  Sl | Fee Type | Course Code | Credit | Amount | Discount | Payment | Trimester | Date | Remark
 """
 from __future__ import annotations
 
@@ -23,14 +14,16 @@ import re
 from selectolax.parser import HTMLParser
 
 from app.schemas.student import BillItem, BillResponse, PaymentMethod
-from app.ucam.client import UcamSession
+from app.ucam.endpoints.home import fetch_home
+from app.ucam.html import MAIN, attr_by_id, grid_rows, number
 from app.ucam.navigator import fetch_page
+from app.ucam.session import UcamSession
 
-_MC = "ctl00_MainContainer_"
 _PATH = "/Bill/StudentGeneralBillV2.aspx"
 
-# Gateway code (from the page's ShowGatewayModal(id,'code') calls) -> display name.
-# Verified from the rendered payment panel. Display-only; the app never submits.
+# Codes from the gateway buttons' ShowGatewayModal(id,'code') handlers. Display
+# only: the app links out to UCAM's own payment page.
+_GATEWAY_RE = re.compile(r"ShowGatewayModal\(\s*\d+\s*,\s*'([a-z]{2})'\s*\)")
 _GATEWAY_NAMES = {
     "bk": "bKash",
     "vs": "Visa",
@@ -40,97 +33,49 @@ _GATEWAY_NAMES = {
 }
 
 
-async def fetch_bill_html(session: UcamSession) -> str:
-    # Must use the live mmi-tokenized URL; a bare GET returns an empty shell.
-    return await fetch_page(session, _PATH)
+async def fetch_bill(session: UcamSession) -> BillResponse:
+    bill = parse_bill(await fetch_page(session, _PATH))
+    if bill.balance is None:
+        bill.balance = (await fetch_home(session)).current_balance
+    return bill
 
 
-def _f(s: str | None) -> float | None:
-    if not s:
-        return None
-    m = re.search(r"-?\d[\d,]*(?:\.\d+)?", s)
-    return float(m.group(0).replace(",", "")) if m else None
-
-
-def _input_value(tree: HTMLParser, node_id: str) -> float | None:
-    """Read a numeric <input>'s server-rendered `value` (UCAM's own total)."""
-    node = tree.css_first(f"#{node_id}")
-    if node is None:
-        return None
-    return _f(node.attributes.get("value"))
-
-
-def _parse_gateways(html: str) -> list[PaymentMethod]:
-    """The accepted online-payment methods, from the ShowGatewayModal(id,'code')
-    handlers on the gateway buttons. De-duplicated, in page order."""
-    out: list[PaymentMethod] = []
-    seen: set[str] = set()
-    for m in re.finditer(r"ShowGatewayModal\(\s*\d+\s*,\s*'([a-z]{2})'\s*\)", html):
-        code = m.group(1)
-        if code in seen:
-            continue
-        seen.add(code)
-        out.append(PaymentMethod(code=code, name=_GATEWAY_NAMES.get(code, code)))
-    return out
+def _clean(text: str) -> str | None:
+    return text if text not in ("", "\xa0", "-", "--") else None
 
 
 def parse_bill(html: str) -> BillResponse:
     tree = HTMLParser(html)
-    table = tree.css_first(f"#{_MC}gvStudentBillView")
-    items: list[BillItem] = []
-    if table is not None:
-        for tr in table.css("tr"):
-            cells = tr.css("td")
-            # The header row uses <th> (no <td>), so it's skipped naturally. Data
-            # rows have the 10 positional columns; tolerate EXTRA trailing columns
-            # (some UCAM configs append a hidden/action cell) by reading the first
-            # 10 rather than requiring exactly 10.
-            if len(cells) < 10:
-                continue
-            c = [x.text(strip=True) for x in cells[:10]]
+    items = [
+        BillItem(
+            fee_type=_clean(r[1]),
+            course_code=_clean(r[2]),
+            credit=number(r[3]),
+            amount=number(r[4]),
+            discount=number(r[5]),
+            payment=number(r[6]),
+            trimester=_clean(r[7]),
+            date=_clean(r[8]),
+            remark=_clean(r[9]),
+        )
+        for r in grid_rows(tree, f"{MAIN}gvStudentBillView")
+        if len(r) >= 10  # some UCAM configs append a hidden/action cell
+    ]
 
-            def _clean(v: str) -> str | None:
-                # Treat empty / non-breaking-space / lone-dash cells as absent.
-                return v if v not in ("", "\xa0", "-", "--") else None
+    def total(input_name: str, column: str) -> float | None:
+        shown = number(attr_by_id(tree, MAIN + input_name, "value"))
+        if shown is not None or not items:
+            return shown
+        return sum(getattr(item, column) or 0 for item in items)
 
-            items.append(
-                BillItem(
-                    fee_type=_clean(c[1]),
-                    course_code=_clean(c[2]),
-                    credit=_f(c[3]),
-                    amount=_f(c[4]),
-                    discount=_f(c[5]),
-                    payment=_f(c[6]),
-                    trimester=_clean(c[7]),
-                    date=_clean(c[8]),
-                    remark=_clean(c[9]),
-                )
-            )
-
-    # Prefer UCAM's own computed totals (the txt* fields); fall back to summing
-    # the grid when a field is absent. A legitimate zero stays 0.0, not None.
-    grid_billed = sum((i.amount or 0) for i in items) if items else None
-    grid_discount = sum((i.discount or 0) for i in items) if items else None
-    grid_paid = sum((i.payment or 0) for i in items) if items else None
-
-    total_billed = _input_value(tree, f"{_MC}txtTotalFee")
-    if total_billed is None:
-        total_billed = grid_billed
-    total_discount = _input_value(tree, f"{_MC}txtTotalDiscount")
-    if total_discount is None:
-        total_discount = grid_discount
-    total_paid = _input_value(tree, f"{_MC}txtPaidAmount")
-    if total_paid is None:
-        total_paid = grid_paid
-
-    # txtBalance is UCAM's authoritative current balance (negative = advance).
-    balance = _input_value(tree, f"{_MC}txtBalance")
-
+    codes = dict.fromkeys(_GATEWAY_RE.findall(html))  # unique, in page order
     return BillResponse(
-        total_billed=total_billed,
-        total_discount=total_discount,
-        total_paid=total_paid,
-        balance=balance,
+        total_billed=total("txtTotalFee", "amount"),
+        total_discount=total("txtTotalDiscount", "discount"),
+        total_paid=total("txtPaidAmount", "payment"),
+        balance=number(attr_by_id(tree, f"{MAIN}txtBalance", "value")),
         items=items,
-        payment_methods=_parse_gateways(html),
+        payment_methods=[
+            PaymentMethod(code=c, name=_GATEWAY_NAMES.get(c, c)) for c in codes
+        ],
     )

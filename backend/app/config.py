@@ -14,7 +14,7 @@ _DEV_SECRET_PLACEHOLDER = "CHANGE-ME-dev-only-secret"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="OC_", extra="ignore")
 
-    # --- UCAM target (verified, see docs/RECON.md) ---
+    # --- UCAM target ---
     ucam_base_url: str = "https://ucam.uiu.ac.bd"
     ucam_login_path: str = "/Security/Login.aspx"
     ucam_home_path: str = "/Security/StudentHome.aspx"

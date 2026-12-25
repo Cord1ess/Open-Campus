@@ -45,15 +45,49 @@ short key (`require_production_safety` in `config.py`).
 | GET | `/student/bill` | Fees, payments, waivers, dues. |
 | GET | `/student/course-history` | All courses, grades, credits. |
 | GET | `/student/advising` | Pre-advising data. |
-| GET | `/student/marks`, `/student/marks/trimesters` | Item-wise marks per course. |
+| GET | `/student/marks/trimesters` | Trimesters that have item-wise marks. |
+| GET | `/student/marks/courses?trimester=` | A trimester's courses. |
+| GET | `/student/marks/course?trimester=&course=` | One course's item-wise marks (`null` if none yet). |
 | GET | `/student/exam-routine` | Published exam routine links. |
-| GET | `/student/notices` | Notices. |
+| GET | `/student/notices` | The student's UCAM notices. |
 | GET | `/student/avatar` | Profile photo (proxied with the session). |
+| GET | `/calendar/academic` | UIU's public academic calendar (cached 6 h, no login). |
+| GET | `/calendar/notices/uiu?page=` | UIU's public notice board (cached 15 min, no login). |
+| GET | `/catalog/sections` | Shared section catalog (static file, gzip + ETag, no login). |
 | GET | `/transparency` | What the server does / doesn't store. |
 | GET | `/health`, `/disclaimer` | Meta. |
 
-All data is live. If the UCAM session expires, data routes return **409** so the
-app shows a gentle "tap to re-login" prompt instead of a hard logout.
+All student data is live. Data routes return **409** when the UCAM session has
+expired, so the app shows a gentle "tap to re-login" prompt instead of a hard logout,
+and **502** when the portal is unreachable or answers with something unusable; neither
+is ever reported as an empty 200.
+
+## Layout
+
+```
+app/
+  main.py            app wiring: routers, error handlers, middleware, lifespan
+  api/               routes; errors.py maps UCAM failures to 409/502
+  auth/              JWT <-> live session store, per-IP rate limiting
+  core/              TTL cache for public data, response compression
+  schemas/           response models (a contract with the Flutter app's models)
+  ucam/
+    session.py       a student's UCAM session; ucam_request(), the one paced and
+                     expiry-checked path for every authenticated request
+    login.py         the async-postback login
+    navigator.py     finds a page's tokenized URL through UCAM's menu
+    page_methods.py  JSON PageMethods
+    postback.py      WebForms postbacks
+    html.py          page-reading helpers
+    http.py          httpx client factories
+    endpoints/       one module per page: fetch + parse
+data/                the committed section catalog
+tests/               fake_ucam.py is an in-process portal the route tests run against
+```
+
+Requests on one session are serialized and spaced by
+`OC_PER_USER_MIN_INTERVAL_SECONDS`, so each extra UCAM call costs the student at least
+a second. `tests/test_upstream_calls.py` pins how many calls each endpoint makes.
 
 ## Tests
 
@@ -61,8 +95,8 @@ app shows a gentle "tap to re-login" prompt instead of a hard logout.
 .venv/Scripts/python -m pytest        # offline; no live UCAM needed
 ```
 
-Parsing tests use the exact JSON/HTML shapes from UCAM, so they double as a
-regression guard if the portal's format changes.
+Parsing tests use the JSON/HTML shapes seen on UCAM, and route tests run the whole
+app against a fake portal, including dead sessions and outages.
 
 ## Deploy to Render
 

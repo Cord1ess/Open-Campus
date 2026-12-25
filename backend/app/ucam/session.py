@@ -1,0 +1,166 @@
+"""A live UCAM session and the single path every authenticated request takes.
+
+`ucam_request` is the only place that talks to UCAM on behalf of a logged-in
+student: it applies the per-user pacing and decides whether a response means
+"fine", "session expired" or "portal trouble", so no endpoint can mistake the
+login page for an empty data page.
+"""
+from __future__ import annotations
+
+import asyncio
+import random
+import time
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from urllib.parse import urlparse
+
+import httpx
+
+from app.config import settings
+from app.schemas.student import CourseMarks, HomeSummary
+
+FIELD_USERNAME = "logMain$UserName"
+
+
+class UcamError(Exception):
+    """UCAM couldn't be reached or answered with something unusable."""
+
+
+class UcamStatusError(UcamError):
+    """UCAM answered with an HTTP error status (and it isn't a session expiry)."""
+
+    def __init__(self, message: str, status_code: int) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+class UcamLoginError(UcamError):
+    """UCAM rejected the credentials."""
+
+
+class UcamSessionExpired(UcamError):
+    """A previously-authenticated session is no longer valid; re-login needed."""
+
+
+@dataclass
+class NavState:
+    """What this session has learned about UCAM's menu (see navigator.py). Keys
+    are lower-cased page paths."""
+
+    urls: dict[str, str] = field(default_factory=dict)  # path -> mmi-tokenized URL
+    depth: dict[str, int] = field(default_factory=dict)  # link hops from the home page
+    visited: set[str] = field(default_factory=set)
+    missing_at: dict[str, float] = field(default_factory=dict)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+@dataclass
+class MarksState:
+    """Reusable form states of the cascading marks page (see endpoints/marks.py)
+    and what has been read from it so far."""
+
+    page_form: dict[str, str] | None = None  # form fields with nothing selected
+    trimester: str | None = None
+    trimester_form: dict[str, str] | None = None  # form fields with it selected
+    courses: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
+    marks: dict[tuple[str, str], CourseMarks] = field(default_factory=dict)
+    no_marks_at: dict[tuple[str, str], float] = field(default_factory=dict)
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+
+
+@dataclass
+class UcamSession:
+    """An authenticated UCAM session for a single student.
+
+    The password is NOT held: once login succeeds only the client's cookies
+    matter. `roll` is read from the authenticated landing page and is the trusted
+    identity for all data calls, never a client-supplied value.
+    """
+
+    client: httpx.AsyncClient
+    roll: str
+    landing_url: str
+    closed: bool = False
+
+    # Read off the home page whenever it is fetched (see endpoints/home.py).
+    program_id: int | None = None
+    photo_url: str | None = None
+    landing_home: HomeSummary | None = field(default=None, repr=False)
+    landed_at: float = field(default_factory=time.monotonic)
+
+    nav: NavState = field(default_factory=NavState, repr=False)
+    marks: MarksState = field(default_factory=MarksState, repr=False)
+
+    _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
+    _last_request_at: float = field(default=0.0, repr=False)
+
+    @asynccontextmanager
+    async def pacing(self):
+        """Hold the session's turn for one UCAM request: requests are serialized
+        and spaced at least `per_user_min_interval_seconds` apart (plus jitter),
+        however many the app fires at once."""
+        async with self._lock:
+            await self._wait_for_turn()
+            if self.closed:  # logged out or evicted while this call was queued
+                raise UcamSessionExpired("session was closed")
+            yield
+
+    async def _wait_for_turn(self) -> None:
+        if self.closed:
+            return
+        min_gap = settings.per_user_min_interval_seconds
+        target = min_gap * (1 + 0.4 * random.random())
+        now = time.monotonic()
+        elapsed = now - self._last_request_at
+        if self._last_request_at and elapsed < target:
+            await asyncio.sleep(target - elapsed)
+        self._last_request_at = time.monotonic()
+
+    async def aclose(self) -> None:
+        self.closed = True
+        await self.client.aclose()
+
+
+def looks_like_login_page(text: str) -> bool:
+    return 'name="frmLogIn"' in text or f'name="{FIELD_USERNAME}"' in text
+
+
+def is_login_url(url: str) -> bool:
+    """True if the URL's path is the login page (not merely a 'login' substring,
+    which legitimate URLs carry in their query string)."""
+    return urlparse(url).path.lower().endswith("login.aspx")
+
+
+def _bounced_to_login(resp: httpx.Response) -> bool:
+    if is_login_url(str(resp.url)):
+        return True
+    is_image = resp.headers.get("content-type", "").startswith("image/")
+    return not is_image and looks_like_login_page(resp.text)
+
+
+async def ucam_request(
+    session: UcamSession, method: str, url: str, **kwargs
+) -> httpx.Response:
+    """Send one paced request on the student's session and return a good response.
+
+    Raises UcamSessionExpired ONLY on positive evidence the session is dead
+    (401/403, or the login page came back). Anything else that isn't usable is a
+    transient UcamError: calling a hiccup an expiry would throw an active user
+    into a false re-login prompt.
+    """
+    # Never put the full URL in an error (it is logged): it carries nav tokens.
+    what = f"{method} {urlparse(url).path}"
+    try:
+        async with session.pacing():
+            resp = await session.client.request(method, url, **kwargs)
+    except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        raise UcamError(f"{what} failed: {type(exc).__name__}") from exc
+
+    status = resp.status_code
+    if status >= 500:
+        raise UcamStatusError(f"{what} returned HTTP {status}", status)
+    if status in (401, 403) or _bounced_to_login(resp):
+        raise UcamSessionExpired(f"{what}: session expired (HTTP {status})")
+    if status >= 400:
+        raise UcamStatusError(f"{what} returned HTTP {status}", status)
+    return resp

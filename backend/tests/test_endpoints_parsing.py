@@ -4,8 +4,12 @@ documentation of the upstream format.
 """
 from __future__ import annotations
 
-from app.ucam.endpoints.attendance import parse_attendance
-from app.ucam.endpoints.results import parse_results
+import pytest
+
+from app.schemas.student import CourseAttendance, SemesterResult
+from app.ucam.endpoints.notices import parse_notices
+from app.ucam.page_methods import parse_rows
+from app.ucam.session import UcamError
 
 # Real shapes from GetStudentResultSummary (values anonymized but structure exact).
 RESULTS_D = [
@@ -29,33 +33,35 @@ ATTENDANCE_D = [
 ]
 
 
-def test_parse_results_maps_fields():
-    out = parse_results(RESULTS_D)
-    assert len(out) == 2
-    fall = out[0]
-    assert fall.year == 2025
-    assert fall.semester == "Fall"
-    assert fall.gpa == 3.85
-    assert fall.cgpa == 3.29  # TranscriptCGPA -> cgpa
+def test_results_map_ucam_keys():
+    fall = parse_rows(SemesterResult, RESULTS_D)[0]
+    assert (fall.year, fall.semester, fall.gpa) == (2025, "Fall", 3.85)
+    assert fall.cgpa == 3.29  # TranscriptCGPA
 
 
-def test_parse_results_handles_empty():
-    assert parse_results([]) == []
-    assert parse_results(None) == []  # defensive
+def test_attendance_maps_ucam_keys():
+    cse = parse_rows(CourseAttendance, ATTENDANCE_D)[0]
+    assert (cse.course_code, cse.section) == ("CSE 3411", "A")
+    assert (cse.present, cse.total_held) == (21, 24)
 
 
-def test_parse_attendance_maps_and_computes_pct():
-    out = parse_attendance(ATTENDANCE_D)
-    assert len(out) == 2
-    cse = out[0]
-    assert cse.course_code == "CSE 3411"
-    assert cse.present == 21 and cse.total_held == 24
-    assert cse.attendance_pct == 87.5  # 21/24
-    perfect = out[1]
-    assert perfect.attendance_pct == 100.0
+@pytest.mark.parametrize("payload", [[], None, "", {}])
+def test_empty_payloads_are_empty_lists(payload):
+    assert parse_rows(SemesterResult, payload) == []
 
 
-def test_parse_attendance_zero_classes_no_divzero():
-    rows = [{"FormalCode": "X 100", "Title": "T", "SectionName": "A",
-             "AbsentCount": 0, "PresentCount": 0, "TotalClassHeld": 0, "RemainClass": 0}]
-    assert parse_attendance(rows)[0].attendance_pct == 0.0
+def test_a_malformed_row_is_skipped_without_logging_its_values(caplog):
+    rows = [{**RESULTS_D[0], "GPA": None, "Year": "secret"}, RESULTS_D[1]]
+    assert [r.semester for r in parse_rows(SemesterResult, rows)] == ["Summer"]
+    assert "GPA" in caplog.text
+    assert "secret" not in caplog.text
+
+
+def test_a_wholly_unknown_format_is_an_error_not_an_empty_list():
+    with pytest.raises(UcamError):
+        parse_rows(SemesterResult, [{"new": "format"}])
+
+
+@pytest.mark.parametrize("raw", ["", "  ", "not json", "[]", None])
+def test_notices_without_content(raw):
+    assert parse_notices(raw) == []

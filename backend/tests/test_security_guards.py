@@ -1,5 +1,5 @@
-"""Security-guard tests: SSRF host-pinning, PageMethod name/path injection
-guards, session-token tamper rejection, and rate-limiter bucket cleanup.
+"""Security-guard tests: SSRF host-pinning, PageMethod name injection
+guard, session-token tamper rejection, and rate-limiter bucket cleanup.
 
 All offline — no live UCAM. These lock down the guardrails that are easy to
 weaken accidentally.
@@ -13,7 +13,8 @@ import pytest
 from app.api.student import _is_ucam_url
 from app.auth import session_store
 from app.auth.rate_limit import SlidingWindowLimiter
-from app.ucam.client import UcamError
+from app.ucam.page_methods import call_page_method
+from app.ucam.session import UcamError
 
 
 # --- SSRF guard on the avatar proxy -----------------------------------------
@@ -39,27 +40,14 @@ def test_is_ucam_url_rejects_non_ucam(url):
     assert not _is_ucam_url(url)
 
 
-# --- PageMethod name/path injection guards ----------------------------------
+# --- PageMethod name injection guard ----------------------------------
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["Get Student", "../secret", "Get;drop", "1Bad"])
 async def test_call_page_method_rejects_bad_method(method):
     # No session needed — the guard runs before any network use.
     with pytest.raises(UcamError):
-        from app.ucam.client import call_page_method
-
-        await call_page_method(object(), method)  # type: ignore[arg-type]
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    "page", ["/etc/passwd", "/Security/Login.php", "no-leading-slash.aspx", "/a b.aspx"]
-)
-async def test_call_page_method_rejects_bad_page(page):
-    with pytest.raises(UcamError):
-        from app.ucam.client import call_page_method
-
-        await call_page_method(object(), "GetX", page_path=page)  # type: ignore[arg-type]
+        await call_page_method(object(), method, {})  # type: ignore[arg-type]
 
 
 # --- Session-token tamper rejection -----------------------------------------

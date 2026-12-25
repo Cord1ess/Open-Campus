@@ -6,10 +6,10 @@ from typing import Annotated
 from fastapi import Depends, Header, HTTPException, status
 
 from app.auth import session_store
-from app.ucam.client import UcamSession
+from app.ucam.session import UcamSession
 
 
-def bearer_token(
+async def bearer_token(
     authorization: Annotated[str | None, Header()] = None,
 ) -> str:
     """Extract the raw Bearer token, or 401. Used where we need the token itself

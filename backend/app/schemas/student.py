@@ -1,10 +1,7 @@
 """Pydantic response models for student data.
 
-Field shapes mirror exactly what UCAM's PageMethods return (verified from HAR),
-but renamed to clean, app-friendly names. The raw UCAM keys are mapped via alias.
-
-The backend is stateless — every response is live, so there's no freshness/sync
-metadata here. The Flutter app handles its own on-device last-view cache.
+PageMethod rows are mapped from UCAM's own keys via aliases. These shapes are a
+contract with the Flutter app's models.
 """
 from __future__ import annotations
 
@@ -33,10 +30,6 @@ class CourseAttendance(BaseModel):
     present: int = Field(alias="PresentCount")
     total_held: int = Field(alias="TotalClassHeld")
     remaining: int = Field(alias="RemainClass")
-
-    @property
-    def attendance_pct(self) -> float:
-        return round(100 * self.present / self.total_held, 1) if self.total_held else 0.0
 
     model_config = {"populate_by_name": True}
 
@@ -227,10 +220,6 @@ class CourseMarks(BaseModel):
         return bool(self.components) or self.total_obtained is not None
 
 
-class MarksResponse(BaseModel):
-    courses: list[CourseMarks] = []
-
-
 # --- Exam routine (links to published Google-Sheet routines, by program) ---
 
 class ExamRoutineLink(BaseModel):
@@ -240,39 +229,3 @@ class ExamRoutineLink(BaseModel):
 
 class ExamRoutineResponse(BaseModel):
     routines: list[ExamRoutineLink] = []
-
-
-# --- Academic calendar (public UIU page; shared, cached, not per-student) ---
-
-class CalendarEvent(BaseModel):
-    date_text: str                  # raw, e.g. "Jul 4 - 6, 2026"
-    day: str                        # e.g. "Sat-Mon"
-    event: str
-    start_date: str | None = None   # ISO yyyy-mm-dd
-    end_date: str | None = None     # ISO
-
-
-class AcademicCalendar(BaseModel):
-    title: str
-    term: str                       # e.g. "Spring 2026"
-    program: str                    # e.g. "Undergraduate"
-    revised: bool = False
-    events: list[CalendarEvent] = []
-
-
-class AcademicCalendarResponse(BaseModel):
-    calendars: list[AcademicCalendar] = []
-    fetched_at: str | None = None   # ISO timestamp of the server-side fetch
-
-
-class NoticeItem(BaseModel):
-    title: str
-    url: str
-    date_text: str | None = None
-
-
-class NoticesResponse(BaseModel):
-    notices: list[NoticeItem] = []
-    page: int = 1
-    total_pages: int = 1
-    fetched_at: str | None = None

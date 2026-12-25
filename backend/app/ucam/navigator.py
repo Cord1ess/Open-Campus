@@ -1,118 +1,133 @@
-"""UCAM page navigator — resolves a target .aspx page to its live, mmi-tokenized URL.
+"""UCAM page navigator: resolves an .aspx page to its live, mmi-tokenized URL.
 
-UCAM pages are reached with a per-navigation `mmi=<hex>` token in the query
-string. A bare GET of e.g. /Student/StudentCourseHistory.aspx WITHOUT the token
-returns an empty/non-data shell — which is why directly-fetched data pages came
-back blank. The token is handed out via the menu links: StudentHome links to the
-section *hubs* (BillHome, RegistrationHome…), and each hub links to its leaf
-pages. So we discover a page's URL by crawling those links breadth-first from the
-landing page, following at most a couple of hops.
-
-We cache the discovered map on the session so repeated fetches are cheap.
+UCAM pages are reached with an `mmi=<hex>` token in the query string; a bare GET
+of e.g. /Student/StudentCourseHistory.aspx returns an empty shell. The tokens are
+handed out by the menu links: the home page links to section hubs (BillHome,
+RegistrationHome, ...) and each hub links to its leaf pages. So we find a page by
+following those links breadth-first, remembering per session every link seen and
+every page visited, which means no menu page is fetched twice.
 """
 from __future__ import annotations
 
+import logging
 import re
+import time
 from urllib.parse import urljoin, urlparse
 
 from app.config import settings
-from app.ucam.client import (
+from app.ucam.session import (
     UcamSession,
     UcamSessionExpired,
-    _is_login_url,
-    _looks_like_login_page,
+    UcamStatusError,
+    ucam_request,
 )
 
-# href="...SomePage.aspx?mmi=abc123" — internal links carrying a nav token.
+log = logging.getLogger("open_campus.ucam")
+
+# href="...SomePage.aspx?mmi=abc123": internal links carrying a nav token.
 _LINK_RE = re.compile(r'href="([^"]*\.aspx\?mmi=[0-9a-fA-F]+)"', re.IGNORECASE)
 
-# How many link-hops to follow from the landing page when searching.
-_MAX_HOPS = 3
+# Pages up to this many links away from the home page are opened while searching.
+_MAX_DEPTH = 2
+
+# How long to remember that the menu doesn't offer a page, before looking again.
+_MISSING_TTL_SECONDS = 5 * 60
+
+# Links the crawl must never follow.
+_NEVER_FOLLOW = ("login.aspx", "logout.aspx")
 
 
-def _abs(base: str, href: str) -> str:
-    return urljoin(base, href.replace("&amp;", "&"))
+def _path(url: str) -> str:
+    return urlparse(url).path.lower()
 
 
-def _links(html: str, base_url: str) -> list[str]:
+def _section(path: str) -> str:
+    return path.split("/")[1]
+
+
+def record_links(session: UcamSession, html: str, page_url: str, *, depth: int = 0) -> None:
+    """Remember the menu links on a page (`depth` = its hops from the home page)
+    and mark the page as visited."""
+    nav = session.nav
+    nav.visited.add(_path(page_url))
     host = urlparse(settings.ucam_base_url).netloc
-    out = []
     for href in _LINK_RE.findall(html):
-        u = _abs(base_url, href)
-        if urlparse(u).netloc == host:
-            out.append(u)
-    return out
+        url = urljoin(page_url, href.replace("&amp;", "&"))
+        path = _path(url)
+        if urlparse(url).netloc == host and not path.endswith(_NEVER_FOLLOW):
+            nav.urls.setdefault(path, url)
+            nav.depth.setdefault(path, depth + 1)
+
+
+async def _visit(session: UcamSession, url: str, *, depth: int) -> None:
+    resp = await ucam_request(session, "GET", url)
+    record_links(session, resp.text, url, depth=depth)
 
 
 async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
-    """Return the live URL (with mmi) for `page_path` (e.g.
-    "/Student/StudentCourseHistory.aspx"), discovered by crawling the menu from
-    the landing page. Returns None if not reachable. Cached on the session."""
-    page_path = page_path.lower()
-    cache = session._nav_cache
-    if page_path in cache:
-        return cache[page_path]
+    """The live URL for `page_path`, or None if the menu doesn't offer it.
 
-    start = session.landing_url or urljoin(
-        settings.ucam_base_url, settings.ucam_home_path
-    )
-    seen: set[str] = set()
-    # BFS over link-bearing pages, recording every mmi URL we encounter.
-    frontier = [start]
-    for _hop in range(_MAX_HOPS):
-        next_frontier: list[str] = []
-        for url in frontier:
-            path = urlparse(url).path.lower()
-            if path in seen:
-                continue
-            seen.add(path)
+    Raises if the search couldn't be completed, so a portal hiccup is never
+    mistaken for "no such page"."""
+    target = page_path.lower()
+    nav = session.nav
+    async with nav.lock:
+        missing_at = nav.missing_at.get(target)
+        if missing_at is not None and time.monotonic() - missing_at < _MISSING_TTL_SECONDS:
+            return None
+        if target not in nav.urls and not nav.visited:
+            await _visit(session, session.landing_url, depth=0)
+
+        section = _section(target)
+        failure: UcamStatusError | None = None
+        failed: set[str] = set()
+        session_confirmed = False
+        while target not in nav.urls:
+            candidates = [
+                p for p, depth in nav.depth.items()
+                if depth <= _MAX_DEPTH and p not in nav.visited and p not in failed
+            ]
+            if not candidates:
+                if failure is not None:
+                    raise failure
+                nav.missing_at[target] = time.monotonic()
+                return None
+            # Nearest first; within a level, the page's own section first
+            # (/Bill/BillHome.aspx for /Bill/StudentGeneralBillV2.aspx).
+            path = min(candidates, key=lambda p: (nav.depth[p], _section(p) != section))
             try:
-                async with session.pacing():
-                    resp = await session.client.get(url)
-            except Exception:
-                continue
-            if "html" not in resp.headers.get("content-type", ""):
-                continue
-            for link in _links(resp.text, str(resp.url)):
-                lpath = urlparse(link).path.lower()
-                # Record the first mmi URL seen for each path.
-                cache.setdefault(lpath, link)
-                if lpath not in seen:
-                    next_frontier.append(link)
-            # Early exit once we've found the target (cache is the session's own
-            # dict, so it persists automatically).
-            if page_path in cache:
-                return cache[page_path]
-        frontier = next_frontier
+                await _visit(session, nav.urls[path], depth=nav.depth[path])
+            except UcamSessionExpired:
+                # Either the session died, or this student may not open this one
+                # page. The home page tells which: it raises if the session is dead.
+                if not session_confirmed:
+                    await _visit(session, session.landing_url, depth=0)
+                    session_confirmed = True
+                nav.visited.add(path)
+            except UcamStatusError as exc:
+                log.warning("menu page unavailable: %s", exc)
+                if exc.status_code >= 500:
+                    failure = exc
+                    failed.add(path)
+                else:
+                    nav.visited.add(path)
+        return nav.urls[target]
 
-    return cache.get(page_path)
+
+async def page_url(session: UcamSession, page_path: str) -> str:
+    """The URL to use for `page_path`. If the menu doesn't offer the page, this is
+    the bare URL, which UCAM answers with an empty shell."""
+    return await resolve_page_url(session, page_path) or urljoin(
+        settings.ucam_base_url, page_path
+    )
 
 
 async def fetch_page(session: UcamSession, page_path: str) -> str:
-    """Fetch a UCAM data page's HTML using its live mmi-tokenized URL.
-
-    Falls back to a bare GET if the token can't be discovered (better to try than
-    to fail outright). Sets the Referer to the landing page, as the browser does.
-
-    Raises UcamSessionExpired ONLY on positive evidence the session died (401/403
-    or the page is actually the UCAM login form / a redirect back to it) — the
-    same tight rule as call_page_method, so HTML pages (bill, course history,
-    marks, advising) surface expiry the same way the JSON PageMethods do, instead
-    of silently returning a login page that parses to an empty screen. A merely
-    odd response is left to the parser rather than being called an expiry.
-    """
-    url = await resolve_page_url(session, page_path)
-    if url is None:
-        url = urljoin(settings.ucam_base_url, page_path)
-    async with session.pacing():
-        resp = await session.client.get(
-            url,
-            headers={"Referer": session.landing_url or settings.ucam_base_url},
-        )
-    if resp.status_code in (401, 403) or _is_login_url(str(resp.url)) or \
-            _looks_like_login_page(resp.text):
-        raise UcamSessionExpired(
-            f"{page_path}: session expired (bounced to login)."
-        )
-    resp.raise_for_status()
+    """Fetch a UCAM data page's HTML through its live mmi-tokenized URL."""
+    resp = await ucam_request(
+        session,
+        "GET",
+        await page_url(session, page_path),
+        headers={"Referer": session.landing_url},
+    )
     return resp.text

@@ -3,15 +3,16 @@ discovery, async-redirect parsing, and roll extraction. No live network.
 """
 from __future__ import annotations
 
-from app.ucam.client import (
+from selectolax.parser import HTMLParser
+
+from app.ucam.html import hidden_fields
+from app.ucam.login import (
     _extract_roll,
     _find_scriptmanager_field,
     _find_update_panel,
-    _is_login_url,
-    _looks_like_login_page,
     _parse_async_redirect,
-    _scrape_hidden_fields,
 )
+from app.ucam.session import is_login_url, looks_like_login_page
 
 LOGIN_HTML = """
 <form name="frmLogIn" method="post" action="./Login.aspx" id="frmLogIn">
@@ -32,8 +33,8 @@ ASYNC_SUCCESS = (
 )
 
 
-def test_scrape_hidden_fields():
-    fields = _scrape_hidden_fields(LOGIN_HTML)
+def test_hidden_fields():
+    fields = hidden_fields(HTMLParser(LOGIN_HTML))
     assert fields["__VIEWSTATE"] == "ABC123"
     assert fields["__VIEWSTATEGENERATOR"] == "A0A15FC2"
     assert "__PREVIOUSPAGE" in fields
@@ -57,16 +58,16 @@ def test_find_update_panel_falls_back_to_default():
 
 
 def test_is_login_url_precise():
-    assert _is_login_url("/Security/Login.aspx") is True
-    assert _is_login_url("https://ucam.uiu.ac.bd/Security/Login.aspx?x=1") is True
+    assert is_login_url("/Security/Login.aspx") is True
+    assert is_login_url("https://ucam.uiu.ac.bd/Security/Login.aspx?x=1") is True
     # A legit post-login URL containing 'login' as a query value must NOT match.
-    assert _is_login_url("/Security/StudentHome.aspx?ReturnUrl=/Login") is False
-    assert _is_login_url("/Security/StudentHome.aspx") is False
+    assert is_login_url("/Security/StudentHome.aspx?ReturnUrl=/Login") is False
+    assert is_login_url("/Security/StudentHome.aspx") is False
 
 
 def test_looks_like_login_page():
-    assert _looks_like_login_page(LOGIN_HTML) is True
-    assert _looks_like_login_page("<html>welcome home</html>") is False
+    assert looks_like_login_page(LOGIN_HTML) is True
+    assert looks_like_login_page("<html>welcome home</html>") is False
 
 
 def test_parse_async_redirect_success():

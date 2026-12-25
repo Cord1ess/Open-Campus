@@ -1,230 +1,213 @@
-"""ItemWiseDetailsMarksForStudent.aspx — per-course assessment breakdown.
+"""ItemWiseDetailsMarksForStudent.aspx: per-course assessment breakdown.
 
-This page is CASCADING: pick a trimester (ddlAcaCalBatch) which repopulates the
-course list (ddlCourse); selecting a course renders the marks into a panel via
-postback. So the live endpoint walks: for each trimester -> for each course ->
-read the marks panel.
+The page is a cascading form: picking a trimester repopulates the course dropdown,
+and picking a course renders its marks panel, each through a postback.
 
-The panel is a HEADER-DRIVEN table that varies per course:
-  row 0 (header): Total Class | Present | Attendance(5.00) | Class Tests(20.00) |
-                  Assignment(5.00) | Mid-term Exam(30.00) | Out of (60.00)
-  row 1 (optional header): Class Tests-1(20.00) | ... | Best 2 (Two)
-  last row (values): aligns to the headers, with the class-test breakdown values
-                     inserted where "Class Tests" sits.
-
-We parse it defensively: read each main component's label + max from the header,
-then map obtained values positionally. Component names/counts differ per course,
-so nothing is hard-coded beyond "Total Class"/"Present"/"Out of".
+ASP.NET keeps that state in the form itself (__VIEWSTATE), so we remember the form
+of the page with a trimester selected and post every course from it: one request
+per course instead of walking the page again. Courses are deliberately not chained
+from one another, since a course without marks could then still show the previous
+course's panel. If a remembered form doesn't lead to the page we asked for, it is
+dropped and the walk starts over from a fresh page.
 """
 from __future__ import annotations
 
 import logging
 import re
+import time
 
-import httpx
 from selectolax.parser import HTMLParser
 
 from app.schemas.student import CourseMarks, MarkComponent
-from app.ucam.client import UcamError, UcamSession, UcamSessionExpired
-from app.ucam.navigator import fetch_page, resolve_page_url
-from app.ucam.postback import postback, select_options
+from app.ucam.html import MAIN, number
+from app.ucam.navigator import fetch_page, page_url
+from app.ucam.postback import form_fields, is_placeholder, postback, select_options
+from app.ucam.session import UcamError, UcamSession, UcamSessionExpired
 
 log = logging.getLogger("open_campus.marks")
 
-_PANEL = "ctl00_MainContainer_pnStudentMarkDisEntryView"
 _PATH = "/Result/ItemWiseDetailsMarksForStudent.aspx"
-_DDL_TRIMESTER = "ctl00$MainContainer$ddlAcaCalBatch"
-_DDL_COURSE = "ctl00$MainContainer$ddlCourse"
+_TRIMESTER = "ctl00$MainContainer$ddlAcaCalBatch"
+_COURSE = "ctl00$MainContainer$ddlCourse"
 
-# Precompiled (these run once per mark component per course — hundreds per load).
-_NUM_RE = re.compile(r"-?\d+(?:\.\d+)?")
+# Marks may be entered at any time, so "none yet" is only remembered briefly.
+_NO_MARKS_TTL_SECONDS = 5 * 60
+
 _LABEL_MAX_RE = re.compile(r"\s*(.*?)\s*\(\s*([\d.]+)\s*\)\s*$")
 
 
 async def fetch_trimester_options(session: UcamSession) -> list[tuple[str, str]]:
-    """Load the marks page and return [(value, label)] of available trimesters."""
-    html = await fetch_page(session, _PATH)
-    return select_options(html, _DDL_TRIMESTER)
+    """[(value, label)] of the trimesters that have a marks view."""
+    async with session.marks.lock:
+        return select_options(await _open(session), _TRIMESTER)
 
 
 async def fetch_course_options(
-    session: UcamSession, trimester_value: str
+    session: UcamSession, trimester: str
 ) -> list[tuple[str, str]]:
-    """Return [(value, label)] of the courses in a trimester WITHOUT reading any
-    marks — one trimester postback. Lets the app list courses immediately and then
-    fetch each course's marks on demand (so they pop in one at a time)."""
-    cached = session._marks_courses_cache.get(trimester_value)
-    if cached is not None:
-        return cached  # type: ignore[return-value]
-    page_url = (await resolve_page_url(session, _PATH)) or _PATH
-    base_html = await fetch_page(session, _PATH)
-    after_term = await postback(
-        session, page_url, base_html,
-        event_target=_DDL_TRIMESTER, control_name=_DDL_TRIMESTER,
-        value=trimester_value,
-    )
-    courses = select_options(after_term, _DDL_COURSE)
-    session._marks_courses_cache[trimester_value] = courses
-    return courses
+    """[(value, label)] of a trimester's courses, without reading any marks."""
+    state = session.marks
+    async with state.lock:
+        if trimester not in state.courses:
+            tree, _ = await _go_to(session, trimester)
+            return select_options(tree, _COURSE)
+        return state.courses[trimester]
 
 
 async def fetch_marks_for_course(
-    session: UcamSession, trimester_value: str, course_value: str
+    session: UcamSession, trimester: str, course: str
 ) -> CourseMarks | None:
-    """Read ONE course's marks panel. Drives the trimester postback then the
-    single course postback. Result is memoised on the session per (trimester,
-    course) so re-opening is instant. Returns None if the course has no marks."""
-    key = (trimester_value, course_value)
-    cached = session._marks_one_cache.get(key)
-    if cached is not None:
-        return cached  # type: ignore[return-value]
+    """One course's marks, or None if it has none entered yet."""
+    state = session.marks
+    key = (trimester, course)
+    async with state.lock:
+        if key in state.marks:
+            return state.marks[key]
+        checked_at = state.no_marks_at.get(key)
+        if checked_at is not None and time.monotonic() - checked_at < _NO_MARKS_TTL_SECONDS:
+            return None
 
-    page_url = (await resolve_page_url(session, _PATH)) or _PATH
-    base_html = await fetch_page(session, _PATH)
-    after_term = await postback(
-        session, page_url, base_html,
-        event_target=_DDL_TRIMESTER, control_name=_DDL_TRIMESTER,
-        value=trimester_value,
-    )
-    # Find this course's label so the parsed result is named even if the panel
-    # doesn't echo it.
-    label = None
-    for v, lbl in select_options(after_term, _DDL_COURSE):
-        if v == course_value:
-            label = lbl
-            break
-    html = await postback(
-        session, page_url, after_term,
-        event_target=_DDL_COURSE, control_name=_DDL_COURSE,
-        value=course_value,
-    )
-    cm = parse_course_marks(html, course_label=label)
-    result = cm if cm.has_marks else None
-    session._marks_one_cache[key] = result
-    return result
-
-
-async def fetch_marks_for_trimester(
-    session: UcamSession, trimester_value: str
-) -> list[CourseMarks]:
-    """Drive the cascade for ONE trimester: select it (postback) to populate the
-    course list, then select each course (postback) to read its marks panel.
-
-    This is N+1 UCAM postbacks, so the result is cached on the session for its
-    lifetime — re-opening the same trimester returns instantly."""
-    cached = session._marks_cache.get(trimester_value)
-    if cached is not None:
-        return cached  # type: ignore[return-value]
-
-    page_url = (await resolve_page_url(session, _PATH)) or _PATH
-    base_html = await fetch_page(session, _PATH)
-
-    # Select the trimester -> repopulates the course dropdown.
-    after_term = await postback(
-        session, page_url, base_html,
-        event_target=_DDL_TRIMESTER, control_name=_DDL_TRIMESTER,
-        value=trimester_value,
-    )
-    courses = select_options(after_term, _DDL_COURSE)
-
-    results: list[CourseMarks] = []
-    html = after_term
-    for value, label in courses:
-        try:
-            html = await postback(
-                session, page_url, html,
-                event_target=_DDL_COURSE, control_name=_DDL_COURSE,
-                value=value,
-            )
-        except (UcamError, UcamSessionExpired, httpx.HTTPError) as exc:
-            # One course failing shouldn't sink the whole trimester — skip it,
-            # but log so a systemic break is visible rather than silent.
-            log.warning("marks: course %r postback failed: %s", label, exc)
-            continue
-        cm = parse_course_marks(html, course_label=label)
-        if cm.has_marks:
-            results.append(cm)
-
-    session._marks_cache[trimester_value] = results
-    return results
-
-
-def _num(s: str | None) -> float | None:
-    if not s:
+        tree, confirmed = await _go_to(session, trimester, course)
+        label = dict(state.courses.get(trimester, [])).get(course)
+        result = parse_course_marks(tree, course_label=label)
+        if result.has_marks:
+            state.marks[key] = result
+            return result
+        if confirmed:
+            state.no_marks_at[key] = time.monotonic()
         return None
-    m = _NUM_RE.search(s)
-    return float(m.group(0)) if m else None
+
+
+async def _open(session: UcamSession) -> HTMLParser:
+    """Load the marks page afresh, with nothing selected."""
+    tree = HTMLParser(await fetch_page(session, _PATH))
+    session.marks.page_form = form_fields(tree)
+    return tree
+
+
+async def _go_to(
+    session: UcamSession, trimester: str, course: str | None = None
+) -> tuple[HTMLParser, bool]:
+    """Bring the form to the given selection. Returns the page and whether it
+    confirms that selection."""
+    state = session.marks
+    if state.page_form is not None:
+        try:
+            tree, confirmed = await _walk(session, trimester, course)
+            if confirmed:
+                return tree, True
+        except UcamSessionExpired:
+            raise
+        except UcamError as exc:
+            log.info("marks: remembered form state rejected (%s); starting over", exc)
+        state.page_form = state.trimester_form = state.trimester = None
+    await _open(session)
+    return await _walk(session, trimester, course)
+
+
+async def _walk(
+    session: UcamSession, trimester: str, course: str | None
+) -> tuple[HTMLParser, bool]:
+    state = session.marks
+    if course is not None and state.trimester == trimester:
+        form = state.trimester_form
+    else:
+        tree, confirmed = await _select(
+            session, state.page_form, _TRIMESTER, trimester, {_TRIMESTER: trimester})
+        form = form_fields(tree)
+        if confirmed:
+            state.trimester, state.trimester_form = trimester, form
+            courses = select_options(tree, _COURSE)
+            if courses:
+                state.courses[trimester] = courses
+            if course is not None and course not in dict(courses):
+                raise UcamError("the requested course is not in that trimester")
+        if course is None:
+            return tree, confirmed
+    return await _select(
+        session, form, _COURSE, course, {_TRIMESTER: trimester, _COURSE: course})
+
+
+async def _select(
+    session: UcamSession, form: dict[str, str], control: str, value: str,
+    expected: dict[str, str],
+) -> tuple[HTMLParser, bool]:
+    """Change one dropdown and check the page that comes back: one showing another
+    selection than `expected` is an error, one showing none is unconfirmed."""
+    url = await page_url(session, _PATH)
+    tree = await postback(session, url, form, control=control, value=value)
+    shown = form_fields(tree)
+    confirmed = True
+    for name, wanted in expected.items():
+        actual = shown.get(name, "")
+        if actual != wanted:
+            if not is_placeholder(actual):
+                raise UcamError("the marks page came back with a different selection")
+            confirmed = False
+    return tree, confirmed
 
 
 def _split_label_max(text: str) -> tuple[str, float | None]:
-    """'Attendance(5.00)' -> ('Attendance', 5.0). 'Best 2 (Two)' -> ('Best 2', None)."""
+    """'Attendance(5.00)' -> ('Attendance', 5.0); 'Best 2 (Two)' -> ('Best 2 (Two)', None)."""
     m = _LABEL_MAX_RE.match(text)
-    if m:
-        return m.group(1).strip(), float(m.group(2))
-    return text.strip(), None
+    return (m.group(1), float(m.group(2))) if m else (text.strip(), None)
 
 
-def parse_course_marks(html: str, *, course_label: str | None = None,
-                       trimester: str | None = None) -> CourseMarks:
-    """Parse one rendered marks panel into a CourseMarks. Returns an empty
-    CourseMarks (no components) if the course has no marks entered yet."""
-    tree = HTMLParser(html)
+def _header_and_values(panel) -> tuple[list[str], list[str]] | None:
+    """The marks table's header row and value row (the last one), aligned.
 
-    # Course name: prefer the selected option text of the course dropdown.
-    course_name = course_label
-    sel = tree.css_first("#ctl00_MainContainer_ddlCourse")
-    if sel is not None:
-        for opt in sel.css("option"):
-            if opt.attributes.get("selected") is not None:
-                course_name = opt.text(strip=True) or course_name
+    With equal cell counts the two rows line up as they are, so a blank value stays
+    under its own header. Otherwise the counts differ because of breakdown columns
+    and spacer cells, and blanks are dropped from both."""
+    rows = [
+        cells for tr in panel.css("tr")
+        if any(cells := [c.text(strip=True) for c in tr.css("td, th")])
+    ]
+    if len(rows) < 2:
+        return None
+    header, values = rows[0], rows[-1]
+    if len(header) == len(values):
+        pairs = [(h, v) for h, v in zip(header, values) if h]
+        return [h for h, _ in pairs], [v for _, v in pairs]
+    return [h for h in header if h], [v for v in values if v]
+
+
+def parse_course_marks(
+    page: HTMLParser | str, *, course_label: str | None = None
+) -> CourseMarks:
+    """Parse a rendered marks panel. The table is header-driven and differs per
+    course, e.g. Total Class | Present | Attendance(5.00) | Class Tests(20.00) |
+    Mid-term Exam(30.00) | Out of (60.00). Without a panel, `components` is empty."""
+    tree = HTMLParser(page) if isinstance(page, str) else page
+
+    marks = CourseMarks(course=course_label)
+    select = tree.css_first(f'select[name="{_COURSE}"]')
+    if select is not None:
+        for opt in select.css("option"):
+            if "selected" in opt.attributes:
+                marks.course = opt.text(strip=True) or course_label
                 break
 
-    panel = tree.css_first(f"#{_PANEL}")
-    if panel is None:
-        return CourseMarks(course=course_name, trimester=trimester, components=[])
+    panel = tree.css_first(f"#{MAIN}pnStudentMarkDisEntryView")
+    table = _header_and_values(panel) if panel is not None else None
+    if table is None:
+        return marks
 
-    rows: list[list[str]] = []
-    for tr in panel.css("tr"):
-        cells = [c.text(strip=True) for c in tr.css("td, th")]
-        cells = [c for c in cells if c != ""]
-        if cells:
-            rows.append(cells)
-    if len(rows) < 2:
-        return CourseMarks(course=course_name, trimester=trimester, components=[])
-
-    header = rows[0]
-    values = rows[-1]  # values are the last row
-
-    total_class = present = None
-    final_obtained = final_max = None
-    components: list[MarkComponent] = []
-
-    # Walk the header; the values row has the SAME leading layout for the simple
-    # columns (Total Class, Present, each component, Out of). The class-test
-    # breakdown values (when a 2nd header row exists) are appended after the main
-    # values — we read main components by index from the header, which is reliable.
-    for i, htext in enumerate(header):
-        label, mx = _split_label_max(htext)
-        val = _num(values[i]) if i < len(values) else None
-        low = label.lower()
-        if low.startswith("total class"):
-            total_class = int(val) if val is not None else None
-        elif low == "present":
-            present = int(val) if val is not None else None
-        elif low.startswith("out of"):
-            final_obtained = _num(values[-1])  # final total is the LAST value
-            final_max = mx
+    header, values = table
+    for i, text in enumerate(header):
+        label, maximum = _split_label_max(text)
+        value = number(values[i]) if i < len(values) else None
+        kind = label.lower()
+        if kind.startswith("total class"):
+            marks.total_class = int(value) if value is not None else None
+        elif kind == "present":
+            marks.present = int(value) if value is not None else None
+        elif kind.startswith("out of"):
+            # The total is always the last value, whatever columns precede it.
+            marks.total_obtained = number(values[-1])
+            marks.total_max = maximum
         else:
-            components.append(
-                MarkComponent(name=label, obtained=val, max=mx)
+            marks.components.append(
+                MarkComponent(name=label, obtained=value, max=maximum)
             )
-
-    return CourseMarks(
-        course=course_name,
-        trimester=trimester,
-        total_class=total_class,
-        present=present,
-        components=components,
-        total_obtained=final_obtained,
-        total_max=final_max,
-    )
+    return marks

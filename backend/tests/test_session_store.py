@@ -30,7 +30,6 @@ async def test_create_and_resolve():
     sess = _FakeUcamSession()
     token = await session_store.create_session(sess)
     assert session_store.resolve(token) is sess
-    assert session_store.roll_for(token) == "0112330000"
 
 
 @pytest.mark.asyncio
@@ -71,3 +70,16 @@ async def test_close_all_closes_every_session():
     await session_store.close_all()
     assert s1.closed and s2.closed
     assert not session_store._sessions
+
+
+@pytest.mark.asyncio
+async def test_close_all_survives_a_client_that_fails_to_close():
+    class _Broken(_FakeUcamSession):
+        async def aclose(self):
+            raise RuntimeError("boom")
+
+    ok = _FakeUcamSession()
+    await session_store.create_session(_Broken())
+    await session_store.create_session(ok)
+    await session_store.close_all()
+    assert ok.closed

@@ -1,14 +1,14 @@
 """Open Campus backend — FastAPI app entrypoint.
 
-Mounts the auth, transparency, and student routers; exposes /health and
-/disclaimer. Runs a background sweeper to evict expired UCAM sessions and closes
-all sessions on shutdown. Stateless: no database.
+Mounts the routers, error handlers and middleware; exposes /health and /disclaimer.
+Runs a background sweeper that evicts expired UCAM sessions, and closes all sessions
+on shutdown. Stateless: no database.
 """
 from __future__ import annotations
 
 import asyncio
 import logging
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,13 +17,19 @@ from app.api import (
     auth,
     calendar as calendar_api,
     catalog as catalog_api,
+    errors,
     settings as settings_api,
     student,
 )
 from app.auth import session_store
 from app.config import settings
+from app.core.compression import SelectiveGZipMiddleware
+from app.ucam.http import close_public_client
 
-logging.basicConfig(level=logging.INFO if not settings.debug else logging.DEBUG)
+logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO)
+# httpx logs every request URL at INFO, and UCAM's URLs carry students' nav tokens.
+for _name in ("httpx", "httpcore"):
+    logging.getLogger(_name).setLevel(logging.WARNING)
 
 DISCLAIMER = (
     "Open Campus is an independent, unofficial, open-source project. It is NOT "
@@ -44,7 +50,10 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         sweeper.cancel()
+        with suppress(asyncio.CancelledError):
+            await sweeper
         await session_store.close_all()
+        await close_public_client()
 
 
 app = FastAPI(
@@ -53,6 +62,9 @@ app = FastAPI(
     description="Unofficial companion API for UIU's UCAM portal. " + DISCLAIMER,
     lifespan=lifespan,
 )
+
+errors.register(app)
+app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024, compresslevel=6)
 
 # CORS: a native Flutter app needs none. Only enable for a browser/web build, with
 # an explicit origin allow-list — never "*" with credentials. Since we authenticate
@@ -64,6 +76,7 @@ if settings.cors_origins:
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
+        max_age=7200,  # the longest Chrome honours; saves a preflight per request
     )
 
 app.include_router(auth.router)

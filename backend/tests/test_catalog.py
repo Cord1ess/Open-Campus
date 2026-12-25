@@ -7,6 +7,7 @@ per-student fields.
 """
 from __future__ import annotations
 
+import gzip
 import json
 
 import pytest
@@ -50,11 +51,10 @@ def test_loader_memoizes_and_reloads_on_mtime(tmp_path, monkeypatch):
     }), encoding="utf-8")
 
     monkeypatch.setattr(catalog, "_CATALOG_PATH", f)
-    monkeypatch.setattr(catalog, "_cache", None)
-    monkeypatch.setattr(catalog, "_cache_mtime", None)
+    monkeypatch.setattr(catalog, "_snapshot", None)
 
     first = catalog._load_catalog()
-    assert first.trimester == "t1"
+    assert json.loads(first.body)["trimester"] == "t1"
     # Same object returned while the file is unchanged (memoized).
     assert catalog._load_catalog() is first
 
@@ -64,15 +64,49 @@ def test_loader_memoizes_and_reloads_on_mtime(tmp_path, monkeypatch):
     f.write_text(json.dumps({"trimester": "t2", "courses": []}), encoding="utf-8")
     os.utime(f, (st.st_atime, st.st_mtime + 10))
     second = catalog._load_catalog()
-    assert second.trimester == "t2"
+    assert json.loads(second.body)["trimester"] == "t2"
 
 
 def test_missing_file_yields_empty_catalog(tmp_path, monkeypatch):
     from app.api import catalog
 
     monkeypatch.setattr(catalog, "_CATALOG_PATH", tmp_path / "does_not_exist.json")
-    monkeypatch.setattr(catalog, "_cache", None)
-    monkeypatch.setattr(catalog, "_cache_mtime", None)
+    monkeypatch.setattr(catalog, "_snapshot", None)
 
-    result = catalog._load_catalog()
-    assert result.courses == []
+    assert json.loads(catalog._load_catalog().body)["courses"] == []
+
+
+async def test_route_serves_the_file_with_validators(anon):
+    from app.api import catalog
+
+    r = await anon.get("/catalog/sections", headers={"Accept-Encoding": "identity"})
+    assert r.status_code == 200
+    assert "content-encoding" not in r.headers
+    expected = SectionCatalog.model_validate_json(catalog._CATALOG_PATH.read_bytes())
+    assert r.json() == expected.model_dump(mode="json")
+    assert "max-age" in r.headers["cache-control"]
+    assert "accept-encoding" in r.headers["vary"].lower()
+
+
+async def test_route_compresses_exactly_once(anon):
+    plain = await anon.get("/catalog/sections", headers={"Accept-Encoding": "identity"})
+    async with anon.stream("GET", "/catalog/sections") as r:
+        raw = b"".join([chunk async for chunk in r.aiter_raw()])
+    assert r.headers.get_list("content-encoding") == ["gzip"]
+    assert int(r.headers["content-length"]) == len(raw) < len(plain.content) / 5
+    assert gzip.decompress(raw) == plain.content
+
+
+@pytest.mark.parametrize("form", ["{}", '"other", {}', "*"])
+async def test_route_answers_304_when_unchanged(anon, form):
+    etag = (await anon.get("/catalog/sections")).headers["etag"]
+    r = await anon.get(
+        "/catalog/sections", headers={"If-None-Match": form.replace("{}", etag)})
+    assert r.status_code == 304
+    assert r.content == b""
+    assert r.headers["etag"] == etag
+
+
+async def test_route_resends_on_a_stale_etag(anon):
+    r = await anon.get("/catalog/sections", headers={"If-None-Match": 'W/"old"'})
+    assert r.status_code == 200

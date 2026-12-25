@@ -1,77 +1,50 @@
-"""ExamRoutineViewer.aspx — links to published exam routines.
+"""ExamRoutineViewer.aspx: links to published exam routines.
 
-UIU publishes exam routines as public Google Sheets (one per program/department),
-embedded as iframes on this page with a heading label each. This is NOT
-per-student data; we just surface the {label, url} pairs so the app can let the
-student open their program's routine.
+UIU publishes exam routines as public Google Sheets, one per program, embedded as
+iframes on this page with a text label right before each.
 """
 from __future__ import annotations
 
 import re
-from urllib.parse import urljoin
+from html import unescape
 
-from selectolax.parser import HTMLParser
-
-from app.config import settings
 from app.schemas.student import ExamRoutineLink, ExamRoutineResponse
-from app.ucam.client import UcamSession
+from app.ucam.session import UcamSession, ucam_request
 
 _PATH = "/Student/ExamRoutineViewer.aspx"
-# Published Google-Sheet embed URL.
+
+_SCRIPT_OR_STYLE_RE = re.compile(
+    r"<(script|style)\b.*?</\1>", re.IGNORECASE | re.DOTALL)
+_IFRAME_RE = re.compile(r"<iframe\b[^>]*>", re.IGNORECASE)
+_SRC_RE = re.compile(r'\bsrc="([^"]+)"')
 _SHEET_RE = re.compile(r"docs\.google\.com/spreadsheets/", re.IGNORECASE)
+_TAG_RE = re.compile(r"<[^>]+>")
+_LABEL_RE = re.compile(
+    r"(?:Tentative|Revised|Exam[_ ]?Routine|Exam Template).*", re.IGNORECASE)
 
 
-async def fetch_exam_html(session: UcamSession) -> str:
-    # This page is linked without an mmi token; a direct GET works.
-    url = urljoin(settings.ucam_base_url, _PATH)
-    async with session.pacing():
-        resp = await session.client.get(
-            url, headers={"Referer": session.landing_url or settings.ucam_base_url}
-        )
-    resp.raise_for_status()
-    return resp.text
+async def fetch_exam_routine(session: UcamSession) -> ExamRoutineResponse:
+    # Linked from UCAM's menu without an mmi token; a direct GET works.
+    resp = await ucam_request(
+        session, "GET", _PATH, headers={"Referer": session.landing_url})
+    return parse_exam_routine(resp.text)
 
 
 def parse_exam_routine(html: str) -> ExamRoutineResponse:
-    """Each routine is a label (text/heading) immediately followed by an iframe to
-    a published Google Sheet. We split the raw HTML on iframes and take the text
-    just before each as its label — this matches UIU's actual markup, where the
-    program label sits right before its embed."""
-    routines: list[ExamRoutineLink] = []
-    seen: set[str] = set()
-
-    # Drop <script>/<style> blocks so their JS text can't leak into labels.
-    html = re.sub(r"<script\b.*?</script>", " ", html, flags=re.IGNORECASE | re.S)
-    html = re.sub(r"<style\b.*?</style>", " ", html, flags=re.IGNORECASE | re.S)
-
-    # Find each iframe's start, its src, and the text since the PREVIOUS iframe —
-    # that text contains this routine's label (UIU lists label then its embed).
-    iframes = list(re.finditer(r"<iframe\b[^>]*>", html, re.IGNORECASE))
+    html = _SCRIPT_OR_STYLE_RE.sub(" ", html)
+    routines: dict[str, ExamRoutineLink] = {}
     prev_end = 0
-    for it in iframes:
-        tag = it.group(0)
-        src_m = re.search(r'\bsrc="([^"]+)"', tag)
-        if not src_m:
-            prev_end = it.end()
+    for iframe in _IFRAME_RE.finditer(html):
+        # The text since the previous iframe contains this one's label.
+        between = _TAG_RE.sub(" ", html[prev_end:iframe.start()])
+        prev_end = iframe.end()
+        src = _SRC_RE.search(iframe.group(0))
+        if not src or not _SHEET_RE.search(src.group(1)) or src.group(1) in routines:
             continue
-        src = src_m.group(1)
-        if not _SHEET_RE.search(src) or src in seen:
-            prev_end = it.end()
-            continue
-        seen.add(src)
-        between = html[prev_end:it.start()]
-        between = re.sub(r"<[^>]+>", " ", between)
-        between = between.replace("&amp;", "&")
-        between = re.sub(r"\s+", " ", between).strip()
-        # Take the meaningful tail (drop any trailing JS/analytics noise).
-        # Keep from the last occurrence of a routine keyword onward if present.
-        m2 = re.search(r"(Tentative|Revised|Exam[_ ]?Routine|Exam Template)",
-                       between, re.IGNORECASE)
-        label = between[m2.start():] if m2 else between
-        label = label[:120].strip()
-        routines.append(
-            ExamRoutineLink(label=label or "Exam Routine", url=src)
-        )
-        prev_end = it.end()
-
-    return ExamRoutineResponse(routines=routines)
+        text = " ".join(unescape(between).split())
+        # Start at the first routine keyword, if any, to drop unrelated page text.
+        m = _LABEL_RE.search(text)
+        label = (m.group(0) if m else text)[:120].strip()
+        routines[src.group(1)] = ExamRoutineLink(
+            label=label or "Exam Routine", url=src.group(1))
+    return ExamRoutineResponse(routines=list(routines.values()))
