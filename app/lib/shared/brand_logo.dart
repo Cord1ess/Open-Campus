@@ -1,52 +1,103 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 
-/// Open Campus brand marks, rendered from the real optimized SVG assets.
-///
-/// Two distinct marks (per the brand kit):
-///   * [BrandIcon] — the icon ONLY (blue + orange mark, no text).
-///   * [BrandLogo] — the full lockup: icon + "OPEN CAMPUS" wordmark.
-///
-/// The marks carry their own blue (#01badd) and orange (#f57f20) colors, and the
-/// wordmark is dark, so they are only ever placed on NEUTRAL surfaces (white /
-/// dark), never on an orange or blue fill. There is deliberately no "on colored
-/// background" variant.
-class _BrandAssets {
-  static const icon = 'assets/brand/open_campus_icon.svg';
-  static const logo = 'assets/brand/open_campus_logo.svg';
-}
+import 'brand_paths.dart';
 
-/// The icon-only mark. Square-ish (source viewBox ~159x168). [size] is the
-/// height in logical pixels; width scales to keep the aspect ratio.
+/// Open Campus brand marks: [BrandIcon] is the icon alone, [BrandLogo] the
+/// lockup of icon and wordmark.
+///
+/// The marks carry their own blue and orange, and the wordmark is dark, so they
+/// are only ever placed on neutral surfaces, never on an orange or blue fill.
 class BrandIcon extends StatelessWidget {
+  /// Height in logical pixels; the width keeps the aspect ratio.
   final double size;
   const BrandIcon({super.key, this.size = 88});
 
   @override
-  Widget build(BuildContext context) {
-    return SvgPicture.asset(
-      _BrandAssets.icon,
-      height: size,
-      // Semantics for screen readers; the mark is decorative-but-identifying.
-      semanticsLabel: 'Open Campus',
-    );
-  }
+  Widget build(BuildContext context) =>
+      _BrandMark(_iconPicture, height: size, viewBox: const Size(158.87, 167.64));
 }
 
-/// The full logo lockup (icon + wordmark). The source is a wide horizontal SVG
-/// (viewBox ~334x168), so [height] drives the size and width scales to fit.
-/// Optionally shown as a centered column ([stacked]) is NOT used — the brand
-/// lockup is a single horizontal artwork.
 class BrandLogo extends StatelessWidget {
   final double height;
   const BrandLogo({super.key, this.height = 56});
 
   @override
-  Widget build(BuildContext context) {
-    return SvgPicture.asset(
-      _BrandAssets.logo,
-      height: height,
-      semanticsLabel: 'Open Campus',
-    );
+  Widget build(BuildContext context) =>
+      _BrandMark(_logoPicture, height: height, viewBox: const Size(333.84, 167.64));
+}
+
+typedef _Picture = List<(Paint, Path)>;
+
+// Parsed on first use, then shared by every instance.
+final _Picture _iconPicture = _parse(brandIconPaths);
+final _Picture _logoPicture = _parse(brandLogoPaths);
+
+_Picture _parse(List<(Color, String)> source) => [
+      for (final (color, data) in source)
+        (Paint()..color = color, parseBrandPath(data)),
+    ];
+
+/// Reads the normalised path format written in brand_paths.dart.
+@visibleForTesting
+Path parseBrandPath(String data) {
+  final path = Path();
+  final tokens = data.split(' ');
+  var i = 0;
+  double next() => double.parse(tokens[i++]);
+  while (i < tokens.length) {
+    switch (tokens[i++]) {
+      case 'M':
+        path.moveTo(next(), next());
+      case 'L':
+        path.lineTo(next(), next());
+      case 'C':
+        path.cubicTo(next(), next(), next(), next(), next(), next());
+      case 'Q':
+        path.quadraticBezierTo(next(), next(), next(), next());
+      case 'Z':
+        path.close();
+      case final op:
+        throw FormatException('Unknown path command', op);
+    }
   }
+  return path;
+}
+
+class _BrandMark extends StatelessWidget {
+  final _Picture picture;
+  final double height;
+  final Size viewBox;
+  const _BrandMark(this.picture, {required this.height, required this.viewBox});
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        label: 'Open Campus',
+        image: true,
+        child: CustomPaint(
+          size: Size(height * viewBox.aspectRatio, height),
+          painter: _BrandPainter(picture, viewBox),
+        ),
+      );
+}
+
+class _BrandPainter extends CustomPainter {
+  final _Picture picture;
+  final Size viewBox;
+  const _BrandPainter(this.picture, this.viewBox);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    // Uniform scale, so a tight parent shrinks the mark instead of distorting it.
+    final fitted = applyBoxFit(BoxFit.contain, viewBox, size).destination;
+    final offset = Alignment.center.inscribe(fitted, Offset.zero & size).topLeft;
+    canvas
+      ..translate(offset.dx, offset.dy)
+      ..scale(fitted.width / viewBox.width);
+    for (final (paint, path) in picture) {
+      canvas.drawPath(path, paint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(_BrandPainter old) => old.picture != picture;
 }

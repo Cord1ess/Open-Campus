@@ -1,23 +1,10 @@
 <!DOCTYPE html>
 <html>
 <head>
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
+  <!-- Filled in by `flutter build --base-href`. -->
   <base href="$FLUTTER_BASE_HREF">
 
   <meta charset="UTF-8">
-  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
   <!-- REQUIRED on mobile: without this the page renders at ~980px desktop width
        and then zooms/reflows once Flutter loads (the "small then zooms in"
        glitch). viewport-fit=cover lets the app paint under the notch/status bar
@@ -26,12 +13,16 @@
         content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
   <meta name="description" content="Open Campus: unofficial companion app for UIU's UCAM portal.">
 
-  <!-- Warm DNS + TLS to the API host and the CanvasKit CDN before the app needs
-       them, so the first data fetch and the renderer download don't each pay a
-       fresh connection setup. -->
+  <!-- Open the API connection early, so the first data request skips the setup. -->
   <link rel="preconnect" href="https://open-campus-sdsw.onrender.com" crossorigin>
-  <link rel="dns-prefetch" href="https://open-campus-sdsw.onrender.com">
-  <link rel="preconnect" href="https://www.gstatic.com" crossorigin>
+
+  <!-- The engine requests these only once it has started, and waits for all of
+       them before the first frame. Same URLs as pubspec.yaml's fonts. -->
+  <link rel="preload" as="fetch" crossorigin href="assets/FontManifest.json">
+  <link rel="preload" as="fetch" crossorigin href="assets/assets/fonts/GoogleSansFlex-Medium.ttf">
+  <link rel="preload" as="fetch" crossorigin href="assets/assets/fonts/GoogleSansFlex-ExtraBold.ttf">
+  <link rel="preload" as="fetch" crossorigin href="assets/assets/fonts/OpenCampusSymbols.ttf">
+  <link rel="preload" as="fetch" crossorigin href="assets/fonts/MaterialIcons-Regular.otf">
 
   <!-- White status/notification bar during load, matching the always-white boot
        loader below, so the bar reads as one continuous surface. Once Flutter
@@ -52,7 +43,7 @@
 </head>
 <body>
   <!-- Branded boot loader: shown immediately while the Flutter engine
-       (main.dart.js + CanvasKit) actually downloads, so the real load is never a
+       actually downloads, so the real load is never a
        blank screen. An always-white screen with the brand icon centered, matching
        the in-app splash so when Flutter paints its own splash behind it the
        hand-off is seamless. Flutter removes #boot-loader on its first frame
@@ -61,15 +52,13 @@
        browser can't know the engine's total download size, so an honest
        "actively loading" bar beats a fake percentage. -->
   <style>
-    /* Self-host Google Sans Flex so the boot loader text (which paints before
-       Flutter loads its own bundled copy) is already in the app's typeface — one consistent
-       font from the very first frame. Only the weights the loader uses. */
+    /* The app's own bundled font files, so nothing is downloaded twice. */
     @font-face { font-family: 'Google Sans Flex'; font-style: normal; font-weight: 400;
-      font-display: swap; src: url('fonts/GoogleSansFlex-Regular.ttf') format('truetype'); }
+      font-display: swap; src: url('assets/assets/fonts/GoogleSansFlex-Regular.ttf') format('truetype'); }
     @font-face { font-family: 'Google Sans Flex'; font-style: normal; font-weight: 600;
-      font-display: swap; src: url('fonts/GoogleSansFlex-SemiBold.ttf') format('truetype'); }
+      font-display: swap; src: url('assets/assets/fonts/GoogleSansFlex-SemiBold.ttf') format('truetype'); }
     @font-face { font-family: 'Google Sans Flex'; font-style: normal; font-weight: 700;
-      font-display: swap; src: url('fonts/GoogleSansFlex-Bold.ttf') format('truetype'); }
+      font-display: swap; src: url('assets/assets/fonts/GoogleSansFlex-Bold.ttf') format('truetype'); }
     /* Always white, regardless of the OS dark-mode setting — the loader is a
        clean white screen with the brand icon centered, matching the in-app
        splash so the hand-off to Flutter is seamless. */
@@ -114,35 +103,8 @@
     <div class="desc">Loading your campus…</div>
     <div class="bar"></div>
   </div>
-  <script>
-    // Self-heal returning visitors: a previous deploy registered a service
-    // worker (Flutter 3.44's self-unregistering SW) that can leave a stuck white
-    // screen by serving stale, hash-mismatched assets. We no longer register one
-    // (see flutter_bootstrap.js), but a cached SW lingers until killed — so on
-    // every load, proactively unregister any service worker still controlling
-    // this page. Harmless when none exist.
-    if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.getRegistrations().then(function (regs) {
-        regs.forEach(function (r) { r.unregister(); });
-      }).catch(function () {});
-    }
-    // Remove the boot loader the instant Flutter paints its first frame. No fade
-    // — the in-app splash is identical and already painted underneath, so an
-    // immediate removal is a seamless hand-off (and avoids any extra wait).
-    window.addEventListener('flutter-first-frame', function () {
-      var el = document.getElementById('boot-loader');
-      if (el) el.remove();
-    });
-  </script>
+  <script src="boot.js"></script>
 
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
-
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>

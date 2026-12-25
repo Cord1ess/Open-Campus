@@ -277,6 +277,9 @@ Color tintOf(Color base, Color surface, {double alpha = 0.12}) =>
 class AppTheme {
   static const fontFamily = 'Google Sans Flex';
 
+  /// Glyphs missing from [fontFamily]: ৳ → ●.
+  static const fontFamilyFallback = ['Open Campus Symbols'];
+
   static ThemeData light({Color seed = AppColors.seed}) =>
       _build(Brightness.light, seed: seed);
   static ThemeData dark({Color seed = AppColors.seed, bool black = false}) =>
@@ -456,6 +459,7 @@ class AppTheme {
       canvasColor: canvas,
       splashFactory: InkSparkle.splashFactory,
       fontFamily: fontFamily,
+      fontFamilyFallback: fontFamilyFallback,
       extensions: [p],
     );
     final text = _typography(scheme);
@@ -712,6 +716,7 @@ class AppTheme {
             {Color? color, double spacing = 0}) =>
         TextStyle(
           fontFamily: fontFamily,
+          fontFamilyFallback: fontFamilyFallback,
           fontSize: size,
           fontWeight: w,
           height: height,

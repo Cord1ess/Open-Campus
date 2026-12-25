@@ -19,6 +19,8 @@ docs/captures/
 tools/console_capture.py
 tools/build_catalog.py
 tools/SECTION_CATALOG.md
+# The real identifiers tools/beta_check.py looks for.
+tools/.beta_identifiers
 
 # --- Internal docs (not part of the shipped app) ---
 # Working notes, audits, and captures. Internal only.
