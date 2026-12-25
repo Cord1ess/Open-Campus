@@ -64,6 +64,11 @@ jobs:
   app:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # Side by side, so that neither waits for the other.
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [analyze, test]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -76,9 +81,6 @@ jobs:
       - name: Install deps
         working-directory: app
         run: flutter pub get --enforce-lockfile
-      - name: Analyze
+      - name: flutter ${{ matrix.check }}
         working-directory: app
-        run: flutter analyze
-      - name: Test
-        working-directory: app
-        run: flutter test
+        run: flutter ${{ matrix.check }}

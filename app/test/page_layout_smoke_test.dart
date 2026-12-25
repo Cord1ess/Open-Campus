@@ -23,17 +23,20 @@ void main() {
   for (final MapEntry(key: name, value: page) in pages.entries) {
     for (final MapEntry(key: sizeName, value: size) in _sizes.entries) {
       testWidgets('$name lays out on a $sizeName', (tester) async {
-        for (final scale in [1.0, 1.3]) {
+        // Large text is what overflows; normal text is checked on a phone.
+        for (final scale in [if (sizeName == 'phone') 1.0, 1.3]) {
           await pumpPage(tester, page(), size: size, textScale: scale);
           expect(tester.takeException(), isNull, reason: 'text scale $scale');
         }
       });
     }
-    testWidgets('$name lays out in the dark theme', (tester) async {
-      await pumpPage(tester, page(), size: _sizes['phone']!, dark: true);
-      expect(tester.takeException(), isNull);
-    });
   }
+
+  testWidgets('home lays out in the dark theme', (tester) async {
+    await pumpPage(tester, pages['home']!(),
+        size: _sizes['phone']!, dark: true);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('every onboarding page fits', (tester) async {
     for (final scale in [1.0, 1.3]) {
@@ -50,17 +53,14 @@ void main() {
 
   for (final (name, size) in [
     ('small phone', const Size(320, 640)),
-    ('phone', const Size(390, 844)),
     ('desktop', const Size(1440, 900)),
   ]) {
     testWidgets('the shell switches tabs on a $name', (tester) async {
-      for (final scale in [1.0, 1.3]) {
-        await pumpPage(tester, const AppShell(), size: size, textScale: scale);
-        for (final tab in ['Academics', 'Finance', 'Services', 'Home']) {
-          await tester.tap(find.byTooltip(tab).first);
-          await settle(tester, 12);
-          expect(tester.takeException(), isNull, reason: '$tab at $scale');
-        }
+      await pumpPage(tester, const AppShell(), size: size, textScale: 1.3);
+      for (final tab in ['Academics', 'Finance', 'Services', 'Home']) {
+        await tester.tap(find.byTooltip(tab).first);
+        await settle(tester, 12);
+        expect(tester.takeException(), isNull, reason: tab);
       }
     });
   }

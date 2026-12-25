@@ -5,7 +5,6 @@ import json
 import os
 import subprocess
 import sys
-import textwrap
 from pathlib import Path
 
 import httpx
@@ -188,59 +187,64 @@ async def test_security_headers_everywhere(anon):
 
 # --- behaviour that depends on configuration read at import time ------------
 
-def _run(code: str, **env: str) -> str:
-    """Run `code` against a freshly imported, production-configured app."""
-    result = subprocess.run(
-        [sys.executable, "-c", textwrap.dedent(code)],
-        cwd=BACKEND, capture_output=True, text=True, timeout=60,
-        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "OC_DEBUG": "false",
-             "OC_SESSION_SECRET": "x" * 48, **env},
-    )
-    assert result.returncode == 0, result.stderr
-    return result.stdout + result.stderr
+_PROBE = """
+import json
+from starlette.testclient import TestClient
+from app.main import app
+client = TestClient(app)
+def preflight(method, header):
+    r = client.options("/auth/login", headers={
+        "Origin": "https://web", "Access-Control-Request-Method": method,
+        "Access-Control-Request-Headers": header})
+    return r.status_code, r.headers.get("access-control-max-age")
+web = {"Origin": "https://web"}
+catalog = client.get("/catalog/sections", headers=web)
+cached = client.get("/catalog/sections", headers={
+    **web, "If-None-Match": catalog.headers["etag"]})
+big = client.post("/auth/login", headers=web, content=b"x" * 20000)
+print("RESULT", json.dumps({
+    "docs": [client.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")],
+    "ok": preflight("POST", "authorization,content-type"),
+    "method": preflight("DELETE", "authorization")[0],
+    "header": preflight("GET", "x-anything")[0],
+    "status": [catalog.status_code, cached.status_code, big.status_code],
+    "origins": [r.headers.get("access-control-allow-origin")
+                for r in (catalog, cached, big)],
+    "expose": catalog.headers["access-control-expose-headers"],
+    "vary": catalog.headers["vary"],
+    "evil": client.get("/health", headers={"Origin": "https://evil"})
+            .headers.get("access-control-allow-origin"),
+}))
+"""
 
 
-def test_docs_exist_only_in_debug():
-    code = """
-        from starlette.testclient import TestClient
-        from app.main import app
-        client = TestClient(app)
-        print([client.get(p).status_code for p in ("/docs", "/redoc", "/openapi.json")])
-    """
-    assert "[404, 404, 404]" in _run(code)
-    assert "[200, 404, 200]" in _run(code, OC_DEBUG="true")
+@pytest.fixture(scope="module")
+def fresh_apps():
+    """What _PROBE finds in freshly imported apps, by OC_DEBUG. Starting Python is
+    slow, so both start together and are shared."""
+    started = {
+        debug: subprocess.Popen(
+            [sys.executable, "-c", _PROBE], cwd=BACKEND, text=True,
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "OC_DEBUG": debug,
+                 "OC_SESSION_SECRET": "x" * 48, "OC_CORS_ORIGINS": '["https://web"]'})
+        for debug in ("false", "true")
+    }
+    results = {}
+    for debug, process in started.items():
+        out, err = process.communicate(timeout=60)
+        assert process.returncode == 0, err
+        results[debug] = json.loads(out.split("RESULT ")[1].splitlines()[0])
+    return results
 
 
-def test_cors():
-    out = _run("""
-        import json
-        from starlette.testclient import TestClient
-        from app.main import app
-        client = TestClient(app)
-        def preflight(method, header):
-            r = client.options("/auth/login", headers={
-                "Origin": "https://web", "Access-Control-Request-Method": method,
-                "Access-Control-Request-Headers": header})
-            return r.status_code, r.headers.get("access-control-max-age")
-        web = {"Origin": "https://web"}
-        catalog = client.get("/catalog/sections", headers=web)
-        cached = client.get("/catalog/sections", headers={
-            **web, "If-None-Match": catalog.headers["etag"]})
-        big = client.post("/auth/login", headers=web, content=b"x" * 20000)
-        print("RESULT", json.dumps({
-            "ok": preflight("POST", "authorization,content-type"),
-            "method": preflight("DELETE", "authorization")[0],
-            "header": preflight("GET", "x-anything")[0],
-            "status": [catalog.status_code, cached.status_code, big.status_code],
-            "origins": [r.headers.get("access-control-allow-origin")
-                        for r in (catalog, cached, big)],
-            "expose": catalog.headers["access-control-expose-headers"],
-            "vary": catalog.headers["vary"],
-            "evil": client.get("/health", headers={"Origin": "https://evil"})
-                    .headers.get("access-control-allow-origin"),
-        }))
-    """, OC_CORS_ORIGINS='["https://web"]')
-    result = json.loads(out.split("RESULT ")[1].splitlines()[0])
+def test_docs_exist_only_in_debug(fresh_apps):
+    assert fresh_apps["false"]["docs"] == [404, 404, 404]
+    assert fresh_apps["true"]["docs"] == [200, 404, 200]
+
+
+def test_cors(fresh_apps):
+    result = fresh_apps["false"]
     assert result["ok"] == [200, "7200"]
     assert result["method"] == result["header"] == 400
     assert result["status"] == [200, 304, 413]
@@ -250,19 +254,34 @@ def test_cors():
     assert result["evil"] is None
 
 
-def test_startup_configuration():
-    code = """
-        from starlette.testclient import TestClient
-        from app.main import app
-        try:
-            with TestClient(app): print("STARTED")
-        except RuntimeError as exc: print("REFUSED", exc)
-    """
-    out = _run(code, OC_TRUST_FORWARDED_FOR="true")
-    assert "STARTED" in out and "OC_TRUST_FORWARDED_FOR is ignored" in out
-    for sample in ("change-me-to-a-long-random-string", "CHANGE-ME-dev-only-secret"):
-        assert "REFUSED" in _run(code, OC_SESSION_SECRET=sample)
-    assert "REFUSED" in _run(code, OC_CORS_ORIGINS='["*"]')
+@pytest.fixture
+def production(monkeypatch):
+    monkeypatch.setattr(settings, "debug", False)
+    monkeypatch.setattr(settings, "session_secret", "x" * 48)
+    monkeypatch.setattr(settings, "cors_origins", ["https://web"])
+
+
+def _start():
+    return main.app.router.lifespan_context(main.app)
+
+
+async def test_starts_and_warns_about_the_replaced_setting(production, monkeypatch, caplog):
+    monkeypatch.setattr(settings, "trust_forwarded_for", "true")
+    async with _start():
+        pass
+    assert "OC_TRUST_FORWARDED_FOR is ignored" in caplog.text
+
+
+@pytest.mark.parametrize("name, value", [
+    ("session_secret", "change-me-to-a-long-random-string"),
+    ("session_secret", "CHANGE-ME-dev-only-secret"),
+    ("cors_origins", ["*"]),
+])
+async def test_refuses_to_start_with_unsafe_settings(production, monkeypatch, name, value):
+    monkeypatch.setattr(settings, name, value)
+    with pytest.raises(RuntimeError, match="Unsafe production config"):
+        async with _start():
+            pass
 
 
 async def test_lifespan_closes_everything(ucam, monkeypatch, site):

@@ -1,9 +1,8 @@
 // Visual-capture harness for manual review: renders the real pages with the
 // fixture data and the app's fonts, then writes PNGs to the directory in
-// OC_CAPTURE_DIR. Skipped (no-op) when the variable isn't set, so it never runs
-// in CI:
+// OC_CAPTURE_DIR. A tool, not a test: the name keeps it out of `flutter test`.
 //
-//   OC_CAPTURE_DIR=C:\shots flutter test test/visual_capture_test.dart
+//   OC_CAPTURE_DIR=C:\shots flutter test test/visual_capture.dart
 import 'dart:io';
 import 'dart:ui' as ui;
 

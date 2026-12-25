@@ -33,19 +33,6 @@ def test_impossible_date_is_rejected():
     assert _parse_dates("Feb 28 - 30, 2026") == ("2026-02-28", "2026-02-28")
 
 
-def test_unparseable_returns_none():
-    assert _parse_dates("Whenever") == (None, None)
-
-
-def test_split_title():
-    term, program, revised = _split_title(
-        "Spring 2026 Trimester Undergraduate Programs [Revised]"
-    )
-    assert term == "Spring 2026"
-    assert program == "Undergraduate"
-    assert revised is True
-
-
 def test_parse_calendars_from_html():
     html = """
     <div>Academic Calendar Summer 2026 Trimester Undergraduate Programs

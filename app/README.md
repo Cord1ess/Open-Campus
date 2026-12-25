@@ -30,7 +30,7 @@ flutter analyze
 flutter test
 ```
 
-`test/visual_capture_test.dart` can also write screenshots of the main pages; the
+`test/visual_capture.dart` can also write screenshots of the main pages; the
 comment at its top says how.
 
 ## Build

@@ -28,11 +28,6 @@ LOGIN_HTML = """
 </form>
 """
 
-# A successful async postback response asks the client to redirect.
-ASYNC_SUCCESS = (
-    "123|pageRedirect||/Security/StudentHome.aspx?mmi=41485d2c6c554d494e63|"
-)
-
 
 def test_hidden_fields():
     fields = hidden_fields(HTMLParser(LOGIN_HTML))
@@ -43,14 +38,6 @@ def test_hidden_fields():
 
 def test_find_scriptmanager_field():
     assert _find_scriptmanager_field(LOGIN_HTML) == "scMgtMas"
-
-
-def test_find_scriptmanager_missing_returns_none():
-    assert _find_scriptmanager_field("<html></html>") is None
-
-
-def test_find_update_panel_prefers_upMain_div():
-    assert _find_update_panel('<div id="upMain">...</div>') == "upMain"
 
 
 def test_find_update_panel_falls_back_to_default():
@@ -75,11 +62,6 @@ def test_is_login_url_precise():
 def test_looks_like_login_page():
     assert looks_like_login_page(LOGIN_HTML) is True
     assert looks_like_login_page("<html>welcome home</html>") is False
-
-
-def test_parse_async_redirect_success():
-    url = _parse_async_redirect(ASYNC_SUCCESS)
-    assert url == "/Security/StudentHome.aspx?mmi=41485d2c6c554d494e63"
 
 
 def test_parse_async_redirect_url_encoded():

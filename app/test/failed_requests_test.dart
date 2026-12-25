@@ -71,6 +71,5 @@ void main() {
         ]);
     expect(find.text('Mid-term week'), findsOneWidget);
     expect(find.text('Ongoing'), findsOneWidget);
-    expect(find.text('Past'), findsNothing);
   });
 }

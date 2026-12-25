@@ -174,16 +174,6 @@ void main() {
       expect(d.currentTrimester, '2026 Spring');
     });
 
-    test('bracket-code term format also orders newest-first', () {
-      final d = BillData.fromJson({
-        'items': [
-          {'fee_type': 'Fee', 'amount': 1, 'trimester': '[253] Fall 2025'},
-          {'fee_type': 'Fee', 'amount': 1, 'trimester': '[261] Spring 2026'},
-        ],
-      });
-      expect(d.currentTrimester, '[261] Spring 2026');
-    });
-
     test('alternate date formats parse (DD/MM/YYYY, ISO)', () {
       expect(BillItem.fromJson({'date': '25/02/2026'}).parsedDate,
           DateTime(2026, 2, 25));

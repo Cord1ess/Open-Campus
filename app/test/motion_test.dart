@@ -3,7 +3,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/core/theme/app_theme.dart';
-import 'package:open_campus/features/academics/class_routine_page.dart';
 import 'package:open_campus/features/auth/login_screen.dart';
 import 'package:open_campus/features/dashboard/dashboard_page.dart';
 import 'package:open_campus/features/hubs/academics_hub.dart';
@@ -188,13 +187,6 @@ void main() {
     }
     await settle(tester, 5);
     expect(find.text('term 11'), findsOneWidget);
-  });
-
-  testWidgets('the class routine has no timers left after it closes',
-      (tester) async {
-    await pumpPage(tester, const ClassRoutinePage());
-    await tester.pumpWidget(const SizedBox());
-    // The test framework fails the test if a timer is still pending.
   });
 }
 

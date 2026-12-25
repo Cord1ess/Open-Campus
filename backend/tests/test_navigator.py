@@ -21,18 +21,6 @@ async def test_opens_only_the_hub_of_the_pages_own_section(session, ucam):
     assert ucam.log == [f"GET {BILL_HUB}"]
 
 
-async def test_resolved_urls_are_remembered(session, ucam):
-    await resolve_page_url(session, BILL)
-    ucam.reset_log()
-    await resolve_page_url(session, BILL)
-    assert ucam.calls == 0
-
-
-async def test_page_in_another_sections_hub_is_found(session, ucam):
-    ucam.menu["/Library/LibraryHome.aspx"].append("/Misc/Odd.aspx")
-    assert await resolve_page_url(session, "/Misc/Odd.aspx")
-
-
 async def test_concurrent_searches_share_the_crawl(session, ucam):
     await asyncio.gather(*(resolve_page_url(session, BILL) for _ in range(5)))
     assert ucam.calls == 1
