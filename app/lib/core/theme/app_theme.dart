@@ -331,7 +331,6 @@ class AppTheme {
         ),
         textStyle: text.bodySmall?.copyWith(color: scheme.onInverseSurface),
       ),
-      dropdownMenuTheme: DropdownMenuThemeData(textStyle: text.bodyLarge),
     );
   }
 

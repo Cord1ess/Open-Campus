@@ -6,6 +6,7 @@ import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
 import 'package:open_campus/features/finance/finance_page.dart';
 import 'package:open_campus/features/home/home_page.dart';
+import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -29,15 +30,51 @@ void main() {
   testWidgets('Finance says what to pay next, until when and why',
       (tester) async {
     await pumpPage(tester, const FinancePage(), size: const Size(390, 3000));
-    // 40% of the 36,888 is 14,755, of which 10,000 is paid; then 70% and all.
-    expect(find.text('৳ 4,755'), findsNWidgets(2));
-    expect(find.text('In 5 days · ৳ 22,133 more after that'), findsOneWidget);
-    expect(find.text('৳ 11,067'), findsOneWidget);
-    expect(find.text('৳ 11,066'), findsOneWidget);
-    expect(find.text('৳ 26,888'), findsOneWidget);
+    // The tuition is 30,388 after the waiver and the discount: at least 12,155
+    // and 21,272 of it, then all with the trimester fee. 10,000 is paid.
+    expect(find.text('Pay at least'), findsOneWidget);
+    expect(find.text('৳ 2,155'), findsNWidgets(2));
+    expect(find.textContaining('to avoid the ৳ 500 fine'), findsOneWidget);
+    expect(find.text('In 5 days · ৳ 24,733 more after that'), findsOneWidget);
+    expect(find.text('At least ৳ 12,155 in total, 40% of your tuition'),
+        findsOneWidget);
+    expect(find.text('At least ৳ 21,272 in total, 70% of your tuition'),
+        findsOneWidget);
+    expect(find.text('৳ 11,272'), findsOneWidget);
+    expect(find.text('৳ 26,888'), findsNWidgets(2));
+    expect(
+        find.text('৳ 10,000 of ৳ 36,888', findRichText: true), findsOneWidget);
     expect(find.text('৳ 5,525 per credit'), findsOneWidget);
     expect(find.text('9 credits'), findsOneWidget);
     expect(find.text('−৳ 10,000'), findsOneWidget);
+  });
+
+  testWidgets('Finance shows a missed date and what is still open for it',
+      (tester) async {
+    await pumpPage(tester, const FinancePage(),
+        size: const Size(390, 3000),
+        overrides: [
+          clockProvider.overrideWithValue(
+              () => DateTime.now().add(const Duration(days: 10))),
+        ]);
+    expect(find.text('missed'), findsOneWidget);
+    expect(find.text('৳ 2,155'), findsOneWidget);
+    expect(find.text('৳ 11,272'), findsNWidgets(2), reason: 'what is next');
+  });
+
+  testWidgets('Finance of a student who pays at registration', (tester) async {
+    await pumpPage(tester, const FinancePage(),
+        size: const Size(390, 3000),
+        overrides: [
+          homeProvider.overrideWith((ref) =>
+              FixedResource(ref, HomeSummary.fromJson({'roll': '0112520001'}))),
+        ]);
+    // 20,000 and 40% of the other 16,888.
+    expect(
+        find.text('At least ৳ 26,755 in total, ৳ 20,000 and 40% of the rest'),
+        findsOneWidget);
+    expect(
+        find.text('At least ৳ 20,000, before the other dates'), findsOneWidget);
   });
 
   testWidgets('without a date for the trimester Finance only says how much',

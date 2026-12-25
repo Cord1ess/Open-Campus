@@ -11,31 +11,62 @@ HistoryCourse _course(String code, String term, double credit, double point) =>
 
 void main() {
   group('installments', () {
-    List<double> left(double balance, double fees, [double registration = 0]) =>
+    /// With a trimester fee of 6,000.
+    List<Installment> plan(double balance, double tuition,
+            {double registration = 0, double other = 0}) =>
+        installmentsFor(FeeEstimate(tuition, 6000, 0, 0),
+            balance: balance, registration: registration, other: other);
+    List<double> left(double balance, double tuition,
+            {double registration = 0}) =>
         [
-          for (final i in installmentsFor(
-              balance: balance, fees: fees, registration: registration))
+          for (final i in plan(balance, tuition, registration: registration))
             i.left
         ];
 
-    test('are 40, 70 and 100 percent of the fees', () {
-      expect(left(50000, 50000), [20000, 35000, 50000]);
+    test('are 40 and 70 percent of the tuition, then all', () {
+      expect(left(56000, 50000), [20000, 35000, 56000]);
+    });
+
+    test('need no share of the trimester fee before the last date', () {
+      // 43,000 was paid, which is 70% of the tuition but not of all fees.
+      final i =
+          installmentsFor(const FeeEstimate(60000, 6500, 0, 0), balance: 23500);
+      expect([for (final x in i) x.minimum], [24000, 42000, 66500]);
+      expect([for (final x in i) x.left], [0, 0, 23500]);
+    });
+
+    test('are of the tuition after waivers and discounts', () {
+      final i = installmentsFor(const FeeEstimate(50000, 6000, 5000, 15000),
+          balance: 36000);
+      expect([for (final x in i) x.minimum], [12000, 21000, 36000]);
     });
 
     test('count what was paid and what is still open from before', () {
-      expect(left(25000, 50000), [0, 10000, 25000]);
-      expect(left(53000, 50000), [23000, 38000, 53000]);
+      expect(left(31000, 50000), [0, 10000, 31000]);
+      expect(left(59000, 50000), [23000, 38000, 59000]);
       expect(left(-4000, 50000), [0, 0, 0]);
     });
 
-    test('are of the rest for students who pay at registration', () {
-      expect(left(65000, 65000, 20000), [20000, 38000, 51500, 65000]);
-      expect(left(45000, 65000, 20000), [0, 18000, 31500, 45000]);
-      expect(left(12000, 12000, 20000), [12000], reason: 'nothing after it');
+    test('have other fees on top at once', () {
+      final i = plan(56500, 50000, other: 500);
+      expect([for (final x in i) x.minimum], [20500, 35500, 56500]);
+      expect([for (final x in i) x.left], [20500, 35500, 56500]);
+    });
+
+    test('are of the rest of all fees after a payment at registration', () {
+      expect(left(65000, 59000, registration: 20000),
+          [20000, 38000, 51500, 65000]);
+      expect(left(45000, 59000, registration: 20000), [0, 18000, 31500, 45000]);
+      expect(left(12000, 6000, registration: 20000), [12000],
+          reason: 'nothing after it');
     });
 
     test('are in whole taka', () {
-      expect(left(100.5, 100.5), [41, 71, 101]);
+      expect(left(6100.5, 100.5), [41, 71, 6101]);
+    });
+
+    test('only add what the dates before did not take', () {
+      expect([for (final i in plan(31000, 50000)) i.part], [0, 10000, 21000]);
     });
 
     test('at registration only from 252 on', () {
@@ -43,12 +74,6 @@ void main() {
       expect(registrationPayment('0112520001'), 20000);
       expect(registrationPayment(null), 0);
     });
-  });
-
-  test('each date only adds what the ones before it did not take', () {
-    expect(
-        [for (final i in installmentsFor(balance: 25000, fees: 50000)) i.part],
-        [0, 10000, 15000]);
   });
 
   test('a waiver covers neither retakes nor the project nor the fee', () {

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,6 +14,7 @@ import '../plan/tuition_page.dart';
 import '../profile/profile_button.dart';
 import 'bill_history.dart';
 import 'bill_model.dart';
+import 'bill_rows.dart';
 import 'fee_sum.dart';
 import 'payment_plan.dart';
 
@@ -51,14 +54,18 @@ class _FinancePageState extends ConsumerState<FinancePage> {
           provider: billProvider,
           loadingLabel: 'Loading your bill…',
           errorTitle: 'Couldn’t load your bill',
-          builder: (bill) => _history ? BillHistory(bill) : _Overview(bill),
+          builder: (bill) => _history
+              ? BillHistory(bill)
+              : _Overview(bill,
+                  onHistory: () => setState(() => _history = true)),
         ),
       );
 }
 
 class _Overview extends ConsumerWidget {
   final BillData bill;
-  const _Overview(this.bill);
+  final VoidCallback onHistory;
+  const _Overview(this.bill, {required this.onHistory});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -86,9 +93,21 @@ class _Overview extends ConsumerWidget {
               ),
             ]),
           ),
-          Reveal(index: 2, child: _Totals(bill)),
+          if (bill.payments.isNotEmpty)
+            Reveal(
+              index: 2,
+              child: RowGroup(
+                title: 'Your last payments',
+                trailing: TextButton(
+                    onPressed: onHistory, child: const Text('See all')),
+                children: [
+                  for (final p in bill.payments.take(3)) BillRow(p, dated: true)
+                ],
+              ),
+            ),
+          Reveal(index: 3, child: _Totals(bill)),
           if (bill.paymentMethods.isNotEmpty)
-            Reveal(index: 3, child: _PaymentMethods(bill.paymentMethods)),
+            Reveal(index: 4, child: _PaymentMethods(bill.paymentMethods)),
         ],
       ),
     );
@@ -97,7 +116,7 @@ class _Overview extends ConsumerWidget {
 
 String _day(DateTime d) => '${d.day} ${monthShort(d)}';
 
-/// The figure the page is about: what to pay next and until when.
+/// The figure the page is about: the least to pay next, and until when.
 class _ToPay extends StatelessWidget {
   final BillData bill;
   final PaymentPlan? plan;
@@ -109,6 +128,7 @@ class _ToPay extends StatelessWidget {
     final due = bill.hasDue;
     final next = plan?.next;
     final amount = next?.left ?? balance.abs();
+    final lastDate = plan?.installments.lastOrNull?.date;
     final colors =
         context.palette.tone(due ? StatusTone.accent : StatusTone.success);
     final ink = colors.onCard;
@@ -129,7 +149,7 @@ class _ToPay extends StatelessWidget {
             children: [
               Text(
                   next != null
-                      ? 'Pay by ${_day(next.date!)}'
+                      ? 'Pay at least'
                       : due
                           ? 'To pay'
                           : (balance < 0 ? 'Paid in advance' : 'Balance'),
@@ -138,15 +158,24 @@ class _ToPay extends StatelessWidget {
                 Text('All paid', style: figure)
               else
                 CountUp(value: amount, format: bdt, style: figure),
-              if (next != null)
+              if (next != null) ...[
+                Text(
+                    'by ${_day(next.date!)} to avoid the '
+                    '${bdt(missedDateFine)} fine',
+                    style: context.text.titleSmall?.copyWith(color: ink)),
                 Text(
                   [
                     relativeDay(daysBetween(plan!.today, next.date!)),
                     if (balance - amount >= 1)
-                      '${bdt(balance - amount)} more after that',
+                      '${bdt(balance - amount)} more after that'
+                    else
+                      'then all is paid',
                   ].join(' · '),
                   style: context.text.bodyMedium?.copyWith(color: ink),
                 ),
+              ] else if (due && lastDate != null)
+                Text('The last date was ${_day(lastDate)}',
+                    style: context.text.bodyMedium?.copyWith(color: ink)),
             ],
           ),
           if (due)
@@ -161,91 +190,207 @@ class _ToPay extends StatelessWidget {
   }
 }
 
-/// UIU's payment dates and what is left to pay for each.
+/// UIU's payment dates, the least to have paid by each, and how far that is.
 class _Installments extends StatelessWidget {
   final PaymentPlan plan;
   const _Installments(this.plan);
 
+  String _need(Installment i) {
+    final amount = bdt(i.minimum);
+    return switch (i.number) {
+      0 => 'At least $amount, before the other dates',
+      3 when plan.fees.trimesterFee > 0 =>
+        'All $amount, with the trimester fee',
+      3 => 'All $amount',
+      _ when plan.registration > 0 => 'At least $amount in total, '
+          '${bdt(plan.registration)} and ${_percent(i)} of the rest',
+      _ => 'At least $amount in total, ${_percent(i)} of your tuition',
+    };
+  }
+
+  static String _percent(Installment i) => '${(i.share * 100).round()}%';
+
   @override
-  Widget build(BuildContext context) => Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => RowGroup(
+        title: 'What to pay by when',
         children: [
-          RowGroup(
-            title: 'Installments',
-            children: [
-              for (final i in plan.installments)
-                InstallmentRow(
-                  i,
-                  title: i.date == null ? i.name : 'By ${_day(i.date!)}',
-                  subtitle: i.number == 0
-                      ? 'Before the installments'
-                      : '${(i.share * 100).round()}% of your fees',
-                  past: plan.isPast(i),
-                  active: i == plan.next,
-                ),
-            ],
-          ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                Spacing.xs, Spacing.sm, Spacing.xs, 0),
-            child: Text(
-                'What you already paid is taken off. UIU fines '
-                '${bdt(missedDateFine)} for a missed date.',
-                style: context.text.bodySmall),
+          _PaidSoFar(plan),
+          for (final i in plan.installments) _row(context, i),
+          ExpandRow(
+            title: 'How is this worked out?',
+            child: Text(_explanation(), style: context.text.bodyMedium),
           ),
         ],
       );
-}
 
-/// A payment date with its share as a filling circle.
-class InstallmentRow extends StatelessWidget {
-  final Installment installment;
-  final String title;
-  final String? subtitle;
-  final bool past;
-  final bool active;
-  const InstallmentRow(
-    this.installment, {
-    super.key,
-    required this.title,
-    this.subtitle,
-    this.past = false,
-    this.active = false,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final i = installment;
-    final green = context.palette.tone(StatusTone.success);
+  Widget _row(BuildContext context, Installment i) {
+    final done = i.left <= 0;
+    final missed = !done && plan.isPast(i);
+    final green = context.palette.tone(StatusTone.success).ink;
+    final red = context.palette.tone(StatusTone.danger).ink;
     return ListRow(
-      leading: i.left <= 0
+      leading: done || missed
           ? SizedBox.square(
-              dimension: 44, child: Icon(AppIcons.check, color: green.ink))
-          : _Share(i.share, active: active),
-      title: title,
-      subtitle: subtitle,
-      trailing: i.left <= 0
+              dimension: 44,
+              child: Icon(done ? AppIcons.check : AppIcons.warning,
+                  color: done ? green : red))
+          : ShareRing(i.share, active: i == plan.next),
+      title: i.date == null ? i.name : 'By ${_day(i.date!)}',
+      subtitle: _need(i),
+      trailing: done
           ? const StatusBadge('Paid', tone: StatusTone.success)
           : Column(
               crossAxisAlignment: CrossAxisAlignment.end,
               mainAxisSize: MainAxisSize.min,
               children: [
-                Text(bdt(i.part),
-                    style: context.text.titleSmall
-                        ?.copyWith(fontFeatures: tabularFigures)),
-                Text(past ? 'still open' : 'to pay',
+                Text(bdt(i.left),
+                    style: context.text.titleSmall?.copyWith(
+                        color: missed ? red : null,
+                        fontFeatures: tabularFigures)),
+                Text(missed ? 'missed' : 'left to pay',
                     style: context.text.bodySmall),
               ],
             ),
     );
   }
+
+  String _explanation() {
+    final f = plan.fees;
+    final example = plan.installments.where((i) => i.number == 2).firstOrNull;
+    return [
+      if (plan.registration > 0)
+        'You pay ${bdt(plan.registration)} at registration. By the three dates '
+            'UIU then wants at least 40%, 70% and 100% of what is left of your '
+            'tuition and trimester fee.'
+      else ...[
+        'UIU wants at least 40%, 70% and 100% of your tuition by the three '
+            'dates.',
+        if (f.netTuition > 0 && example != null)
+          'Yours is ${bdt(f.netTuition)}'
+              '${f.waived + f.retakeDiscount > 0 ? ' after waivers and discounts' : ''}, '
+              'so 70% is ${bdt(f.minimumBy(0.7))}.',
+        if (f.trimesterFee > 0)
+          'The ${bdt(f.trimesterFee)} trimester fee can wait for the last date.',
+      ],
+      if (f.other > 0) 'Other fees of ${bdt(f.other)} are due at once.',
+      'You can always pay more: it counts for the next date. Each missed date '
+          'costs ${bdt(missedDateFine)}.',
+    ].join(' ');
+  }
 }
 
-/// How much of the fees is due by a date, as a filling circle.
-class _Share extends StatelessWidget {
+/// What was paid of the trimester's fees, on a bar with a piece for each date.
+class _PaidSoFar extends StatelessWidget {
+  final PaymentPlan plan;
+  const _PaidSoFar(this.plan);
+
+  @override
+  Widget build(BuildContext context) {
+    final paid = plan.paid.clamp(0.0, math.max(0.0, plan.billed)).toDouble();
+    final dates = plan.installments;
+    final green = context.palette.tone(StatusTone.success).ink;
+    final pieces = [
+      for (final (n, i) in dates.indexed)
+        if (i.minimum - (n == 0 ? 0 : dates[n - 1].minimum) case final size
+            when size > 0)
+          (date: i, from: i.minimum - size, size: size),
+    ];
+    return GroupItem(
+      child: Padding(
+        padding: const EdgeInsets.all(Spacing.lg),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: Spacing.md,
+              children: [
+                Text('Paid so far', style: context.text.titleSmall),
+                Text.rich(
+                  TextSpan(children: [
+                    TextSpan(text: bdt(paid), style: context.text.titleMedium),
+                    TextSpan(text: ' of ${bdt(plan.billed)}'),
+                  ]),
+                  style: context.text.bodySmall
+                      ?.copyWith(fontFeatures: tabularFigures),
+                ),
+              ],
+            ),
+            const SizedBox(height: Spacing.md),
+            ExcludeSemantics(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  for (final (n, p) in pieces.indexed) ...[
+                    if (n > 0) const SizedBox(width: Spacing.xs),
+                    Expanded(
+                      flex: math.max(1, p.size.round()),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          _Piece(
+                            ((paid - p.from) / p.size).clamp(0.0, 1.0),
+                            color: p.date.left <= 0
+                                ? green
+                                : context.scheme.primary,
+                            corners: groupCorners(
+                                col: n, cols: pieces.length, outer: Radii.sm),
+                          ),
+                          const SizedBox(height: Spacing.xs),
+                          Text(
+                            p.date.date == null
+                                ? p.date.name.split(' ').first
+                                : _day(p.date.date!),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.right,
+                            style: context.text.labelMedium?.copyWith(
+                                color: context.scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A piece of the bar, filling up once.
+class _Piece extends StatelessWidget {
+  final double value;
+  final Color color;
+  final BorderRadius corners;
+  const _Piece(this.value, {required this.color, required this.corners});
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+        borderRadius: corners,
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: reduceMotion(context) ? value : 0, end: value),
+          duration: Motion.spatialTime,
+          curve: Motion.settle,
+          builder: (context, v, _) => LinearProgressIndicator(
+            value: v,
+            minHeight: 14,
+            color: color,
+            backgroundColor: context.scheme.surfaceContainerHighest,
+          ),
+        ),
+      );
+}
+
+/// How much is due by a date, as a filling circle.
+class ShareRing extends StatelessWidget {
   final double share;
   final bool active;
-  const _Share(this.share, {required this.active});
+  const ShareRing(this.share, {super.key, this.active = false});
 
   @override
   Widget build(BuildContext context) {

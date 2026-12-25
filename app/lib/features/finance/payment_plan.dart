@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/fees.dart';
@@ -12,18 +14,22 @@ class Installment {
   /// 1, 2 or 3; 0 is the payment at registration.
   final int number;
 
-  /// How much of the fees has to be paid by then.
+  /// How much of the tuition has to be paid by then.
   final double share;
 
   /// Null until UIU's calendar has it.
   final DateTime? date;
+
+  /// The least that has to be paid by then, from the first payment on.
+  final double minimum;
 
   /// What is still missing for it, with what the dates before it take.
   final double left;
 
   /// The same without those.
   final double part;
-  const Installment(this.number, this.share, this.date, this.left, this.part);
+  const Installment(this.number, this.share, this.date,
+      {required this.minimum, required this.left, required this.part});
 
   String get name => switch (number) {
         0 => 'At registration',
@@ -33,23 +39,30 @@ class Installment {
       };
 }
 
-/// What a trimester's fees and a balance mean for each of UIU's dates.
-List<Installment> installmentsFor({
+/// What a trimester's [fees] and a [balance] mean for each of UIU's dates.
+///
+/// Whatever is open besides the fees, such as a fine, [other] or from an earlier
+/// trimester, is due at once, and an advance is taken off.
+List<Installment> installmentsFor(
+  TrimesterFees fees, {
   required double balance,
-  required double fees,
+  double other = 0,
   double registration = 0,
   Map<int, DateTime> dates = const {},
 }) {
+  // In whole taka, enough to pass; the margin is for rounding errors.
+  double whole(double amount) => math.max(0, amount - 0.01).ceilToDouble();
   final out = <Installment>[];
   var before = 0.0;
   for (var n = registration > 0 ? 0 : 1; n <= installmentShares.length; n++) {
     final share = n == 0 ? 0.0 : installmentShares[n - 1];
-    final left =
-        dueBy(share, balance: balance, fees: fees, registration: registration);
+    final minimum = fees.minimumBy(share, registration: registration);
+    final left = whole(balance - (fees.total - minimum));
     // Nothing new to pay by then, but not paid either: only the date before it
     // matters.
     if (left == 0 || left > before) {
-      out.add(Installment(n, share, dates[n], left, left - before));
+      out.add(Installment(n, share, dates[n],
+          minimum: whole(minimum + other), left: left, part: left - before));
     }
     before = left;
   }
@@ -64,7 +77,17 @@ class PaymentPlan {
   final double balance;
   final List<Installment> installments;
   final DateTime today;
-  const PaymentPlan(this.fees, this.balance, this.installments, this.today);
+
+  /// What the student had to pay at registration, 0 for most.
+  final double registration;
+  const PaymentPlan(this.fees, this.balance, this.installments, this.today,
+      {this.registration = 0});
+
+  double get billed => fees.total + fees.other;
+
+  /// What was paid for this trimester; negative while something is open from
+  /// before.
+  double get paid => billed - balance;
 
   bool isPast(Installment i) => i.date != null && i.date!.isBefore(today);
 
@@ -88,8 +111,9 @@ final paymentPlanProvider = Provider<PaymentPlan?>((ref) {
     balance,
     [
       for (final i in installmentsFor(
+        fees,
         balance: balance,
-        fees: fees.total,
+        other: fees.other,
         registration: registration,
         dates: {
           for (final d in calendar?.installmentDeadlines ?? const [])
@@ -100,5 +124,6 @@ final paymentPlanProvider = Provider<PaymentPlan?>((ref) {
         if (i.number > 0 || i.left > 0) i
     ],
     ref.watch(todayProvider),
+    registration: registration,
   );
 });

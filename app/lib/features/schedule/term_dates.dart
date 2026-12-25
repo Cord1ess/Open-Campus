@@ -138,22 +138,15 @@ class _TermDateListState extends ConsumerState<TermDateList> {
             ),
         ],
         if (calendars.length > 1)
-          DropdownButtonFormField<AcademicCalendar>(
-            initialValue: calendar,
-            isExpanded: true,
-            decoration: const InputDecoration(labelText: 'Calendar'),
-            borderRadius: BorderRadius.circular(Radii.lg),
-            items: [
+          ChoiceMenu<AcademicCalendar>(
+            label: 'Calendar',
+            value: calendar,
+            options: [
               for (final c in calendars)
-                DropdownMenuItem(
-                  value: c,
-                  child: Text(
-                      '${c.term} · ${c.program}${c.revised ? ' (revised)' : ''}',
-                      overflow: TextOverflow.ellipsis),
-                ),
+                ChoiceOption(c,
+                    '${c.term} · ${c.program}${c.revised ? ' (revised)' : ''}'),
             ],
             onChanged: (c) {
-              if (c == null) return;
               ref.read(_pickedCalendarProvider.notifier).state =
                   calendars.indexOf(c);
               ref.read(_pickedDayProvider.notifier).state = null;

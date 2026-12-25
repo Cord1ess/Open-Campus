@@ -5,6 +5,7 @@ import 'package:open_campus/features/academics/marks_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
 import 'package:open_campus/features/finance/finance_page.dart';
+import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -112,12 +113,23 @@ void main() {
         ]);
     expect(find.textContaining('80% so far'), findsWidgets);
     final grades = tester
-        .stateList<FormFieldState<double?>>(
-            find.byType(DropdownButtonFormField<double?>))
-        .map((s) => s.value);
+        .widgetList<ChoiceMenu<double?>>(find.byType(ChoiceMenu<double?>))
+        .map((m) => m.value);
     expect(grades, contains(3.0));
     expect(find.text('Retakes that help most'), findsOneWidget);
     expect(find.textContaining('costs ৳ 8,288'), findsNWidgets(2));
     expect(find.text('Show your CGPA to see what it takes.'), findsOneWidget);
+
+    // Another grade is a tap away.
+    await tester.tap(find.byType(ChoiceMenu<double?>).first);
+    await settle(tester);
+    await tester.tap(find.widgetWithText(MenuItemButton, 'C+'));
+    await settle(tester);
+    expect(find.byType(MenuItemButton), findsNothing);
+    expect(
+        tester
+            .widget<ChoiceMenu<double?>>(find.byType(ChoiceMenu<double?>).first)
+            .value,
+        2.33);
   });
 }

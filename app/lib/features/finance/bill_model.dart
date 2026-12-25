@@ -2,6 +2,7 @@
 
 import 'dart:math' as math;
 
+import '../../core/domain/fees.dart';
 import '../../core/domain/term_code.dart';
 import '../../core/json/json_read.dart';
 
@@ -290,6 +291,13 @@ class BillData {
 
   TermFees? get latestFees => fees.firstOrNull;
 
+  /// Newest first.
+  late final List<BillItem> payments = [
+    for (final rows in statementByTrimester.values)
+      for (final i in rows)
+        if (i.isPayment) i
+  ];
+
   /// The newest trimester that shows what a credit costs this student.
   TermFees? get pricedFees =>
       fees.where((f) => f.perCredit != null).firstOrNull;
@@ -346,19 +354,23 @@ class BillSums {
 }
 
 /// What a trimester costs, from its rows on the bill.
-class TermFees {
+class TermFees with TrimesterFees {
   final String term;
 
   /// Credits taken, and what one of them costs this student.
   double credits = 0;
   double? perCredit;
 
+  @override
   double tuition = 0;
+  @override
   double trimesterFee = 0;
 
   /// Fines, admission and the like, which are due at once.
   double other = 0;
+  @override
   double retakeDiscount = 0;
+  @override
   double waived = 0;
 
   /// The credits of each course on the bill, by its code there.
@@ -402,7 +414,4 @@ class TermFees {
           prices.entries.reduce((a, b) => b.value > a.value ? b : a).key;
     }
   }
-
-  /// What the instalments are shares of.
-  double get total => tuition + trimesterFee - retakeDiscount - waived;
 }

@@ -39,7 +39,7 @@ class AttentionSection extends ConsumerWidget {
                   : StatusTone.warning)),
           title: next == null
               ? '${bdt(home.dueAmount)} open on your bill'
-              : 'Pay ${bdt(next.left)} by ${next.date!.day} '
+              : 'Pay at least ${bdt(next.left)} by ${next.date!.day} '
                   '${monthShort(next.date!)}',
           subtitle: days == null ? null : relativeDay(days),
           onTap: () => ref.read(shellProvider.notifier).open(ShellTab.finance),

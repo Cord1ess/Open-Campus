@@ -318,9 +318,16 @@ class _Details extends StatelessWidget {
         RowGroup(
           title: 'When you pay',
           children: [
-            for (final i in installmentsFor(
-                balance: e.total, fees: e.total, registration: registration))
-              InstallmentRow(i, title: i.name),
+            for (final i in installmentsFor(e,
+                balance: e.total, registration: registration))
+              ListRow(
+                leading: ShareRing(i.share),
+                title: i.name,
+                subtitle: i.number == 3 && registration == 0
+                    ? 'With the trimester fee'
+                    : null,
+                value: bdt(i.part),
+              ),
           ],
         ),
       ],

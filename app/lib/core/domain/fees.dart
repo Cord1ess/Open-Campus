@@ -4,9 +4,12 @@
 //   • A trimester costs credits × per-credit fee + a fixed trimester fee.
 //   • A course's first retake is half price. Waivers cover neither retakes nor
 //     thesis, project and internship courses, and never the trimester fee.
-//   • By three dates, 40 %, 70 % and 100 % of the fees after waivers have to be
-//     paid. Who was admitted in 252 or later pays ৳20,000 at registration, and the
-//     shares are of the rest. Missing a date costs ৳500.
+//   • By three dates, at least 40 %, 70 % and 100 % of the tuition after waivers
+//     have to be paid; the trimester fee can wait for the last one. Missing a date
+//     costs ৳500.
+//   • Who was admitted in 252 or later pays ৳20,000 at registration. The shares are
+//     then of what is left of tuition and trimester fee together, as in the example
+//     UIU gives in its payment policy.
 
 import 'dart:math' as math;
 
@@ -30,14 +33,26 @@ int? admissionTerm(String? studentId) {
 double registrationPayment(String? studentId) =>
     (admissionTerm(studentId) ?? 0) >= 252 ? 20000 : 0;
 
-/// How much of [balance] has to be paid by the time [share] of the trimester's
-/// [fees] is due. What is still open from earlier counts in full, and an advance
-/// is taken off.
-double dueBy(double share,
-    {required double balance, required double fees, double registration = 0}) {
-  final later = (1 - share) * math.max(0, fees - registration);
-  // In whole taka, enough to pass; the margin is for rounding errors.
-  return math.max(0, balance - later - 0.01).ceilToDouble();
+/// What a trimester's fees are made of.
+mixin TrimesterFees {
+  double get tuition;
+  double get trimesterFee;
+  double get retakeDiscount;
+  double get waived;
+
+  double get total => tuition + trimesterFee - retakeDiscount - waived;
+
+  /// The tuition after what is taken off.
+  double get netTuition => math.max(0, tuition - retakeDiscount - waived);
+
+  /// The least that has to be paid by the time [share] is due, from the first
+  /// payment on.
+  double minimumBy(double share, {double registration = 0}) {
+    if (share >= 1) return total;
+    if (registration <= 0) return share * netTuition;
+    return math.min(total, registration) +
+        share * math.max(0, total - registration);
+  }
 }
 
 /// A course as far as its price goes.
@@ -54,10 +69,14 @@ class FeeCourse {
 }
 
 /// What a trimester costs.
-class FeeEstimate {
+class FeeEstimate with TrimesterFees {
+  @override
   final double tuition;
+  @override
   final double trimesterFee;
+  @override
   final double retakeDiscount;
+  @override
   final double waived;
   const FeeEstimate(
       this.tuition, this.trimesterFee, this.retakeDiscount, this.waived);
@@ -76,8 +95,6 @@ class FeeEstimate {
       cost((c) => c.waivable) * waiver,
     );
   }
-
-  double get total => tuition + trimesterFee - retakeDiscount - waived;
 }
 
 final _project = RegExp(

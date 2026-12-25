@@ -125,7 +125,15 @@ class _PlannerState extends ConsumerState<_Planner> {
                     children: [
                       for (final c in running)
                         RowFrame(
-                          trailing: _GradeDropdown(
+                          trailing: ChoiceMenu<double?>(
+                            label: 'Expected grade',
+                            width: 116,
+                            options: [
+                              const ChoiceOption(null, 'Not sure'),
+                              for (final g in uiuGrades)
+                                ChoiceOption(g.point, g.letter,
+                                    note: g.point.toStringAsFixed(2)),
+                            ],
                             value: grade(c),
                             onChanged: (v) =>
                                 setState(() => _picked[c.courseCode!] = v),
@@ -357,37 +365,6 @@ class _Retakes extends ConsumerWidget {
 
   double _price(HistoryCourse c) =>
       transcript.attempts(normalizeCourseCode(c.courseCode!)) == 1 ? 0.5 : 1;
-}
-
-class _GradeDropdown extends StatelessWidget {
-  final double? value;
-  final ValueChanged<double?> onChanged;
-  const _GradeDropdown({required this.value, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) => SizedBox(
-        width: 116,
-        child: DropdownButtonFormField<double?>(
-          // Follows the marks as they arrive.
-          key: ValueKey(value),
-          initialValue: value,
-          isExpanded: true,
-          decoration: const InputDecoration(
-            isDense: true,
-            contentPadding: EdgeInsets.symmetric(
-                horizontal: Spacing.md, vertical: Spacing.sm),
-          ),
-          items: [
-            const DropdownMenuItem(value: null, child: Text('Grade')),
-            for (final g in uiuGrades)
-              DropdownMenuItem(
-                value: g.point,
-                child: Text('${g.letter}  ${g.point.toStringAsFixed(2)}'),
-              ),
-          ],
-          onChanged: onChanged,
-        ),
-      );
 }
 
 /// UIU's letters, points and marks.
