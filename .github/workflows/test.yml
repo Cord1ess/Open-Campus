@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements*.txt
       - name: Install deps
         working-directory: backend
         run: pip install -r requirements-dev.txt
@@ -31,6 +33,11 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Fixed, so that the cached SDK stays valid and a new Flutter release can't
+          # break the checks unannounced. Update it deliberately.
+          flutter-version: 3.47.8
+          # Downloading the SDK took over half of this job.
+          cache: true
       - name: Install deps
         working-directory: app
         run: flutter pub get
