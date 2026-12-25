@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_campus/core/providers.dart';
 import 'package:open_campus/features/auth/login_screen.dart';
 import 'package:open_campus/features/profile/profile_page.dart';
 import 'package:open_campus/shared/widgets.dart';
@@ -65,37 +64,23 @@ void main() {
   });
 
   group('the password', () {
-    for (final canSave in [true, false]) {
-      final where = canSave ? 'on a phone' : 'in a browser';
-      testWidgets('is described truthfully $where', (tester) async {
-        final overrides = [canSavePasswordProvider.overrideWithValue(canSave)];
-        for (final page in [
-          const LoginScreen(),
-          const ProfilePage(),
-          pages['onboarding']!(),
-        ]) {
-          await pumpPage(tester, page,
-              size: const Size(390, 5000), overrides: overrides);
-          if (find.text('Next').evaluate().isNotEmpty) {
-            await tester.tap(find.text('Next'));
-            await settle(tester, 10);
-          }
-          expect(find.textContaining('only if you choose to stay signed in'),
-              canSave ? findsWidgets : findsNothing,
-              reason: '$page');
-          expect(find.textContaining('Your password is never saved.'),
-              canSave ? findsNothing : findsWidgets,
-              reason: '$page');
+    testWidgets('is never saved, and every page says so', (tester) async {
+      for (final page in [
+        const LoginScreen(),
+        const ProfilePage(),
+        pages['onboarding']!(),
+      ]) {
+        await pumpPage(tester, page, size: const Size(390, 5000));
+        if (find.text('Next').evaluate().isNotEmpty) {
+          await tester.tap(find.text('Next'));
+          await settle(tester, 10);
         }
-      });
-
-      testWidgets('can${canSave ? '' : 'not'} be kept $where', (tester) async {
-        await pumpPage(tester, const LoginScreen(),
-            overrides: [canSavePasswordProvider.overrideWithValue(canSave)]);
-        expect(find.byType(CheckboxListTile),
-            canSave ? findsOneWidget : findsNothing);
-      });
-    }
+        expect(
+            find.textContaining('Your password is never saved.'), findsWidgets,
+            reason: '$page');
+        expect(find.byType(CheckboxListTile), findsNothing, reason: '$page');
+      }
+    });
 
     testWidgets('fields form one group for password managers', (tester) async {
       await pumpPage(tester, const LoginScreen());

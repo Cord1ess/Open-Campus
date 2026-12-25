@@ -6,7 +6,6 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/avatar.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_controller.dart';
-import '../auth/password_note.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/home_model.dart';
 import 'settings_sections.dart';
@@ -55,10 +54,10 @@ class ProfilePage extends ConsumerWidget {
         _IdentityPanel(home: home, roll: roll, avatarBytes: avatar);
     final personal =
         home != null && _hasBio(home) ? _PersonalSection(home) : null;
-    final privacy = InfoNote(
+    const privacy = InfoNote(
       icon: AppIcons.privacy,
       text:
-          '${ref.watch(passwordNoteProvider)} Our servers keep no copy of your '
+          'Your password is never saved. Our servers keep no copy of your '
           'data; the app saves your last view on this device only, and logging '
           'out clears it.',
     );

@@ -53,8 +53,9 @@ class SessionExpiredOverlay extends ConsumerWidget {
                       ),
                       const SizedBox(height: Spacing.xl),
                       FilledButton(
-                        onPressed: () =>
-                            ref.read(authControllerProvider.notifier).relogin(),
+                        onPressed: () => ref
+                            .read(authControllerProvider.notifier)
+                            .sessionEnded(),
                         child: const Text('Log in again'),
                       ),
                     ],

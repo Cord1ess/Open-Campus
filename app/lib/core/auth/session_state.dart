@@ -2,8 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 /// Whether the backend still has a live UCAM session for us.
 ///
-/// Flipped to [expired] when any request gets a confirmed 409 that couldn't be
-/// renewed, so the whole app reacts at once (a blocking re-login overlay).
+/// Flipped to [expired] when any request gets a confirmed 409, so the whole
+/// app reacts at once (a blocking re-login overlay).
 enum SessionStatus { active, expired }
 
 class SessionController extends StateNotifier<SessionStatus> {

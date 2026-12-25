@@ -1,22 +1,20 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
-import '../auth/password_note.dart';
 
 /// First-run walkthrough: a centred card with three pages (How it works, Data
 /// privacy, Features), each with a simple static illustration. Follows the
 /// user's theme.
-class OnboardingScreen extends ConsumerStatefulWidget {
+class OnboardingScreen extends StatefulWidget {
   final VoidCallback onDone;
   const OnboardingScreen({super.key, required this.onDone});
 
   @override
-  ConsumerState<OnboardingScreen> createState() => _OnboardingScreenState();
+  State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
+class _OnboardingScreenState extends State<OnboardingScreen> {
   final _controller = PageController();
   int _index = 0;
 
@@ -46,11 +44,11 @@ class _OnboardingScreenState extends ConsumerState<OnboardingScreen> {
             'in with your own account; it fetches your results, attendance, '
             'routine and dues live and shows them clearly organised.',
       ),
-      _Card(
-        illustration: const _PrivacyArt(),
+      const _Card(
+        illustration: _PrivacyArt(),
         title: 'Your data stays yours',
         body: 'Everything is fetched live from your own account, and our '
-            'servers keep none of it. ${ref.watch(passwordNoteProvider)}',
+            'servers keep none of it. Your password is never saved.',
       ),
       const _Card(
         illustration: _FeaturesArt(),

@@ -58,18 +58,6 @@ class ApiException implements Exception {
   String toString() => message;
 }
 
-/// Outcome of asking the auth layer for a new session after the old one died.
-enum SessionRenewal {
-  /// A new token is in place; the request can be sent again.
-  renewed,
-
-  /// It should be possible, but the server can't be reached right now.
-  unavailable,
-
-  /// There is nothing to renew with; the user has to log in.
-  impossible,
-}
-
 /// Liveness of the backend, as reported by [ApiClient.healthCheck].
 enum ServerState { online, waking, offline }
 
@@ -79,23 +67,21 @@ class ServerStatus {
   const ServerStatus(this.state, {this.latencyMs});
 }
 
-/// A successful login. [home] is the home page's data, if it was asked for.
+/// A successful login. [home] is the home page's data, if the server sent it.
 typedef Login = ({String token, String roll, Map<String, dynamic>? home});
 
-/// Thin wrapper over dio. Adds the bearer token, renews a dead session once per
-/// request, and maps responses to [ApiResult] so screens never see raw HTTP.
+/// Thin wrapper over dio. Adds the bearer token and maps responses to [ApiResult]
+/// so screens never see raw HTTP.
 class ApiClient {
   ApiClient({
     String? Function()? tokenProvider,
     int Function()? sessionId,
-    Future<SessionRenewal> Function()? renewSession,
     void Function()? onSessionExpired,
     void Function()? onUnauthorized,
     // Injectable transport for tests. Null in production.
     HttpClientAdapter? adapter,
   })  : _token = tokenProvider ?? _noToken,
         _sessionId = sessionId ?? _singleSession,
-        _renewSession = renewSession ?? _cannotRenew,
         _onSessionExpired = onSessionExpired,
         _onUnauthorized = onUnauthorized,
         _dio = Dio(BaseOptions(
@@ -113,8 +99,6 @@ class ApiClient {
 
   static String? _noToken() => null;
   static int _singleSession() => 0;
-  static Future<SessionRenewal> _cannotRenew() async =>
-      SessionRenewal.impossible;
 
   final Dio _dio;
 
@@ -128,7 +112,6 @@ class ApiClient {
   /// A response that arrives under a different id than it was requested under is
   /// dropped, so one student's late reply can't sign out the next one.
   final int Function() _sessionId;
-  final Future<SessionRenewal> Function() _renewSession;
   final void Function()? _onSessionExpired;
   final void Function()? _onUnauthorized;
 
@@ -212,15 +195,14 @@ class ApiClient {
     }
   }
 
-  /// With [preload] the answer includes the home page's data, and the server
-  /// starts reading the rest of the dashboard.
-  Future<ApiResult<Login>> login(String studentId, String password,
-      {bool preload = false}) async {
+  /// The answer includes the home page's data, and the server starts reading the
+  /// rest of the dashboard.
+  Future<ApiResult<Login>> login(String studentId, String password) async {
     try {
       final r = await _send(() => _dio.post('/auth/login', data: {
             'student_id': studentId,
             'password': password,
-            if (preload) 'preload': true,
+            'preload': true,
           }));
       if (r.statusCode == 401) return const ApiUnauthorized();
       if (r.statusCode != 200) {
@@ -302,60 +284,34 @@ class ApiClient {
 
   Future<ApiResult<D?>> _get<D>(String path,
       {bool auth = true, ResponseType? responseType}) async {
+    final token = auth ? _token() : null;
+    if (auth && (token == null || token.isEmpty)) {
+      return const ApiUnauthorized();
+    }
     final session = _sessionId();
-    bool handedOver() => auth && _sessionId() != session;
-    var confirmed409 = false;
-    var renewed = false;
+    Future<Response<D>> send() => _send(() =>
+        _dio.get<D>(path, options: _bearer(token, responseType: responseType)));
 
     try {
-      while (true) {
-        final token = auth ? _token() : null;
-        final signedOut = auth && (token == null || token.isEmpty);
-
-        // Without a token (the saved login is still running in the background)
-        // go straight to waiting for one.
-        final r = signedOut
-            ? null
-            : await _send(() => _dio.get<D>(path,
-                options: _bearer(token, responseType: responseType)));
-        if (handedOver()) return const ApiUnauthorized();
-
-        final code = r?.statusCode ?? 401;
-        if (code == 200) return ApiOk(r!.data);
-        if (!auth || (code != 401 && code != 409)) return _unavailable(r!);
-
+      var r = await send();
+      if (auth && r.statusCode == 409 && _sessionId() == session) {
         // UCAM sometimes serves its login page for a moment on a live session,
         // so a 409 only counts when it happens twice.
-        if (code == 409 && !confirmed409) {
-          confirmed409 = true;
-          await Future<void>.delayed(const Duration(milliseconds: 500));
-          if (handedOver()) return const ApiUnauthorized();
-          continue;
-        }
-
-        if (!renewed) {
-          renewed = true;
-          // Another request may have renewed the session while this one was out.
-          final outcome = !signedOut && _token() != token
-              ? SessionRenewal.renewed
-              : await _renewSession();
-          if (handedOver()) return const ApiUnauthorized();
-          if (outcome == SessionRenewal.renewed) {
-            confirmed409 = false;
-            continue;
-          }
-          if (outcome == SessionRenewal.unavailable) {
-            return const ApiUnavailable(
-                'Couldn’t sign in again. The server may be waking up.');
-          }
-        }
-
-        if (code == 409) {
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        if (_sessionId() == session) r = await send();
+      }
+      if (auth && _sessionId() != session) return const ApiUnauthorized();
+      switch (r.statusCode) {
+        case 200:
+          return ApiOk(r.data);
+        case 401 when auth:
+          _onUnauthorized?.call();
+          return const ApiUnauthorized();
+        case 409 when auth:
           _onSessionExpired?.call();
           return const ApiSessionExpired();
-        }
-        _onUnauthorized?.call();
-        return const ApiUnauthorized();
+        default:
+          return _unavailable(r);
       }
     } catch (e) {
       return _failure(e);

@@ -10,7 +10,6 @@ import '../../shared/brand_logo.dart';
 import '../../shared/widgets.dart';
 import '../about/about_page.dart';
 import 'auth_controller.dart';
-import 'password_note.dart';
 
 class LoginScreen extends ConsumerStatefulWidget {
   final String? message;
@@ -26,7 +25,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _pwFocus = FocusNode();
   bool _busy = false;
   bool _obscure = true;
-  bool _remember = false;
   bool _slowHint = false;
   Timer? _slowTimer;
   String? _error;
@@ -35,7 +33,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   void initState() {
     super.initState();
     _error = widget.message;
-    _prefillSaved();
     // Everything the server can do for a login before the password is there. Once
     // more when it is about to be, as what was prepared only lasts a minute.
     _prepare();
@@ -45,19 +42,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 
   void _prepare() => ref.read(apiClientProvider).prepareLogin();
-
-  /// If the user previously opted to remember their login (on-device, ≤30 days),
-  /// prefill the fields and keep the checkbox ticked.
-  Future<void> _prefillSaved() async {
-    final saved = await ref.read(credentialStoreProvider).read();
-    if (saved != null && mounted) {
-      setState(() {
-        _id.text = saved.id;
-        _pw.text = saved.password;
-        _remember = true;
-      });
-    }
-  }
 
   @override
   void dispose() {
@@ -85,7 +69,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     });
     final err = await ref
         .read(authControllerProvider.notifier)
-        .login(_id.text.trim(), _pw.text, remember: _remember);
+        .login(_id.text.trim(), _pw.text);
     _slowTimer?.cancel();
     // Lets the password manager offer to save a login that worked.
     if (err == null) TextInput.finishAutofillContext();
@@ -169,21 +153,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     onSubmitted: (_) => _submit(),
                   ),
                   const SizedBox(height: Spacing.sm),
-                  // Saves the login on this device only.
-                  if (ref.watch(canSavePasswordProvider))
-                    CheckboxListTile(
-                      value: _remember,
-                      onChanged: _busy
-                          ? null
-                          : (v) => setState(() => _remember = v ?? false),
-                      contentPadding: EdgeInsets.zero,
-                      dense: true,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      title: Text(
-                        'Keep me signed in on this device for 30 days',
-                        style: context.text.bodySmall,
-                      ),
-                    ),
                   AnimatedSize(
                     duration: Motion.fast,
                     alignment: Alignment.topCenter,
@@ -231,7 +200,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const SizedBox(height: Spacing.xl),
                   Text(
                     'Your data is fetched live from your own UCAM account and is '
-                    'not kept on our servers. ${ref.watch(passwordNoteProvider)} '
+                    'not kept on our servers. Your password is never saved. '
                     'Open Campus is an independent, unofficial app.',
                     textAlign: TextAlign.center,
                     style: context.text.bodySmall,

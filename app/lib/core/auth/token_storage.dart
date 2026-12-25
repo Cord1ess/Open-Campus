@@ -38,4 +38,8 @@ class TokenStorage {
   }
 
   Future<void> clear() => _storage.delete(key: _key);
+
+  /// Earlier versions could save the UCAM password on the device.
+  Future<void> deleteSavedPassword() => _storage.delete(
+      key: 'oc_saved_credentials', webOptions: const WebOptions());
 }

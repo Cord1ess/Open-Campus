@@ -72,7 +72,6 @@ ProviderContainer container(FakeBackend backend,
         return ApiClient(
           tokenProvider: () => ref.read(tokenProvider),
           sessionId: () => ref.read(sessionEpochProvider),
-          renewSession: () => auth().renewSession(),
           onSessionExpired: () =>
               ref.read(sessionProvider.notifier).markExpired(),
           onUnauthorized: () => auth().sessionEnded(),
@@ -82,14 +81,9 @@ ProviderContainer container(FakeBackend backend,
       ...overrides,
     ]);
 
-Map<String, String> savedLogin(String id, {Duration? validFor}) => {
-      'oc_saved_credentials': jsonEncode({
-        'id': id,
-        'pw': 'secret',
-        'exp': DateTime.now()
-            .add(validFor ?? const Duration(days: 5))
-            .millisecondsSinceEpoch,
-      }),
+/// The stored session of [account].
+Map<String, String> storedToken(String account) => {
+      'oc_token': jsonEncode({'token': 'token-$account-9', 'account': account})
     };
 
 /// Preferences holding a cached home page of [owner].

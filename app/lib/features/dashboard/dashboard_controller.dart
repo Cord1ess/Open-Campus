@@ -73,15 +73,7 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
     this.freshFor = const Duration(minutes: 15),
     this.shared = false,
     this.siteFile,
-  }) : super(ResLoading<T>()) {
-    // What failed because the session was gone reloads once it is back.
-    _ref.listen(sessionProvider, (previous, next) {
-      if (previous != SessionStatus.expired || next != SessionStatus.active) {
-        return;
-      }
-      if (mounted && _failedOnSession) load(force: true);
-    });
-  }
+  }) : super(ResLoading<T>());
 
   final Ref _ref;
   final String resource;
@@ -108,7 +100,6 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
 
   Future<void>? _inFlight;
   bool _inFlightForced = false;
-  bool _failedOnSession = false;
   DateTime? _failedAt;
 
   /// Load unless that already happened or just failed. For screens, on mount.
@@ -162,7 +153,6 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
     }
 
     _failedAt = result is ApiOk ? null : DateTime.now();
-    _failedOnSession = result is ApiSessionExpired;
     switch (result) {
       case ApiOk(data: (final data, final raw)):
         await _show(cache, data, raw);

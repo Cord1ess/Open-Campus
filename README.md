@@ -94,7 +94,7 @@ Open Campus is built to hold **as little as possible, for as short as possible**
 | Guarantee | How it is enforced |
 |-----------|--------------------|
 | Our server never stores your password | It is used once to log into UCAM, then discarded. Only the UCAM session cookie is held in memory, until you log out or for about an hour. |
-| Saving it on your phone is your choice | The Android app can remember your login for 30 days in the phone's encrypted storage, only if you tick "Keep me signed in". The web app never saves it; your browser's own password manager can. |
+| The app never saves it either | When your session ends you type it again. Your phone's or browser's own password manager can fill it in for you. |
 | No database, no student records | The backend is stateless. There is no persistence layer of any kind for user data. |
 | Nothing is written to disk | Pages are read from your own UCAM session. The little the server reuses, such as marks already read, stays in memory with that session and goes when it ends. Only the teachers' timetables, which are the same for every student, are kept in memory for everyone, for a few hours. |
 | You see only your own data | Every request goes through your own UCAM session. The backend never trusts a client-supplied identity, it reads your ID from the authenticated page itself. |

@@ -48,13 +48,13 @@ void main() {
 
   setUp(() => backend = FakeBackend());
 
-  testWidgets('a returning user sees saved data while the login still runs',
+  testWidgets('a returning user sees saved data while UCAM still answers',
       (t) async {
     setStorage(
-        prefs: {...onboarded, ...cachedHome('A')}, secure: savedLogin('A'));
+        prefs: {...onboarded, ...cachedHome('A')}, secure: storedToken('A'));
     final gate = Completer<void>();
     backend.onRequest = (r) async {
-      if (r.path == '/auth/login') await gate.future;
+      if (r.path == '/student/home') await gate.future;
       return null;
     };
     await launch(t);
@@ -65,18 +65,6 @@ void main() {
     gate.complete();
     await pumpFor(t, const Duration(seconds: 2));
     expect(c.read(homeProvider).dataOrNull?.name, 'A');
-    expect(backend.logins, 1);
-    await close(t);
-  });
-
-  testWidgets('another account\'s data is not shown while logging in',
-      (t) async {
-    setStorage(
-        prefs: {...onboarded, ...cachedHome('B')}, secure: savedLogin('A'));
-    backend.onRequest =
-        (r) => r.path == '/auth/login' ? Completer<Reply>().future : null;
-    await launch(t);
-    expect(find.byType(AppShell), findsNothing);
     await close(t);
   });
 
