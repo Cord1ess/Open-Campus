@@ -37,7 +37,7 @@ comment at its top says how.
 
 ```bash
 flutter build web --wasm --release --no-web-resources-cdn --base-href "/Open-Campus/"
-python ../tools/finish_web_build.py  # add --api https://your-host if you changed it
+python web_build/finish_web_build.py  # add --api https://your-host if you changed it
 ```
 
 The second command adds the security policy and `sw.js`, a service worker that keeps the

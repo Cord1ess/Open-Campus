@@ -1,7 +1,6 @@
 """Section-catalog schemas (the committed, shared course/section catalog).
 
-Mirrors backend/data/section_catalog.json, produced by tools/build_catalog.py
-from a per-trimester capture of the ucamcloud console. This is PUBLIC,
+Mirrors backend/data/section_catalog.json, made once per trimester. This is PUBLIC,
 structural data (which sections exist, who teaches, when, and how big) — no
 per-student state and no live seat occupancy. See app/api/catalog.py.
 """

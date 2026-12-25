@@ -59,7 +59,7 @@ jobs:
         run: flutter build web --wasm --release --no-web-resources-cdn --base-href "/Open-Campus/"
 
       - name: Add the security policy, the offline worker and the catalogue
-        run: python3 tools/finish_web_build.py
+        run: python3 app/web_build/finish_web_build.py
 
       - name: Disable Jekyll (serve _-prefixed Flutter assets)
         run: touch app/build/web/.nojekyll

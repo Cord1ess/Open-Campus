@@ -126,12 +126,11 @@ app/        the Flutter app
   lib/core/       server requests, session, saved data, theme, UIU's rules
   lib/features/   home, schedule, courses, finance, plan, ...
   lib/shared/     calendars, lists, charts and other building blocks
+  web_build/      the last step of the web build
 backend/    the server
   app/api/        what the app can ask for
   app/auth/       sessions and sign-in limits
   app/ucam/       signing in to UCAM and reading its pages
-tools/      checks before a release, the web build's last step, and a
-            read-only recorder for studying UCAM's pages
 ```
 
 </details>
@@ -191,7 +190,7 @@ For a pull request:
 
 1. Say in an issue what you want to change.
 2. Keep the server free of stored student data.
-3. Make sure the tests above and `python tools/beta_check.py` pass.
+3. Make sure the tests above pass and nothing in it is anyone's personal data.
 
 **Next up:** a ready-made Android download, an iPhone version, notifications you can turn on.
 
