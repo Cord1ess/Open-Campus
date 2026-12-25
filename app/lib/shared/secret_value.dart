@@ -44,7 +44,7 @@ class SecretText extends ConsumerWidget {
       ref.read(revealedSecretsProvider.notifier).state = set;
     }
 
-    return Row(
+    final row = Row(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
@@ -58,6 +58,7 @@ class SecretText extends ConsumerWidget {
             ),
             child: Text(
               shown ? value : '••••',
+              semanticsLabel: shown ? null : 'Hidden',
               key: ValueKey(shown),
               maxLines: 1,
               overflow: TextOverflow.fade,
@@ -76,7 +77,9 @@ class SecretText extends ConsumerWidget {
             child: Padding(
               padding: const EdgeInsets.all(4),
               child: Icon(
-                shown ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                shown
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
                 size: iconSize,
                 color: color.withValues(alpha: 0.8),
               ),
@@ -84,6 +87,14 @@ class SecretText extends ConsumerWidget {
           ),
         ),
       ],
+    );
+    // The eye is small, so tapping the value works too. Screen readers have the
+    // labelled button.
+    return GestureDetector(
+      onTap: toggle,
+      behavior: HitTestBehavior.opaque,
+      excludeFromSemantics: true,
+      child: row,
     );
   }
 }

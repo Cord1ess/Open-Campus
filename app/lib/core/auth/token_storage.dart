@@ -1,8 +1,10 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Stores the Open Campus session token (never the UCAM password): Keychain on
-/// iOS, Keystore on Android.
+/// Stores the Open Campus session token (never the UCAM password) and whose it is:
+/// Keychain on iOS, Keystore on Android.
 ///
 /// Browsers have no such place. There it goes to sessionStorage, which survives
 /// a reload but not closing the tab, and isn't shared with other sites' tabs on
@@ -12,14 +14,27 @@ class TokenStorage {
   final _storage = const FlutterSecureStorage(
       webOptions: WebOptions(useSessionStorage: true));
 
-  Future<void> save(String token) => _storage.write(key: _key, value: token);
+  Future<void> save(String token, String account) => _storage.write(
+      key: _key, value: jsonEncode({'token': token, 'account': account}));
 
-  Future<String?> read() async {
+  /// Null if there is none. The account is null for a token saved by an earlier
+  /// version.
+  Future<({String token, String? account})?> read() async {
     if (kIsWeb) {
       // Earlier versions kept it in localStorage.
       await _storage.delete(key: _key, webOptions: const WebOptions());
     }
-    return _storage.read(key: _key);
+    final raw = await _storage.read(key: _key);
+    if (raw == null || raw.isEmpty) return null;
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      return (
+        token: map['token'] as String,
+        account: map['account'] as String?
+      );
+    } catch (_) {
+      return (token: raw, account: null);
+    }
   }
 
   Future<void> clear() => _storage.delete(key: _key);

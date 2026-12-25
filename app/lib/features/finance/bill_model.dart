@@ -183,15 +183,6 @@ class BillData {
   /// Total waivers as a positive amount.
   double? get waived => totalDiscount?.abs();
 
-  /// Items grouped by trimester (in arrival order).
-  Map<String, List<BillItem>> get byTrimester {
-    final map = <String, List<BillItem>>{};
-    for (final i in items) {
-      (map[i.trimester ?? 'Payments'] ??= []).add(i);
-    }
-    return map;
-  }
-
   /// Bucket for transactions that have no trimester and no billed term to
   /// attach to (a student who has only made payments so far).
   static const paymentsBucket = 'Payments';

@@ -9,19 +9,28 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from app.auth.rate_limit import SlidingWindowLimiter, rate_limited
+from app.auth.rate_limit import SlidingWindowLimiter, public_data_limiter, rate_limited
 from app.core.ttl_cache import FetchFailed, TtlCache
 from app.schemas.calendar import AcademicCalendarResponse, UiuNoticesResponse
 from app.ucam.endpoints import academic_calendar as calendar_ep
 from app.ucam.endpoints import notices_uiu
+from app.ucam.session import UcamError
 
-# Far above real usage: the app fetches the calendar once per launch.
-_rate = SlidingWindowLimiter(max_events=60, window_seconds=60)
+_rate = public_data_limiter()
 router = APIRouter(
     prefix="/calendar", tags=["calendar"], dependencies=[Depends(rate_limited(_rate))])
 
 _calendar_cache: TtlCache[AcademicCalendarResponse] = TtlCache(6 * 60 * 60)
 _notices_cache: TtlCache[UiuNoticesResponse] = TtlCache(15 * 60, max_entries=50)
+# Pages fetched from UIU's website, for all visitors together: walking through the
+# page numbers must not turn into a flood there.
+_notice_fetches = SlidingWindowLimiter(max_events=30, window_seconds=60)
+
+
+async def _fetch_notices(page: int) -> UiuNoticesResponse:
+    if not _notice_fetches.check("uiu"):
+        raise UcamError("too many notice pages requested in the last minute")
+    return await notices_uiu.fetch_notices(page)
 
 
 @router.get("/academic", response_model=AcademicCalendarResponse)
@@ -39,7 +48,7 @@ async def academic_calendar():
 async def uiu_notices(page: Annotated[int, Query(ge=1, le=500)] = 1):
     try:
         return await _notices_cache.get(
-            f"notices page {page}", lambda: notices_uiu.fetch_notices(page))
+            f"notices page {page}", lambda: _fetch_notices(page))
     except FetchFailed:
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY, detail="Couldn't load notices right now.")

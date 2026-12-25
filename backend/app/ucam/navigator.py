@@ -16,7 +16,9 @@ from urllib.parse import urljoin, urlparse
 
 from app.config import settings
 from app.ucam.html import web_url
+from app.ucam.http import BlockedRequest, ResponseTooLarge
 from app.ucam.session import (
+    UcamError,
     UcamSession,
     UcamSessionExpired,
     UcamStatusError,
@@ -33,6 +35,9 @@ _MAX_DEPTH = 2
 
 # How long to remember that the menu doesn't offer a page, before looking again.
 _MISSING_TTL_SECONDS = 5 * 60
+
+# With this many menu pages not answering, the portal is down: stop searching.
+_MAX_UNREACHABLE = 2
 
 # Links the crawl must never follow.
 _NEVER_FOLLOW = ("login.aspx", "logout.aspx")
@@ -78,11 +83,17 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
         missing_at = nav.missing_at.get(target)
         if missing_at is not None and time.monotonic() - missing_at < _MISSING_TTL_SECONDS:
             return None
+        if missing_at is not None:
+            # Look again from scratch: a page may have been temporarily without its
+            # links (a maintenance notice) when it was visited.
+            del nav.missing_at[target]
+            nav.visited.clear()
         if target not in nav.urls and not nav.visited:
             await _visit(session, session.landing_url, depth=0)
 
         section = _section(target)
-        failure: UcamStatusError | None = None
+        failure: UcamError | None = None
+        unreachable = 0
         failed: set[str] = set()
         session_confirmed = False
         while target not in nav.urls:
@@ -114,6 +125,16 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
                     failed.add(path)
                 else:
                     nav.visited.add(path)
+            except UcamError as exc:
+                log.warning("menu page unusable: %s", exc)
+                if isinstance(exc.__cause__, (BlockedRequest, ResponseTooLarge)):
+                    nav.visited.add(path)  # it won't be any different next time
+                    continue
+                failure = exc
+                failed.add(path)
+                unreachable += 1
+                if unreachable >= _MAX_UNREACHABLE:
+                    raise
         return nav.urls[target]
 
 

@@ -364,13 +364,60 @@ void main() {
     expect(c.read(authControllerProvider), isA<AuthSignedIn>());
   });
 
+  Map<String, String> storedToken(String account) => {
+        'oc_token':
+            jsonEncode({'token': 'token-$account-9', 'account': account})
+      };
+
   test('a stored token restores the session without a login', () async {
-    setStorage(prefs: cachedHome('A'), secure: {'oc_token': 'token-A-9'});
+    setStorage(prefs: cachedHome('A'), secure: storedToken('A'));
     final c = await start();
     expect((c.read(authControllerProvider) as AuthSignedIn).needsBootstrap,
         isFalse);
     expect(await homeName(c), 'A');
     expect(backend.logins, 0);
+  });
+
+  test('a stored token never opens the cached data of another student',
+      () async {
+    setStorage(
+        prefs: cachedHome('B', age: Duration.zero), secure: storedToken('A'));
+    final c = await start();
+    expect((c.read(authControllerProvider) as AuthSignedIn).needsBootstrap,
+        isTrue);
+    expect(await homeName(c), 'A');
+  });
+
+  test('a token saved by an earlier version still works', () async {
+    setStorage(
+        prefs: cachedHome('B', age: Duration.zero),
+        secure: {'oc_token': 'token-A-9'});
+    final c = await start();
+    expect(await homeName(c), 'A');
+  });
+
+  test('a remembered user keeps the session across restarts', () async {
+    setStorage(
+        prefs: cachedHome('A'),
+        secure: {...savedLogin('A'), ...storedToken('A')});
+    var c = await start();
+    expect(await homeName(c), 'A');
+    expect(backend.logins, 0, reason: 'the stored token still works');
+
+    backend.deadTokens = {'token-A-9'};
+    setStorage(
+        prefs: cachedHome('A'),
+        secure: {...savedLogin('A'), ...storedToken('A')});
+    c = await start();
+    expect(await homeName(c), 'A');
+    expect(backend.logins, 1, reason: 'it was renewed when it turned out dead');
+  });
+
+  test('a token of someone else than the remembered user is not used',
+      () async {
+    setStorage(secure: {...savedLogin('A'), ...storedToken('B')});
+    final c = await start();
+    expect(await homeName(c), 'A');
   });
 }
 

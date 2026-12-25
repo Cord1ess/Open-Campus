@@ -34,6 +34,7 @@ class _LazyColumnState extends State<LazyColumn> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    MediaQuery.maybeSizeOf(context); // check again when the window is resized
     final scroll = Scrollable.maybeOf(context)?.position;
     if (scroll != _scroll) {
       _scroll?.removeListener(_queueCheck);
@@ -81,15 +82,25 @@ class _LazyColumnState extends State<LazyColumn> {
   @override
   Widget build(BuildContext context) {
     final count = math.min(_shown, widget.itemCount);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < count; i++) ...[
-          if (i > 0 && widget.gap > 0) SizedBox(height: widget.gap),
-          widget.itemBuilder(context, i),
-        ],
-      ],
+    // Collapsing items can leave the page too short to scroll, so a change of
+    // height has to be noticed as well.
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        _queueCheck();
+        return false;
+      },
+      child: SizeChangedLayoutNotifier(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < count; i++) ...[
+              if (i > 0 && widget.gap > 0) SizedBox(height: widget.gap),
+              widget.itemBuilder(context, i),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }

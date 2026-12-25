@@ -14,6 +14,7 @@ import pytest
 from app import main
 from app.api import calendar, catalog
 from app.auth.deps import current_session
+from app.auth.rate_limit import public_data_limiter
 from app.config import settings
 from app.ucam import http as ucam_http
 
@@ -56,6 +57,7 @@ def site(monkeypatch):
         httpx.AsyncClient(transport=httpx.MockTransport(site)))
     for module in (calendar, catalog):
         module._rate._hits.clear()
+    calendar._notice_fetches._hits.clear()
     calendar._calendar_cache.clear()
     calendar._notices_cache.clear()
     yield site
@@ -99,7 +101,7 @@ async def test_notice_board_page_bounds(anon, site, page):
 
 
 async def test_notice_board_repeats_neither_failures_nor_hoards_pages(anon, site, monkeypatch):
-    monkeypatch.setattr(calendar._rate, "_max", 10_000)
+    monkeypatch.setattr(calendar._notice_fetches, "_max", 10_000)
     site.down = True
     for _ in range(20):
         await anon.get("/calendar/notices/uiu?page=77")
@@ -134,7 +136,26 @@ async def test_maintenance_page_does_not_replace_a_good_calendar(anon, site):
     assert len(r.json()["calendars"]) == 1
 
 
-async def test_public_routes_are_rate_limited(anon):
+async def test_walking_the_notice_board_does_not_flood_the_source(anon, site):
+    codes = [
+        (await anon.get(f"/calendar/notices/uiu?page={page}")).status_code
+        for page in range(1, 41)
+    ]
+    assert codes == [200] * 30 + [502] * 10
+    assert len(site.log) == 30
+    assert (await anon.get("/calendar/notices/uiu?page=30")).status_code == 200  # cached
+
+
+@pytest.mark.parametrize("hops, allowance", [(0, 1200), (1, 60)])
+def test_public_allowance_is_shared_until_visitors_can_be_told_apart(
+    monkeypatch, hops, allowance
+):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", hops)
+    assert public_data_limiter()._max == allowance
+
+
+async def test_public_routes_are_rate_limited(anon, monkeypatch):
+    monkeypatch.setattr(calendar._rate, "_max", 60)
     for _ in range(60):
         await anon.get("/calendar/academic")
     r = await anon.get("/calendar/notices/uiu")

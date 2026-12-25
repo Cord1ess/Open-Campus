@@ -16,10 +16,10 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 
-from app.auth.rate_limit import SlidingWindowLimiter, rate_limited
+from app.auth.rate_limit import public_data_limiter, rate_limited
 from app.schemas.catalog import SectionCatalog
 
-_rate = SlidingWindowLimiter(max_events=60, window_seconds=60)
+_rate = public_data_limiter()
 router = APIRouter(
     prefix="/catalog", tags=["catalog"], dependencies=[Depends(rate_limited(_rate))])
 log = logging.getLogger("open_campus.catalog")

@@ -230,6 +230,7 @@ class _InstallmentRow extends StatelessWidget {
       ),
       title: '$ordinal installment',
       subtitle: 'Pay up to ${bdt(inst.cumulativeAmount)} total$when',
+      subtitleLines: 2,
       value: inst.thisInstallment > 0 ? '+${bdt(inst.thisInstallment)}' : null,
       chevron: false,
     );

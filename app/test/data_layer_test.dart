@@ -74,7 +74,24 @@ void main() {
       expect(await cache.claim('B'), isTrue);
       expect(await cache.get('home'), isNull);
       expect(await cache.get('section_catalog', shared: true), isNotNull);
-      expect(await cache.isOwnedBy('B'), isTrue);
+    });
+
+    test('data of another student in the same storage is never read', () async {
+      // Two browser tabs: one storage, a different student signed in to each.
+      final tabA = LocalCache(), tabB = LocalCache();
+      await tabA.claim('A');
+      await tabB.claim('B');
+      await tabA.put('home', {'name': 'A'});
+      expect(await tabB.get('home'), isNull);
+      expect(await LocalCache().resume('B'), isFalse);
+      expect(await LocalCache().resume('A'), isTrue);
+    });
+
+    test('nothing is stored for nobody', () async {
+      await cache.claim('A');
+      await cache.clearStudentData();
+      await cache.put('home', {'name': 'A'});
+      expect(await cache.resume('A'), isFalse);
     });
 
     test('entries of older versions, whose owner is unknown, are removed',

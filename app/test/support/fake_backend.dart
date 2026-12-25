@@ -94,6 +94,7 @@ Map<String, Object> cachedHome(String owner,
     {
       'oc_v2_owner': owner,
       'oc_v2_student_home': jsonEncode({
+        'owner': owner,
         'fetched_at': DateTime.now().subtract(age).toIso8601String(),
         'data': {'name': 'Cached $owner'},
       }),

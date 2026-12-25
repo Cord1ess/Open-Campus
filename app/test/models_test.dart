@@ -22,7 +22,7 @@ void main() {
       });
       expect(d.items.length, 2);
       expect(d.hasDue, isTrue);
-      expect(d.byTrimester['[261] Spring 2026']!.length, 2);
+      expect(d.statementByTrimester['[261] Spring 2026']!.length, 2);
       expect(d.items[1].isPayment, isTrue);
     });
 

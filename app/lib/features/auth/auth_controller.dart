@@ -23,7 +23,7 @@ class AuthSignedOut extends AuthState {
 }
 
 class AuthSignedIn extends AuthState {
-  /// Empty after restoring a bare token, until the home page loads.
+  /// Empty after restoring a token of an earlier version, until home loads.
   final String roll;
 
   /// Whether to hold the shell back until the first data load. True after an
@@ -58,35 +58,35 @@ class AuthController extends StateNotifier<AuthState> {
   /// Restore the session on app start. Never throws: a storage failure lands
   /// the user on the login screen.
   ///
-  /// The server session lives about an hour, so a stored token is usually dead
-  /// on a cold start. Users who chose to be remembered are therefore logged in
-  /// again; if their data is on the device they see it immediately and the login
-  /// happens behind it.
+  /// A stored token is used as it is. The server forgets it after about an hour;
+  /// the first request then renews it with the saved login, or ends the session if
+  /// there is none. Without a token, a remembered user is logged in again: behind
+  /// their saved data if it is on the device, else before anything is shown.
   Future<void> restore() async {
     try {
       final cache = _ref.read(localCacheProvider);
       final saved = await _ref.read(credentialStoreProvider).read();
-      if (saved != null) {
-        if (await cache.isOwnedBy(saved.id) && await cache.hasStudentData()) {
-          state = AuthSignedIn(saved.id);
-          unawaited(renewSession());
-        } else {
-          await _loginWithSaved(saved.id, saved.password);
-        }
-        return;
-      }
+      final stored = await _ref.read(tokenStorageProvider).read();
+      // A token of anyone but the remembered student isn't theirs to use.
+      final token =
+          saved == null || stored?.account == saved.id ? stored?.token : null;
+      final account = saved?.id ?? stored?.account;
+      final cached = account != null && await cache.resume(account);
 
-      final token = await _ref.read(tokenStorageProvider).read();
-      if (token == null || token.isEmpty) {
+      if (token != null) {
+        _ref.read(tokenProvider.notifier).state = token;
+        state = AuthSignedIn(account ?? '', needsBootstrap: !cached);
+      } else if (saved == null) {
         // Nobody is signed in or remembered (e.g. the browser tab was closed),
         // so nothing of theirs stays behind either.
         await cache.clearStudentData();
         state = const AuthSignedOut();
-        return;
+      } else if (cached) {
+        state = AuthSignedIn(saved.id);
+        unawaited(renewSession());
+      } else {
+        await _loginWithSaved(saved.id, saved.password);
       }
-      final cached = await cache.hasStudentData();
-      _ref.read(tokenProvider.notifier).state = token;
-      state = AuthSignedIn('', needsBootstrap: !cached);
     } catch (_) {
       state = const AuthSignedOut();
     }
@@ -144,15 +144,15 @@ class AuthController extends StateNotifier<AuthState> {
       final replaced = await _ref.read(localCacheProvider).claim(account);
       if (replaced) await _clearReminders();
     });
-    await _useToken(token);
+    await _useToken(token, account);
     _renewedAt = null;
     _nextRenewal = null;
   }
 
-  Future<void> _useToken(String token) async {
+  Future<void> _useToken(String token, String account) async {
     _ref.read(tokenProvider.notifier).state = token;
     _ref.read(sessionProvider.notifier).reset();
-    await _quietly(() => _ref.read(tokenStorageProvider).save(token));
+    await _quietly(() => _ref.read(tokenStorageProvider).save(token, account));
   }
 
   /// Get a new token with the saved credentials after the session died, if the
@@ -189,7 +189,7 @@ class AuthController extends StateNotifier<AuthState> {
       case ApiOk(:final data):
         _renewedAt = DateTime.now();
         _nextRenewal = null;
-        await _useToken(data.token);
+        await _useToken(data.token, saved.id);
         if (stale()) {
           // Logged out while saving it: the write may have landed after the wipe.
           if (_ref.read(tokenProvider) == null) {

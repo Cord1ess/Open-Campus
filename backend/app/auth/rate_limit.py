@@ -61,6 +61,14 @@ class SlidingWindowLimiter:
         return max(0, int(self._window - (time.monotonic() - hits[0])) + 1)
 
 
+def public_data_limiter() -> SlidingWindowLimiter:
+    """Per address, for routes answered from memory: far above what one visitor
+    needs. While OC_TRUSTED_PROXY_HOPS is unset all visitors may look like a single
+    address, so the allowance has to do for everyone."""
+    per_minute = 60 if settings.trusted_proxy_hops else 1200
+    return SlidingWindowLimiter(max_events=per_minute, window_seconds=60)
+
+
 _xff_logged = False
 
 

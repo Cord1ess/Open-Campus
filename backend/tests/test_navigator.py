@@ -45,11 +45,11 @@ async def test_missing_page_is_searched_once_then_remembered(session, ucam, monk
     ucam.reset_log()
     assert "empty shell" in await fetch_page(session, BILL)
     assert ucam.log == [f"GET {BILL}"]
-    # Once the memory lapses the menu is not re-crawled: nothing in it is new.
+    # Once the memory lapses the menu is searched again, and finds a page that was
+    # only missing for a while.
     monkeypatch.setattr(navigator, "_MISSING_TTL_SECONDS", 0)
-    ucam.reset_log()
-    assert await resolve_page_url(session, BILL) is None
-    assert ucam.calls == 0
+    ucam.menu[BILL_HUB] = [BILL]
+    assert await resolve_page_url(session, BILL)
 
 
 @pytest.mark.parametrize("trouble", ["timeout", 500])
@@ -69,6 +69,29 @@ async def test_an_unrelated_broken_hub_does_not_matter(session, ucam):
     ucam.status[LIBRARY_HUB] = 500
     for page in (HISTORY, ADVISING, BILL, MARKS):
         assert await resolve_page_url(session, page)
+
+
+@pytest.mark.parametrize("trouble", ["timeout", "leaves UCAM"])
+async def test_an_unusable_menu_page_does_not_block_the_rest(session, ucam, trouble):
+    # The page sits in a hub that is only reached after the broken one.
+    ucam.menu[LIBRARY_HUB].append("/Misc/Odd.aspx")
+    broken = "/Student/StudentHub.aspx"
+    if trouble == "timeout":
+        ucam.failing.add(broken)
+    else:
+        ucam.redirects[broken] = "https://elsewhere.test/"
+    assert await resolve_page_url(session, "/Misc/Odd.aspx")
+    assert f"GET {broken}" in ucam.log
+
+
+async def test_a_portal_that_is_down_is_not_searched_page_by_page(session, ucam):
+    session.nav.visited.clear()
+    await resolve_page_url(session, BILL)
+    ucam.reset_log()
+    ucam.failing.add("*")
+    with pytest.raises(UcamError):
+        await resolve_page_url(session, "/Misc/Odd.aspx")
+    assert ucam.calls == 2
 
 
 async def test_hub_the_student_may_not_open_is_not_an_expiry(session, ucam):

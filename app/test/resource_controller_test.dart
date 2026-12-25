@@ -40,7 +40,11 @@ void main() {
   Future<void> store(String resource, Object? data) async =>
       (await SharedPreferences.getInstance()).setString(
           'oc_v2_student_$resource',
-          jsonEncode({'fetched_at': '2026-01-01T00:00:00', 'data': data}));
+          jsonEncode({
+            'owner': 'A',
+            'fetched_at': '2026-01-01T00:00:00',
+            'data': data,
+          }));
 
   test('live data shows even when it cannot be saved', () async {
     final c = await signedIn(overrides: [

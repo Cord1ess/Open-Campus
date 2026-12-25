@@ -135,10 +135,59 @@ void main() {
     expect(find.text('item 99'), findsOneWidget);
   });
 
+  testWidgets('collapsing a long list never strands the items below',
+      (tester) async {
+    await tester.pumpWidget(MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: LazyColumn(
+            itemCount: 12,
+            itemBuilder: (_, i) => _Collapsible('term $i'),
+          ),
+        ),
+      ),
+    ));
+    await settle(tester, 5);
+    expect(find.text('term 11'), findsNothing);
+
+    // Everything built so far shrinks, until the page can't scroll any more.
+    for (var i = 0; i < 8; i++) {
+      await tester.ensureVisible(find.text('term $i'));
+      await tester.tap(find.text('term $i'));
+      await tester.pump();
+    }
+    await settle(tester, 5);
+    expect(find.text('term 11'), findsOneWidget);
+  });
+
   testWidgets('the class routine has no timers left after it closes',
       (tester) async {
     await pumpPage(tester, const ClassRoutinePage());
     await tester.pumpWidget(const SizedBox());
     // The test framework fails the test if a timer is still pending.
   });
+}
+
+class _Collapsible extends StatefulWidget {
+  final String label;
+  const _Collapsible(this.label);
+
+  @override
+  State<_Collapsible> createState() => _CollapsibleState();
+}
+
+class _CollapsibleState extends State<_Collapsible> {
+  bool _open = true;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        height: _open ? 400 : 40,
+        child: Align(
+          alignment: Alignment.topLeft,
+          child: GestureDetector(
+            onTap: () => setState(() => _open = false),
+            child: Text(widget.label),
+          ),
+        ),
+      );
 }
