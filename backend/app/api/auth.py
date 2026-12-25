@@ -46,18 +46,24 @@ async def prepare() -> Response:
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
+def _invalid() -> HTTPException:
+    # Not kept in a variable of login(): an exception holds on to the frame it was
+    # raised in, which would keep the password in memory until the next garbage
+    # collection.
+    return HTTPException(
+        status.HTTP_401_UNAUTHORIZED, detail="Invalid student ID or password.")
+
+
 @router.post("/login", response_model=LoginResponse)
 async def login(body: LoginRequest, request: Request) -> LoginResponse:
-    invalid = HTTPException(
-        status.HTTP_401_UNAUTHORIZED, detail="Invalid student ID or password.")
     student_id = clean_student_id(body.student_id)
     if student_id is None:
-        raise invalid
+        raise _invalid()
     try:
         async with login_attempt(student_id, client_ip(request)):
             session = await ucam_login.login(student_id, body.password)
     except UcamLoginError:
-        raise invalid
+        raise _invalid()
     token = await session_store.create_session(session)
     if not body.preload:
         return LoginResponse(token=token, roll=session.roll)

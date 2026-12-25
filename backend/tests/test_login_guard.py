@@ -2,13 +2,17 @@
 from __future__ import annotations
 
 import asyncio
+import gc
 from types import SimpleNamespace
 
+import httpx
 import pytest
 from starlette.datastructures import Headers
 
 from app.auth import login_guard, rate_limit
 from app.config import settings
+
+from app.api.auth import LoginRequest
 
 from .fake_ucam import LOGIN
 
@@ -67,13 +71,44 @@ async def test_nobody_can_lock_out_everyone_behind_an_unknown_proxy(ucam, anon):
 async def test_a_rush_of_valid_logins_from_one_address_is_served(ucam, anon, monkeypatch):
     monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
     monkeypatch.setattr(login_guard, "_slots", asyncio.Semaphore(8))
-    results = await asyncio.gather(*(_login(anon, f"id{i}") for i in range(150)))
+    ucam.latency = 0.01
+    results = await asyncio.gather(*(_login(anon, f"id{i}") for i in range(30)))
     assert {r.status_code for r in results} == {200}
+
+
+@pytest.mark.parametrize("hops, served", [(1, 30), (0, 100)])
+async def test_only_so_many_logins_can_wait(ucam, anon, monkeypatch, hops, served):
+    monkeypatch.setattr(settings, "trusted_proxy_hops", hops)
+    monkeypatch.setattr(login_guard, "_slots", asyncio.Semaphore(8))
+    ucam.latency = 0.01
+    codes = [r.status_code for r in await asyncio.gather(
+        *(_login(anon, f"id{i}") for i in range(130)))]
+    assert codes.count(200) == served
+    assert codes.count(503) == 130 - served
+    assert not login_guard._logins
+    assert (await _login(anon)).status_code == 200
+
+
+async def test_a_rejected_password_is_not_left_in_memory(ucam, anon):
+    await _login(anon)
+    gc.collect()
+    gc.disable()  # which would clean up sooner or later
+    try:
+        assert (await _login(anon, password="wrong")).status_code == 401
+        ucam.last_request = None
+        left = [o for o in gc.get_objects() if isinstance(o, LoginRequest)
+                or isinstance(o, httpx.Request) and o.url.host != "api"
+                and b"wrong" in o.content]
+    finally:
+        gc.enable()
+    assert left == []
 
 
 async def test_queued_guesses_barely_overrun_the_address_limit(ucam, anon, monkeypatch):
     monkeypatch.setattr(settings, "trusted_proxy_hops", 1)
     monkeypatch.setattr(login_guard, "_slots", asyncio.Semaphore(8))
+    monkeypatch.setattr(login_guard, "_MAX_LOGINS", 1000)
+    monkeypatch.setattr(login_guard, "_MAX_LOGINS_PER_ADDRESS", 1000)
     codes = [r.status_code for r in await asyncio.gather(
         *(_login(anon, f"id{i}", "wrong") for i in range(150)))]
     assert 100 <= codes.count(401) <= 107

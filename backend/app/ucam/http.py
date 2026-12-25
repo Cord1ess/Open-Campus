@@ -85,6 +85,9 @@ async def fetch(
                 raise ResponseTooLarge(f"response over {max_bytes} bytes")
     finally:
         await resp.aclose()
+        # The closed stream and `resp` refer to each other, which would keep the request
+        # (at login with the password in it) until the next garbage collection.
+        resp.stream = httpx.ByteStream(b"")
     # The body is decoded now, so it no longer matches these headers.
     headers = [
         (k, v) for k, v in resp.headers.multi_items()

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
@@ -57,9 +58,11 @@ class AuthController extends StateNotifier<AuthState> {
       final cache = _ref.read(localCacheProvider);
       final stored = await _storedToken();
       if (stored == null) {
-        // Nobody is signed in (e.g. the browser tab was closed), so nothing of
-        // theirs stays behind either.
-        await cache.clearStudentData();
+        // Nobody is signed in, so nothing of theirs stays behind either. A phone
+        // still knows whose reminders these are; a browser tab that was closed
+        // took that with it.
+        await cache.clearStudentData(keepOwner: true);
+        if (kIsWeb) await _quietly(_clearReminders);
         state = const AuthSignedOut();
         return;
       }
@@ -119,18 +122,20 @@ class AuthController extends StateNotifier<AuthState> {
   /// The user's own "Log out".
   Future<void> logout() async {
     await _signOut();
+    await _quietly(_ref.read(localCacheProvider).clearStudentData);
     await _quietly(_clearReminders);
   }
 
   Future<void> _clearReminders() =>
       _ref.read(calendarRemindersProvider.notifier).clear();
 
-  /// The server no longer knows our session, or UCAM ended it.
+  /// The server no longer knows our session, or UCAM ended it. The calendar
+  /// reminders stay for when the same student comes back, see [_begin].
   Future<void> sessionEnded() => _signOut(message: _endedMessage);
 
   /// Signs out locally first, so it is instant and works offline; the server is
-  /// told in the background. Everything about the student is wiped from this
-  /// device. Concurrent calls share one run.
+  /// told in the background. The student's data is wiped from this device.
+  /// Concurrent calls share one run.
   Future<void> _signOut({String? message}) {
     if (_signingOut case final running?) return running;
     if (state is AuthSignedOut) return Future.value();
@@ -148,7 +153,8 @@ class AuthController extends StateNotifier<AuthState> {
       unawaited(_ref.read(apiClientProvider).logout(token));
     }
     await _quietly(() => _ref.read(tokenStorageProvider).clear());
-    await _quietly(() => _ref.read(localCacheProvider).clearStudentData());
+    await _quietly(
+        () => _ref.read(localCacheProvider).clearStudentData(keepOwner: true));
     _ref.read(sessionProvider.notifier).reset();
     state = AuthSignedOut(message: message);
   }

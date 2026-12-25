@@ -15,7 +15,6 @@ final revealedSecretsProvider = StateProvider<Set<String>>((ref) {
 /// Stable ids for the figures that are hidden by default.
 class Secrets {
   static const cgpa = 'cgpa';
-  static const totalPaid = 'total_paid';
 }
 
 /// A value that is masked ("• • • •") until the eye button is pressed.

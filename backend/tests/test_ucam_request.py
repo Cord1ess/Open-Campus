@@ -141,3 +141,41 @@ async def test_closing_the_session_drops_queued_requests(monkeypatch):
     outcomes = await asyncio.gather(*queued, return_exceptions=True)
     assert len(sent) == 1
     assert all(isinstance(o, UcamSessionExpired) for o in outcomes[1:])
+
+
+async def test_closing_the_session_during_a_request_is_an_expiry():
+    arrived = asyncio.Event()
+
+    async def handler(request):
+        arrived.set()
+        await asyncio.sleep(0.01)
+        raise httpx.ReadError("closed", request=request)
+
+    session = _session(handler)
+    running = asyncio.create_task(ucam_request(session, "GET", URL))
+    queued = asyncio.create_task(ucam_request(session, "GET", URL))
+    await arrived.wait()
+    await session.aclose()
+    for task in (running, queued):
+        with pytest.raises(UcamSessionExpired):
+            await task
+
+
+async def test_a_session_cannot_pile_up_requests():
+    async def handler(request):
+        await asyncio.sleep(0.001)
+        return httpx.Response(200, text="ok")
+
+    session = _session(handler)
+    results = await asyncio.gather(
+        *(ucam_request(session, "GET", URL) for _ in range(40)), return_exceptions=True)
+    assert sum(isinstance(r, httpx.Response) for r in results) == 30
+    assert sum(isinstance(r, UcamError) for r in results) == 10
+    assert (await ucam_request(session, "GET", URL)).text == "ok"
+
+
+async def test_a_label_replaces_the_path_in_errors():
+    with pytest.raises(UcamError) as e:
+        await ucam_request(_answering(status=500), "GET", "/Photo/me.jpg", label="photo")
+    assert "GET photo" in str(e.value)
+    assert "me.jpg" not in str(e.value)

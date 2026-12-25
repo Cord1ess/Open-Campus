@@ -1,15 +1,16 @@
 import 'dart:convert';
 
-import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/foundation.dart';
+
+import 'key_value_store.dart';
 
 /// On-device last-view cache: the last successful payload per resource and when
 /// it was fetched, so the app opens instantly and still works offline. The
 /// server stores nothing.
 ///
-/// Student data is kept apart from shared public data (catalog, calendar): every
-/// entry is stamped with the account it belongs to, and all of it is wiped on
-/// logout. The stamp is checked on every read, because browser tabs share this
-/// storage while each can be signed in as someone else.
+/// Student data is kept apart from shared public data (catalog, calendar), see
+/// [openStudentStore]. Every entry is stamped with the account it belongs to, which
+/// is checked on every read, and all of it is wiped when the session ends.
 class LocalCache {
   // The version is part of the prefix: bump it when the stored shape changes, and
   // list the old prefix as legacy so its entries are cleaned up.
@@ -27,12 +28,15 @@ class LocalCache {
   static String _key(String resource, bool shared) =>
       '${shared ? _sharedPrefix : _studentPrefix}$resource';
 
+  static Future<KeyValueStore> _open(bool shared) =>
+      shared ? openPreferences() : openStudentStore();
+
   Future<void> put(String resource, Map<String, dynamic> json,
       {bool shared = false}) async {
     final account = _account;
     if (!shared && account == null) return;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString(
+    final store = await _open(shared);
+    await store.write(
         _key(resource, shared),
         jsonEncode({
           if (!shared) 'owner': account,
@@ -43,8 +47,7 @@ class LocalCache {
 
   /// The stored entry, or null if there is none or it can't be read.
   Future<CachedEntry?> get(String resource, {bool shared = false}) async {
-    final prefs = await SharedPreferences.getInstance();
-    final raw = prefs.getString(_key(resource, shared));
+    final raw = (await _open(shared)).read(_key(resource, shared));
     if (raw == null || !(shared || _isOwn(raw))) return null;
     try {
       final m = jsonDecode(raw) as Map<String, dynamic>;
@@ -57,10 +60,8 @@ class LocalCache {
     }
   }
 
-  Future<void> remove(String resource, {bool shared = false}) async {
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove(_key(resource, shared));
-  }
+  Future<void> remove(String resource, {bool shared = false}) async =>
+      (await _open(shared)).remove(_key(resource, shared));
 
   bool _isOwn(String raw) {
     final account = _account;
@@ -71,11 +72,14 @@ class LocalCache {
   /// is stored, i.e. there is something to show before the first live fetch.
   Future<bool> resume(String account) async {
     _account = account;
-    final prefs = await SharedPreferences.getInstance();
-    return prefs
-        .getKeys()
+    final store = await openStudentStore();
+    if (kIsWeb) {
+      // Earlier versions kept it where it outlives the tab.
+      await _remove(await openPreferences(), _isOfStudent);
+    }
+    return store.keys
         .where((k) => k.startsWith(_studentPrefix))
-        .any((k) => _isOwn(prefs.getString(k) ?? ''));
+        .any((k) => _isOwn(store.read(k) ?? ''));
   }
 
   /// Make [account] the owner of the student cache, first wiping anything that
@@ -83,51 +87,64 @@ class LocalCache {
   /// over from another account.
   Future<bool> claim(String account) async {
     _account = account;
-    final prefs = await SharedPreferences.getInstance();
-    final previous = prefs.getString(_ownerKey);
+    final store = await openStudentStore();
+    final previous = store.read(_ownerKey);
     if (previous == account) return false;
     await _clearStudentEntries();
-    await prefs.setString(_ownerKey, account);
+    await store.write(_ownerKey, account);
     return previous != null;
   }
 
   Future<CacheSummary> summary() async {
-    final prefs = await SharedPreferences.getInstance();
     var count = 0;
     var bytes = 0;
     DateTime? newest;
-    for (final k in prefs.getKeys().where(_isEntry)) {
-      final raw = prefs.getString(k);
-      if (raw == null) continue;
-      count++;
-      bytes += raw.length;
-      final at = _fetchedAt(raw);
-      if (at != null && (newest == null || at.isAfter(newest))) newest = at;
+    for (final (shared, prefix) in _groups) {
+      final store = await _open(shared);
+      for (final k in store.keys.where((k) => k.startsWith(prefix))) {
+        final raw = store.read(k);
+        if (raw == null) continue;
+        count++;
+        bytes += raw.length;
+        final at = _fetchedAt(raw);
+        if (at != null && (newest == null || at.isAfter(newest))) newest = at;
+      }
     }
     return CacheSummary(resourceCount: count, bytes: bytes, lastSynced: newest);
   }
 
-  Future<void> clearStudentData() {
+  static const _groups = [(false, _studentPrefix), (true, _sharedPrefix)];
+
+  /// With [keepOwner] it is still known whose app this was, so that [claim] can tell
+  /// the same student coming back from another one.
+  Future<void> clearStudentData({bool keepOwner = false}) {
     _account = null;
-    return _clearStudentEntries();
+    return _clearStudentEntries(keepOwner: keepOwner);
   }
 
-  static Future<void> _clearStudentEntries() => _clear((k) =>
+  static Future<void> _clearStudentEntries({bool keepOwner = false}) async {
+    bool test(String k) => _isOfStudent(k) && !(keepOwner && k == _ownerKey);
+    await _remove(await openStudentStore(), test);
+    if (kIsWeb) await _remove(await openPreferences(), _isOfStudent);
+  }
+
+  static bool _isOfStudent(String k) =>
       k == _ownerKey ||
       k.startsWith(_studentPrefix) ||
-      k.startsWith(_legacyPrefix));
+      k.startsWith(_legacyPrefix);
 
   /// Wipe everything, public data included (Settings → Clear cached data). The
   /// owner stamp stays: the account hasn't changed.
-  Future<void> clearAll() => _clear(_isEntry);
+  Future<void> clearAll() async {
+    for (final (shared, prefix) in _groups) {
+      await _remove(await _open(shared), (k) => k.startsWith(prefix));
+    }
+  }
 
-  static bool _isEntry(String k) =>
-      k.startsWith(_studentPrefix) || k.startsWith(_sharedPrefix);
-
-  static Future<void> _clear(bool Function(String key) test) async {
-    final prefs = await SharedPreferences.getInstance();
-    for (final k in prefs.getKeys().where(test).toList()) {
-      await prefs.remove(k);
+  static Future<void> _remove(
+      KeyValueStore store, bool Function(String key) test) async {
+    for (final k in store.keys.where(test).toList()) {
+      await store.remove(k);
     }
   }
 

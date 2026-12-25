@@ -29,7 +29,7 @@ class FetchFailed(Exception):
 class _Entry(Generic[T]):
     value: T | None = None
     fetched_at: float | None = None  # None: never fetched successfully
-    error: Exception | None = None
+    error: str | None = None  # not the exception: it holds on to the whole page
     failed_at: float = 0.0
     refresh: asyncio.Task[None] | None = None
 
@@ -61,7 +61,7 @@ class TtlCache(Generic[T]):
                 # Shielded: a caller that goes away must not cancel the others' fetch.
                 await asyncio.shield(entry.refresh)
         if entry.fetched_at is None:
-            raise FetchFailed(str(key)) from entry.error
+            raise FetchFailed(f"{key}: {entry.error}")
         return entry.value
 
     async def _refresh(
@@ -72,8 +72,8 @@ class TtlCache(Generic[T]):
             entry.fetched_at = time.monotonic()
             entry.error = None
         except Exception as exc:
-            log.warning("fetch failed for %s: %s: %s", key, type(exc).__name__, exc)
-            entry.error = exc
+            entry.error = f"{type(exc).__name__}: {exc}"
+            log.warning("fetch failed for %s: %s", key, entry.error)
             entry.failed_at = time.monotonic()
         finally:
             entry.refresh = None

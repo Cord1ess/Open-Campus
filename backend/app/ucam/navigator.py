@@ -13,7 +13,7 @@ and "Scheduler" do), each listing its own pages. The home page has them both.
 A leaf page carries its hub's token, so the pages in _SHORTCUTS are opened without
 visiting their hub first. If UCAM turns such an address down the page is found the long
 way, and after a few times in a row (a wrong token also ends the session) shortcuts are
-no longer tried.
+left alone for a while.
 
 Only hubs are opened. Other pages repeat their hub's links at best, and the links on
 "Trusted Devices" all carry one wrong token, with which UCAM ends the session.
@@ -67,7 +67,14 @@ _SHORTCUTS = {
     "/result/itemwisedetailsmarksforstudentv2.aspx": "/gradesheetadmin/gradesheethome.aspx",
 }
 _MAX_SHORTCUT_FAILURES = 3
-_shortcut_failures = 0  # in a row, over all sessions
+_SHORTCUT_BREAK_SECONDS = 10 * 60
+_shortcut_failures = 0  # in a row, each of another session
+_shortcut_failed_at = 0.0
+
+
+def _shortcuts_work() -> bool:
+    return (_shortcut_failures < _MAX_SHORTCUT_FAILURES
+            or time.monotonic() - _shortcut_failed_at > _SHORTCUT_BREAK_SECONDS)
 
 
 def _path(url: str) -> str:
@@ -131,8 +138,7 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
         if target not in nav.urls and not nav.visited:
             await _visit_home(session)
 
-        if (target not in nav.urls and not nav.shortcut_failed
-                and _shortcut_failures < _MAX_SHORTCUT_FAILURES):
+        if target not in nav.urls and not nav.shortcut_failed and _shortcuts_work():
             if hub := nav.urls.get(_SHORTCUTS.get(target, "")):
                 nav.shortcuts.add(target)
                 nav.urls[target] = urljoin(hub, f"{page_path}?{urlparse(hub).query}")
@@ -194,7 +200,7 @@ async def page_url(session: UcamSession, page_path: str) -> str:
 
 async def fetch_page(session: UcamSession, page_path: str) -> str:
     """Fetch a UCAM data page's HTML through its live mmi-tokenized URL."""
-    global _shortcut_failures
+    global _shortcut_failures, _shortcut_failed_at
     nav, target = session.nav, page_path.lower()
     try:
         html = await _fetch_page(session, page_path)
@@ -202,7 +208,9 @@ async def fetch_page(session: UcamSession, page_path: str) -> str:
         if target not in nav.shortcuts:
             raise
         # Either the session died or the address was wrong. The long way tells which.
-        _shortcut_failures += 1
+        if not (session.closed or nav.shortcut_failed):  # one session counts once
+            _shortcut_failures += 1
+            _shortcut_failed_at = time.monotonic()
         nav.shortcut_failed = True
         nav.shortcuts.discard(target)
         nav.urls.pop(target, None)

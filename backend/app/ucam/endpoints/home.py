@@ -62,7 +62,9 @@ async def fetch_photo(session: UcamSession) -> tuple[bytes, str] | None:
     if not is_ucam_url(with_tls(url)):
         log.warning("refusing a photo URL outside UCAM")
         return None
-    photo = await ucam_request(session, "GET", url, max_bytes=_MAX_PHOTO_BYTES)
+    photo = await ucam_request(
+        session, "GET", url, max_bytes=_MAX_PHOTO_BYTES,
+        label="profile photo")  # the file may be named after the student
     media_type = _image_type(photo.content)
     return (photo.content, media_type) if media_type else None
 

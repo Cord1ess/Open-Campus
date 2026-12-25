@@ -12,6 +12,7 @@ import asyncio
 import hashlib
 import hmac
 import re
+from collections import Counter
 from contextlib import asynccontextmanager
 
 from fastapi import HTTPException, status
@@ -27,6 +28,12 @@ address_limiter = SlidingWindowLimiter(max_events=100, window_seconds=300)
 MAX_CONCURRENT_LOGINS = 8
 _MAX_WAIT_SECONDS = 30
 _slots = asyncio.Semaphore(MAX_CONCURRENT_LOGINS)
+
+# Those and the ones waiting for a slot. More could not be served in time and would only
+# use up memory.
+_MAX_LOGINS = 100
+_MAX_LOGINS_PER_ADDRESS = 30  # so that one client can't take all the places
+_logins: Counter[str] = Counter()  # by address
 
 _ID_RE = re.compile(r"[A-Za-z0-9._@-]{1,64}")
 
@@ -62,7 +69,7 @@ async def login_attempt(student_id: str, address: str):
     rejected = False
     try:
         _check_address(address)  # don't even queue
-        async with _slot():
+        async with _slot(address):
             _check_address(address)  # may have filled up while queued
             yield
     except UcamLoginError:
@@ -83,15 +90,28 @@ def _check_address(address: str) -> None:
 
 
 @asynccontextmanager
-async def _slot():
+async def _slot(address: str):
+    if _logins.total() >= _MAX_LOGINS or (
+            settings.trusted_proxy_hops and _logins[address] >= _MAX_LOGINS_PER_ADDRESS):
+        raise _busy()
+    _logins[address] += 1
     try:
-        await asyncio.wait_for(_slots.acquire(), _MAX_WAIT_SECONDS)
-    except TimeoutError:
-        raise HTTPException(
-            status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Many students are logging in right now. Please try again in a moment.",
-        )
-    try:
-        yield
+        try:
+            await asyncio.wait_for(_slots.acquire(), _MAX_WAIT_SECONDS)
+        except TimeoutError:
+            raise _busy()
+        try:
+            yield
+        finally:
+            _slots.release()
     finally:
-        _slots.release()
+        _logins[address] -= 1
+        if not _logins[address]:
+            del _logins[address]
+
+
+def _busy() -> HTTPException:
+    return HTTPException(
+        status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Many students are logging in right now. Please try again in a moment.",
+    )

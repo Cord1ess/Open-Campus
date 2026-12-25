@@ -137,6 +137,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     controller: _pw,
                     focusNode: _pwFocus,
                     obscureText: _obscure,
+                    // Shown, it would be ordinary text for the keyboard to learn.
+                    autocorrect: false,
+                    enableSuggestions: false,
                     enabled: !_busy,
                     autofillHints: const [AutofillHints.password],
                     decoration: InputDecoration(

@@ -22,6 +22,9 @@ from app.ucam import http
 
 FIELD_USERNAME = "logMain$UserName"
 
+# Requests of one session waiting for their turn. The app never has this many.
+_MAX_QUEUED = 30
+
 
 class UcamError(Exception):
     """UCAM couldn't be reached or answered with something unusable."""
@@ -99,17 +102,27 @@ class UcamSession:
 
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     _last_request_at: float = field(default=0.0, repr=False)
+    _queued: int = field(default=0, repr=False)
 
     @asynccontextmanager
     async def pacing(self):
         """Hold the session's turn for one UCAM request: requests are serialized
         and spaced at least `per_user_min_interval_seconds` apart (plus jitter),
         however many the app fires at once."""
-        async with self._lock:
-            await self._wait_for_turn()
-            if self.closed:  # logged out or evicted while this call was queued
-                raise UcamSessionExpired("session was closed")
-            yield
+        if self._queued >= _MAX_QUEUED:
+            raise UcamError("too many requests at once for one session")
+        self._queued += 1
+        try:
+            async with self._lock:
+                await self._wait_for_turn()
+                self.check_open()  # may be logged out or evicted by now
+                yield
+        finally:
+            self._queued -= 1
+
+    def check_open(self) -> None:
+        if self.closed:
+            raise UcamSessionExpired("session was closed")
 
     async def _wait_for_turn(self) -> None:
         if self.closed:
@@ -150,20 +163,21 @@ def _bounced_to_login(resp: httpx.Response) -> bool:
     return not is_image and looks_like_login_page(resp.text)
 
 
-async def _fetch(client: httpx.AsyncClient, method: str, url: str, **kwargs):
+async def _fetch(session: UcamSession, method: str, url: str, **kwargs):
     """http.fetch(), once more if UCAM hung up on the kept-open connection just as it
     was being used. Safe to repeat: these requests only ever read."""
     try:
-        return await http.fetch(client, method, url, **kwargs)
+        return await http.fetch(session.client, method, url, **kwargs)
     except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):
-        return await http.fetch(client, method, url, **kwargs)
+        session.check_open()
+        return await http.fetch(session.client, method, url, **kwargs)
 
 
 async def ucam_request(
-    session: UcamSession, method: str, url: str, **kwargs
+    session: UcamSession, method: str, url: str, *, label: str | None = None, **kwargs
 ) -> httpx.Response:
     """Send one paced request on the student's session and return a good response.
-    `kwargs` go to http.fetch().
+    `kwargs` go to http.fetch(). `label` names it in errors instead of the path.
 
     Raises UcamSessionExpired ONLY on positive evidence the session is dead
     (401/403, or the login page came back). Anything else that isn't usable is a
@@ -171,12 +185,16 @@ async def ucam_request(
     into a false re-login prompt.
     """
     # Never put the full URL in an error (it is logged): it carries nav tokens.
-    what = f"{method} {urlparse(url).path}"
+    what = f"{method} {label or urlparse(url).path}"
     try:
         async with session.pacing():
-            resp = await _fetch(session.client, method, url, **kwargs)
+            resp = await _fetch(session, method, url, **kwargs)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
+        session.check_open()  # closing it breaks off the request that is running
         raise UcamError(f"{what} failed: {type(exc).__name__}") from exc
+    except RuntimeError:  # httpx: "the client has been closed"
+        session.check_open()
+        raise
 
     status = resp.status_code
     if status >= 500:

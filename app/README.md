@@ -62,4 +62,5 @@ web/           the page that loads the app, and its boot screen
 
 A page shows its saved copy from the device first, then fetches a live one through
 the backend. If the live fetch fails, the saved copy stays on screen with its age.
-Logging out removes everything saved for that student from the device.
+Logging out removes everything saved for that student from the device. In a browser it
+is kept in sessionStorage, so it goes with the tab.

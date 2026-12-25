@@ -43,7 +43,7 @@ async def test_rejected_shortcut_finds_the_page_the_long_way(session, ucam, monk
     assert ucam.log == [f"GET {BILL}"]
 
 
-async def test_shortcuts_stop_after_failing_in_a_row(ucam):
+async def test_shortcuts_pause_after_failing_in_a_row(ucam, monkeypatch):
     async def open_bill(*, dead: bool) -> list[str]:
         live = await login("x", "y")
         ucam.reset_log()
@@ -59,6 +59,16 @@ async def test_shortcuts_stop_after_failing_in_a_row(ucam):
     for _ in range(3):
         await open_bill(dead=True)
     assert await open_bill(dead=False) == [f"GET {BILL_HUB}", f"GET {BILL}"]
+    monkeypatch.setattr(navigator, "_SHORTCUT_BREAK_SECONDS", -1)
+    assert await open_bill(dead=False) == [f"GET {BILL}"]
+
+
+async def test_one_dead_session_does_not_stop_the_shortcuts(session, ucam):
+    ucam.dead = True
+    for page in (BILL, ADVISING, HISTORY, MARKS):
+        with suppress(UcamSessionExpired):
+            await fetch_page(session, page)
+    assert navigator._shortcut_failures == 1
 
 
 @pytest.mark.usefixtures("long_way")

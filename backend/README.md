@@ -44,8 +44,9 @@ Per-address rate limits need the visitor's address, which behind a proxy is only
 the address it saw, so `OC_TRUSTED_PROXY_HOPS=N` reads the Nth entry from the right.
 With `0` the header is ignored and everyone behind the proxy shares one allowance, so
 the public catalogue and calendar then allow 1200 requests a minute in total instead of
-60 per address, and wrong passwords are only limited per student ID. With a number that is too high, visitors can forge their address. Don't
-guess it:
+60 per address, wrong passwords are only limited per student ID, and one visitor alone
+can fill the queue of logins, so that nobody else gets in. With a number that is too
+high, visitors can forge their address. Don't guess it:
 
 1. Restart the service with the variable unset.
 2. Straight away open `/calendar/academic` on it in a browser.
@@ -162,7 +163,9 @@ web build.
    - `OC_DEBUG=false`
    - `OC_CORS_ORIGINS=["https://<your-web-origin>"]` (omit for native-only)
    - `OC_TRUSTED_PROXY_HOPS`, once [confirmed](#client-addresses)
-4. **Health check path:** `/health`. Deploy.
+4. **Health check path:** `/health`.
+5. **Auto-Deploy:** *After CI Checks Pass*, so that nothing goes live before its tests
+   have passed. Deploy.
 
 After deploy, confirm `https://<your-service>.onrender.com/health` returns
 `{"status":"ok"}`. That URL is what the app is built against

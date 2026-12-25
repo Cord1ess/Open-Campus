@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +8,7 @@ import 'package:open_campus/core/auth/session_state.dart';
 import 'package:open_campus/core/auth/token_storage.dart';
 import 'package:open_campus/core/providers.dart';
 import 'package:open_campus/features/auth/auth_controller.dart';
+import 'package:open_campus/features/courses/term_courses.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/shared/secret_value.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,6 +27,8 @@ class _BrokenStorage extends TokenStorage {
   @override
   Future<void> deleteSavedPassword() async => _fail();
 }
+
+const _course = (trimester: '261', course: '1');
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -50,11 +54,15 @@ void main() {
     return c.read(homeProvider).dataOrNull?.name;
   }
 
-  Future<Set<String>> studentKeys() async =>
+  Future<Set<String>> studentKeys({bool owner = true}) async =>
       (await SharedPreferences.getInstance())
           .getKeys()
-          .where((k) => k.startsWith('oc_v2_student_') || k == 'oc_v2_owner')
+          .where((k) =>
+              k.startsWith('oc_v2_student_') || owner && k == 'oc_v2_owner')
           .toSet();
+  Future<List<String>?> reminders() async =>
+      (await SharedPreferences.getInstance())
+          .getStringList('oc_calendar_reminders');
 
   group('one student after another', () {
     test('nothing of the first is left in memory', () async {
@@ -82,6 +90,69 @@ void main() {
           (await c.read(markCoursesProvider('261').future)).single.label, 'B');
       expect(c.read(revealedSecretsProvider), isEmpty);
     });
+
+    for (final (String what, FutureOr<Reply> reply) in [
+      ('are on their way', Completer<Reply>().future),
+      ('fail', (502, {'detail': 'down'})),
+    ]) {
+      testWidgets('nothing of the first is on screen while the requests $what',
+          (tester) async {
+        // Every page that shows a student's data, in one.
+        final page = Consumer(builder: (context, ref, _) {
+          final values = <AsyncValue<Object?>>[
+            ref.watch(marksOverviewProvider),
+            ref.watch(markCoursesProvider('261')),
+            ref.watch(markCourseProvider(_course)),
+            ref.watch(courseDetailsProvider(_course)),
+            ref.watch(marksKeyProvider((course: 'x', term: -1))),
+            ref.watch(classTimesProvider),
+            ref.watch(facultyWeekProvider('1')),
+            ref.watch(examRoutineProvider),
+            ref.watch(avatarProvider),
+          ];
+          return Text('${values.where((v) => v.valueOrNull != null).length}',
+              textDirection: TextDirection.ltr);
+        });
+        Future<void> show(ProviderContainer c, {required bool signedIn}) async {
+          await tester.pumpWidget(UncontrolledProviderScope(
+              container: c, child: signedIn ? page : const SizedBox()));
+          for (var i = 0; i < 10; i++) {
+            await tester.pump(const Duration(milliseconds: 10));
+          }
+        }
+
+        backend.onRequest = (r) => switch (r.path.split('?').first) {
+              '/auth/login' || '/auth/logout' => null,
+              '/student/marks/courses' || '/student/class-times' => (
+                  200,
+                  <Object>[]
+                ),
+              _ => (200, <String, Object?>{}),
+            };
+        final c = container(backend);
+        c.read(authControllerProvider);
+        await show(c, signedIn: false);
+        final first = auth(c).login('A', 'pw');
+        await show(c, signedIn: false);
+        await first;
+        await show(c, signedIn: true);
+        expect(find.text('0'), findsNothing, reason: 'it was loaded');
+
+        final out = auth(c).logout();
+        await show(c, signedIn: false);
+        await out;
+        backend.onRequest = (r) => r.path.startsWith('/auth') ? null : reply;
+        final second = auth(c).login('B', 'pw');
+        await show(c, signedIn: false);
+        await second;
+        await show(c, signedIn: true);
+        expect(find.text('0'), findsOneWidget);
+
+        await tester.pumpWidget(const SizedBox());
+        c.dispose();
+        await tester.pump(const Duration(minutes: 3));
+      });
+    }
 
     test('a cache that belongs to someone else is never shown', () async {
       setStorage(prefs: cachedHome('A', age: Duration.zero));
@@ -186,8 +257,7 @@ void main() {
       final c = await start();
       await auth(c).login('A', 'pw');
       await auth(c).logout();
-      final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('oc_calendar_reminders'), isEmpty);
+      expect(await reminders(), isEmpty);
     });
   });
 
@@ -202,7 +272,21 @@ void main() {
       expect(
           (c.read(authControllerProvider) as AuthSignedOut).message, isNotNull);
       expect(backend.logins, 1);
-      expect(await studentKeys(), isEmpty);
+      expect(await studentKeys(owner: false), isEmpty);
+    });
+
+    test('the reminders wait for the same student only', () async {
+      setStorage(prefs: {
+        'oc_calendar_reminders': ['x|y|z']
+      });
+      final c = await start();
+      await auth(c).login('A', 'pw');
+      await auth(c).sessionEnded();
+      await auth(c).login('A', 'pw');
+      expect(await reminders(), hasLength(1));
+      await auth(c).sessionEnded();
+      await auth(c).login('B', 'pw');
+      expect(await reminders(), isEmpty);
     });
 
     test('a dead UCAM session keeps the copy and asks to log in again',
@@ -229,7 +313,7 @@ void main() {
     expect(c.read(authControllerProvider), isA<AuthSignedOut>());
     expect(backend.logins, 0);
     expect(await const FlutterSecureStorage().readAll(), isEmpty);
-    expect(await studentKeys(), isEmpty);
+    expect(await studentKeys(owner: false), isEmpty);
   });
 
   test('a login leaves no password on the device', () async {

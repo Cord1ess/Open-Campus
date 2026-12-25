@@ -56,6 +56,9 @@ async def lifespan(app: FastAPI):
     settings.require_production_safety()
     if settings.trust_forwarded_for is not None:
         log.warning("OC_TRUST_FORWARDED_FOR is ignored; set OC_TRUSTED_PROXY_HOPS instead")
+    if not (settings.debug or settings.trusted_proxy_hops):
+        log.warning("OC_TRUSTED_PROXY_HOPS is 0: per-address limits are off or shared by "
+                    "everyone (README.md, \"Client addresses\")")
     sweeper = asyncio.create_task(session_store.run_sweeper())
     try:
         yield
