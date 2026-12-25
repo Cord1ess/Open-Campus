@@ -1,14 +1,14 @@
 """Student data routes.
 
 STATELESS: every response is fetched live from the student's own UCAM session and
-nothing is stored. The one exception holds no student data: the teachers' timetables,
-which are the same for everyone and stay in memory for a few hours. (The Flutter app may cache the last view on the user's own
+nothing is stored. What a login reads ahead waits in that session's memory for seconds
+(see head_start.py). The teachers' timetables, which are the same for everyone, stay in
+memory for a few hours. (The Flutter app may cache the last view on the user's own
 device; that's client-side only.) UCAM failures are mapped to 409/502 centrally,
 see errors.py.
 """
 from __future__ import annotations
 
-import logging
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, Query, Response, status
@@ -25,62 +25,37 @@ from app.schemas.student import (
     FacultyList,
     FacultyWeek,
     HomeSummary,
+    MarksOverview,
     NoticesResponse,
+    Option,
     ResultsResponse,
 )
+from app.ucam import head_start
 from app.ucam.endpoints import (
     advising,
-    attendance,
     bill,
     course_history,
     exam_routine,
     faculty,
     home,
     marks,
-    notices,
-    results,
 )
-from app.ucam.http import is_ucam_url, with_tls
-from app.ucam.session import ucam_request
 
 router = APIRouter(prefix="/student", tags=["student"])
-log = logging.getLogger("open_campus.student")
-
-_MAX_PHOTO_BYTES = 2 * 1024 * 1024
 
 # A dropdown value from UCAM, always taken from an earlier response of ours.
 OptionValue = Annotated[str, Query(min_length=1, max_length=64)]
-
-
-def _image_type(data: bytes) -> str | None:
-    """The media type by file signature. UCAM's own header isn't trusted: whatever
-    we label an image is served from our origin."""
-    if data.startswith(b"\xff\xd8\xff"):
-        return "image/jpeg"
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        return "image/png"
-    if data.startswith((b"GIF87a", b"GIF89a")):
-        return "image/gif"
-    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
-        return "image/webp"
-    return None
 
 
 @router.get("/avatar")
 async def get_avatar(session: CurrentSession) -> Response:
     """Proxy the student's profile photo: it sits behind the UCAM session on
     another origin, so the app can't fetch it directly."""
-    photo_url = await home.get_photo_url(session)
-    if photo_url and not is_ucam_url(with_tls(photo_url)):
-        log.warning("avatar: refusing a photo URL outside UCAM")
-        photo_url = None
-    if photo_url:
-        photo = await ucam_request(
-            session, "GET", photo_url, max_bytes=_MAX_PHOTO_BYTES)
-        media_type = _image_type(photo.content)
-        if media_type:
-            return Response(photo.content, media_type=media_type)
-    raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No profile photo.")
+    photo = await head_start.fetch(session, "photo")
+    if photo is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No profile photo.")
+    content, media_type = photo
+    return Response(content, media_type=media_type)
 
 
 # The PageMethod models carry UCAM's key names as aliases, hence
@@ -111,19 +86,23 @@ async def get_advising(session: CurrentSession):
     return await advising.fetch_advising(session)
 
 
-@router.get("/marks/trimesters")
-async def get_mark_trimesters(session: CurrentSession) -> list[dict[str, str]]:
-    """The trimesters that have an item-wise marks view, as [{value, label}]."""
-    return _options(await marks.fetch_trimester_options(session))
+@router.get("/marks", response_model=MarksOverview)
+async def get_marks(session: CurrentSession):
+    """The trimesters that have a marks view, and the courses of the latest one."""
+    return await marks.fetch_overview(session)
 
 
-@router.get("/marks/courses")
-async def get_mark_courses(
-    session: CurrentSession, trimester: OptionValue
-) -> list[dict[str, str]]:
+@router.get("/marks/trimesters", response_model=list[Option])
+async def get_mark_trimesters(session: CurrentSession):
+    """Only the trimesters. For apps from before /marks."""
+    return (await marks.fetch_overview(session)).trimesters
+
+
+@router.get("/marks/courses", response_model=list[Option])
+async def get_mark_courses(session: CurrentSession, trimester: OptionValue):
     """A trimester's courses without their marks, as [{value, label}], so the app
     can list them at once and fetch each one's marks on demand."""
-    return _options(await marks.fetch_course_options(session, trimester))
+    return marks.options(await marks.fetch_course_options(session, trimester))
 
 
 @router.get("/marks/course", response_model=CourseMarks | None)
@@ -140,10 +119,6 @@ async def get_mark_details(
 ):
     """One course's rank in the class, attendance dates, class times and teacher."""
     return await marks.fetch_course_details(session, trimester, course)
-
-
-def _options(options: list[tuple[str, str]]) -> list[dict[str, str]]:
-    return [{"value": value, "label": label} for value, label in options]
 
 
 @router.get("/exam-routine", response_model=ExamRoutineResponse)
@@ -169,7 +144,7 @@ async def get_faculty_week(
 @router.get("/results", response_model=ResultsResponse, response_model_by_alias=False)
 async def get_results(session: CurrentSession):
     """Per-semester GPA + CGPA, newest first."""
-    semesters = await results.fetch_results(session)
+    semesters = await head_start.fetch(session, "results")
     return ResultsResponse(
         semesters=semesters, latest_cgpa=semesters[0].cgpa if semesters else None)
 
@@ -178,10 +153,10 @@ async def get_results(session: CurrentSession):
     "/attendance", response_model=AttendanceResponse, response_model_by_alias=False)
 async def get_attendance(session: CurrentSession):
     """Per-course attendance."""
-    return AttendanceResponse(courses=await attendance.fetch_attendance(session))
+    return AttendanceResponse(courses=await head_start.fetch(session, "attendance"))
 
 
 @router.get("/notices", response_model=NoticesResponse, response_model_by_alias=False)
 async def get_notices(session: CurrentSession):
     """The student's UCAM notices."""
-    return NoticesResponse(notices=await notices.fetch_notices(session))
+    return NoticesResponse(notices=await head_start.fetch(session, "notices"))

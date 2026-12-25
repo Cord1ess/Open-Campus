@@ -13,6 +13,10 @@ from app.config import settings
 
 _TLS_CONTEXT = httpx.create_ssl_context()
 
+# UCAM closes an idle connection after about two minutes, and opening a new one takes
+# as long as a page does. httpx would drop it after 5 seconds.
+_KEEP_ALIVE = httpx.Limits(max_keepalive_connections=2, keepalive_expiry=90)
+
 # UCAM and UIU pages are a few hundred kilobytes at most.
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 
@@ -96,6 +100,7 @@ def new_ucam_client() -> httpx.AsyncClient:
     client = httpx.AsyncClient(
         base_url=settings.ucam_base_url,
         verify=_TLS_CONTEXT,
+        limits=_KEEP_ALIVE,
         # Fail fast if UCAM is unreachable, but give a slow-but-alive UCAM time to
         # answer: its login postback can take tens of seconds under load.
         timeout=httpx.Timeout(

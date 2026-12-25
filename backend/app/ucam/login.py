@@ -11,12 +11,18 @@ It is an ASP.NET AJAX async (UpdatePanel) postback, not a plain form POST:
   3. GET  the redirect target
        -> the authenticated landing page, which we read the student's roll from
 
+Step 1 needs nothing from the student, so prepare() can do it while they are typing.
+
 The password is used only here and never stored.
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
+import time
+from contextlib import suppress
+from dataclasses import dataclass
 from urllib.parse import unquote, urljoin
 
 import httpx
@@ -42,6 +48,9 @@ _LOGIN_BUTTON = "logMain$Button1"
 _LOGIN_BUTTON_VALUE = "LOG IN"
 _DEFAULT_SCRIPT_MANAGER = "scMgtMas"
 _DEFAULT_UPDATE_PANEL = "upMain"
+
+# Shorter than UCAM keeps the connection open, so a prepared login can still use it.
+_PREPARED_SECONDS = 80
 
 
 def _find_scriptmanager_field(html: str) -> str | None:
@@ -101,51 +110,127 @@ def _extract_roll(home_html: str) -> str | None:
     return None
 
 
-async def login(student_id: str, password: str) -> UcamSession:
-    """Log in and return the live session.
+@dataclass
+class _LoginForm:
+    """An unused login page and the client (cookies, connection) that fetched it."""
 
-    Raises UcamLoginError on bad credentials, UcamError on transport or layout
-    problems."""
+    client: httpx.AsyncClient
+    html: str
+    fields: dict[str, str]
+    url: str
+
+
+async def _open_form() -> _LoginForm:
     client = http.new_ucam_client()
     try:
-        return await _login(client, student_id, password)
-    # ValueError: a malformed redirect target or link on the page.
-    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
-        await client.aclose()
-        raise UcamError(f"login request failed: {type(exc).__name__}") from exc
+        page = await http.fetch(client, "GET", settings.ucam_login_path)
+        page.raise_for_status()
+        fields = hidden_fields(HTMLParser(page.text))
+        if "__VIEWSTATE" not in fields:
+            raise UcamError("login page has no __VIEWSTATE; UCAM's layout may have changed")
+        return _LoginForm(client, page.text, fields, str(page.url))
     except BaseException:
         await client.aclose()
         raise
 
 
-async def _login(client: httpx.AsyncClient, student_id: str, password: str) -> UcamSession:
-    login_page = await http.fetch(client, "GET", settings.ucam_login_path)
-    login_page.raise_for_status()
-    html = login_page.text
-    form = hidden_fields(HTMLParser(html))
-    if "__VIEWSTATE" not in form:
-        raise UcamError("login page has no __VIEWSTATE; UCAM's layout may have changed")
+@dataclass
+class _Prepared:
+    form: asyncio.Task[_LoginForm]
+    since: float
 
+    @property
+    def fresh(self) -> bool:
+        return time.monotonic() - self.since < _PREPARED_SECONDS
+
+
+# The next login's form. It holds nothing of any student, and exactly one login takes it.
+_prepared: _Prepared | None = None
+
+
+async def prepare() -> None:
+    """Have a login form on its way for whoever logs in next."""
+    global _prepared
+    if _prepared is None or not _prepared.fresh:
+        old, _prepared = _prepared, _Prepared(
+            asyncio.create_task(_open_form()), time.monotonic())
+        await _discard(old)
+
+
+async def discard_prepared() -> None:
+    global _prepared
+    old, _prepared = _prepared, None
+    await _discard(old)
+
+
+async def _discard(prepared: _Prepared | None) -> None:
+    if prepared and (form := await _form_of(prepared)):
+        await form.client.aclose()
+
+
+async def _form_of(prepared: _Prepared) -> _LoginForm | None:
+    with suppress(httpx.HTTPError, httpx.InvalidURL, UcamError):
+        return await prepared.form
+    return None
+
+
+async def _take_prepared() -> _LoginForm | None:
+    global _prepared
+    taken, _prepared = _prepared, None
+    if taken and taken.fresh:
+        return await _form_of(taken)
+    await _discard(taken)
+    return None
+
+
+async def login(student_id: str, password: str) -> UcamSession:
+    """Log in and return the live session.
+
+    Raises UcamLoginError on bad credentials, UcamError on transport or layout
+    problems."""
+    try:
+        if form := await _take_prepared():
+            try:
+                return await _submit(form, student_id, password)
+            except (httpx.NetworkError, httpx.ProtocolError, httpx.HTTPStatusError) as exc:
+                log.info("login: prepared form failed (%s); starting over", type(exc).__name__)
+        return await _submit(await _open_form(), student_id, password)
+    # ValueError: a malformed redirect target or link on the page.
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
+        raise UcamError(f"login request failed: {type(exc).__name__}") from exc
+
+
+async def _submit(form: _LoginForm, student_id: str, password: str) -> UcamSession:
+    """Log in through `form`, whose client becomes the session's (or is closed)."""
+    try:
+        return await _authenticate(form, student_id, password)
+    except BaseException:
+        await form.client.aclose()
+        raise
+
+
+async def _authenticate(form: _LoginForm, student_id: str, password: str) -> UcamSession:
+    client, html = form.client, form.html
     script_manager = _find_scriptmanager_field(html) or _DEFAULT_SCRIPT_MANAGER
-    form |= {
+    data = form.fields | {
         FIELD_USERNAME: student_id,
         _FIELD_PASSWORD: password,
         _LOGIN_BUTTON: _LOGIN_BUTTON_VALUE,
         script_manager: f"{_find_update_panel(html)}|{_LOGIN_BUTTON}",
-        "__EVENTTARGET": form.get("__EVENTTARGET", ""),
-        "__EVENTARGUMENT": form.get("__EVENTARGUMENT", ""),
+        "__EVENTTARGET": form.fields.get("__EVENTTARGET", ""),
+        "__EVENTARGUMENT": form.fields.get("__EVENTARGUMENT", ""),
         "__ASYNCPOST": "true",
     }
     answer = await http.fetch(
         client,
         "POST",
         settings.ucam_login_path,
-        data=form,
+        data=data,
         headers={
             "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
             "X-Requested-With": "XMLHttpRequest",
             "X-MicrosoftAjax": "Delta=true",
-            "Referer": str(login_page.url),
+            "Referer": form.url,
             "Origin": settings.ucam_base_url,
         },
     )

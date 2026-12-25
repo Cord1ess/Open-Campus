@@ -17,7 +17,7 @@ from urllib.parse import urlparse
 import httpx
 
 from app.config import settings
-from app.schemas.student import CourseMarks, HomeSummary
+from app.schemas.student import HomeSummary
 from app.ucam import http
 
 FIELD_USERNAME = "logMain$UserName"
@@ -55,6 +55,8 @@ class NavState:
     urls: dict[str, str] = field(default_factory=dict)  # path -> mmi-tokenized URL
     depth: dict[str, int] = field(default_factory=dict)  # link hops from the home page
     visited: set[str] = field(default_factory=set)
+    shortcuts: set[str] = field(default_factory=set)  # in `urls`, but not proven right yet
+    shortcut_failed: bool = False
     missing_at: dict[str, float] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -67,8 +69,6 @@ class MarksState:
     form: dict[str, str] | None = None  # the page's form, to post back from
     trimesters: set[str] = field(default_factory=set)  # the values it offers
     courses: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
-    marks: dict[str, CourseMarks] = field(default_factory=dict)
-    no_marks_at: dict[str, float] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
@@ -94,6 +94,8 @@ class UcamSession:
 
     nav: NavState = field(default_factory=NavState, repr=False)
     marks: MarksState = field(default_factory=MarksState, repr=False)
+    # Answers on their way before the app has asked for them (see head_start.py).
+    early: dict[str, asyncio.Task] = field(default_factory=dict, repr=False)
 
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     _last_request_at: float = field(default=0.0, repr=False)
@@ -120,8 +122,14 @@ class UcamSession:
             await asyncio.sleep(target - elapsed)
         self._last_request_at = time.monotonic()
 
+    def drop_early(self) -> None:
+        for task in self.early.values():
+            task.cancel()
+        self.early.clear()
+
     async def aclose(self) -> None:
         self.closed = True
+        self.drop_early()
         await self.client.aclose()
 
 
@@ -142,6 +150,15 @@ def _bounced_to_login(resp: httpx.Response) -> bool:
     return not is_image and looks_like_login_page(resp.text)
 
 
+async def _fetch(client: httpx.AsyncClient, method: str, url: str, **kwargs):
+    """http.fetch(), once more if UCAM hung up on the kept-open connection just as it
+    was being used. Safe to repeat: these requests only ever read."""
+    try:
+        return await http.fetch(client, method, url, **kwargs)
+    except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):
+        return await http.fetch(client, method, url, **kwargs)
+
+
 async def ucam_request(
     session: UcamSession, method: str, url: str, **kwargs
 ) -> httpx.Response:
@@ -157,7 +174,7 @@ async def ucam_request(
     what = f"{method} {urlparse(url).path}"
     try:
         async with session.pacing():
-            resp = await http.fetch(session.client, method, url, **kwargs)
+            resp = await _fetch(session.client, method, url, **kwargs)
     except (httpx.HTTPError, httpx.InvalidURL) as exc:
         raise UcamError(f"{what} failed: {type(exc).__name__}") from exc
 

@@ -5,12 +5,11 @@ import asyncio
 
 import pytest
 
-from app.ucam.endpoints import marks
 from app.ucam.endpoints.marks import (
     fetch_course_details,
     fetch_course_options,
     fetch_marks_for_course,
-    fetch_trimester_options,
+    fetch_overview,
     parse_details,
     parse_marks,
 )
@@ -33,12 +32,13 @@ async def walk(session, ucam):
 
 
 async def test_whole_screen_takes_one_page_and_one_lookup_per_course(walk, ucam):
-    await fetch_trimester_options(walk)
-    courses = await fetch_course_options(walk, "261")
+    page = await fetch_overview(walk)
+    assert [o.value for o in page.trimesters] == ["261", "253"]
+    assert page.selected == "261"
     results = await asyncio.gather(
-        *(fetch_marks_for_course(walk, "261", value) for value, _ in courses))
+        *(fetch_marks_for_course(walk, "261", course.value) for course in page.courses))
     assert ucam.log == [GET, *[LOOKUP] * 3]
-    assert [m.course for m in results] == [label for _, label in courses]
+    assert [m.course for m in results] == [course.label for course in page.courses]
     assert [m.components[1].obtained for m in results] == [11, 12, 13]
 
 
@@ -50,29 +50,18 @@ async def test_another_trimester_takes_one_postback(walk, ucam):
     assert ucam.log == [GET, POST, LOOKUP, LOOKUP]
 
 
-async def test_marks_and_courses_are_remembered(walk, ucam):
-    await fetch_marks_for_course(walk, "261", "11")
-    ucam.reset_log()
-    await fetch_course_options(walk, "261")
-    await fetch_marks_for_course(walk, "261", "11")
-    assert ucam.calls == 0
-
-
-async def test_no_marks_is_remembered_briefly(walk, ucam, monkeypatch):
+async def test_courses_are_remembered_but_marks_are_always_live(walk, ucam):
     ucam.unmarked.add("12")
     assert await fetch_marks_for_course(walk, "261", "12") is None
     ucam.reset_log()
-    assert await fetch_marks_for_course(walk, "261", "12") is None
-    assert ucam.calls == 0
-
     ucam.unmarked.clear()  # the teacher enters them
-    monkeypatch.setattr(marks, "_NO_MARKS_TTL_SECONDS", 0)
+    await fetch_course_options(walk, "261")
     assert await fetch_marks_for_course(walk, "261", "12")
     assert ucam.log == [LOOKUP]
 
 
 async def test_rejected_form_state_starts_over(walk, ucam):
-    await fetch_trimester_options(walk)
+    await fetch_overview(walk)
     walk.marks.form["__VIEWSTATE"] = "expired"
     ucam.reset_log()
     assert await fetch_course_options(walk, "253") == [("21", "CSE 21: Course 21")]
@@ -80,7 +69,7 @@ async def test_rejected_form_state_starts_over(walk, ucam):
 
 
 async def test_page_showing_another_trimester_is_not_trusted(walk, ucam, monkeypatch):
-    await fetch_trimester_options(walk)
+    await fetch_overview(walk)
     monkeypatch.setattr(ucam, "marks_page", lambda _: type(ucam).marks_page(ucam, "261"))
     with pytest.raises(UcamError):
         await fetch_course_options(walk, "253")
@@ -89,7 +78,7 @@ async def test_page_showing_another_trimester_is_not_trusted(walk, ucam, monkeyp
 async def test_a_page_without_dropdowns_is_an_error_not_an_empty_list(walk, ucam):
     ucam.bodies[MARKS] = "<html>moved</html>"
     with pytest.raises(UcamError):
-        await fetch_trimester_options(walk)
+        await fetch_overview(walk)
 
 
 @pytest.mark.parametrize("fetch", [fetch_marks_for_course, fetch_course_details])

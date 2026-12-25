@@ -29,6 +29,7 @@ from app.core.middleware import (
     SelectiveGZipMiddleware,
 )
 from app.ucam.http import close_public_client
+from app.ucam.login import discard_prepared
 
 logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO)
 # httpx logs every request URL at INFO, and UCAM's URLs carry students' nav tokens.
@@ -63,6 +64,7 @@ async def lifespan(app: FastAPI):
         with suppress(asyncio.CancelledError):
             await sweeper
         await session_store.close_all()
+        await discard_prepared()
         await close_public_client()
 
 

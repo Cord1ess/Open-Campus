@@ -8,10 +8,13 @@ from app import main
 from app.auth import login_guard, session_store
 from app.config import settings
 from app.ucam import http as ucam_http
+from app.ucam import login as ucam_login, navigator
 from app.ucam.endpoints import faculty
 from app.ucam.login import login
 
 from .fake_ucam import FakeUcam
+
+CREDENTIALS = {"student_id": "x", "password": "y"}
 
 
 @pytest.fixture
@@ -29,6 +32,8 @@ def ucam(monkeypatch) -> FakeUcam:
 
     monkeypatch.setattr(settings, "per_user_min_interval_seconds", 0.0)
     monkeypatch.setattr(ucam_http, "new_ucam_client", new_fake_client)
+    monkeypatch.setattr(ucam_login, "_prepared", None)
+    monkeypatch.setattr(navigator, "_shortcut_failures", 0)
     faculty._cache.clear()
     login_guard.account_limiter._hits.clear()
     login_guard.address_limiter._hits.clear()
@@ -48,7 +53,7 @@ async def anon():
 @pytest.fixture
 async def api(ucam, anon):
     """A client of our API holding a fresh login; the login's calls are not logged."""
-    r = await anon.post("/auth/login", json={"student_id": "x", "password": "y"})
+    r = await anon.post("/auth/login", json=CREDENTIALS)
     assert r.status_code == 200
     anon.headers["Authorization"] = f"Bearer {r.json()['token']}"
     ucam.reset_log()

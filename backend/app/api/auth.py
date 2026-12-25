@@ -12,7 +12,9 @@ from app.auth import session_store
 from app.auth.deps import BearerToken, CurrentSession
 from app.auth.login_guard import clean_student_id, login_attempt
 from app.auth.rate_limit import client_ip
-from app.ucam.login import login as ucam_login
+from app.schemas.student import HomeSummary
+from app.ucam import head_start, login as ucam_login
+from app.ucam.endpoints import home
 from app.ucam.session import UcamLoginError
 
 router = APIRouter(prefix="/auth", tags=["auth"])
@@ -22,15 +24,26 @@ class LoginRequest(BaseModel):
     # Bounded to limit abuse; never logged.
     student_id: str = Field(min_length=1, max_length=64)
     password: str = Field(min_length=1, max_length=256)
+    # Set when the dashboard is what comes next: the answer then includes its first
+    # part, and the rest is already being read when the app asks for it.
+    preload: bool = False
 
 
 class LoginResponse(BaseModel):
     token: str
     roll: str
+    home: HomeSummary | None = None
 
 
 class MeResponse(BaseModel):
     roll: str
+
+
+@router.post("/prepare", status_code=status.HTTP_204_NO_CONTENT)
+async def prepare() -> Response:
+    """Someone is at the login screen: fetch UCAM's login page already."""
+    await ucam_login.prepare()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/login", response_model=LoginResponse)
@@ -42,11 +55,15 @@ async def login(body: LoginRequest, request: Request) -> LoginResponse:
         raise invalid
     try:
         async with login_attempt(student_id, client_ip(request)):
-            session = await ucam_login(student_id, body.password)
+            session = await ucam_login.login(student_id, body.password)
     except UcamLoginError:
         raise invalid
     token = await session_store.create_session(session)
-    return LoginResponse(token=token, roll=session.roll)
+    if not body.preload:
+        return LoginResponse(token=token, roll=session.roll)
+    head_start.start(session)
+    return LoginResponse(
+        token=token, roll=session.roll, home=await home.get_home(session))
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)

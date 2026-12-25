@@ -145,6 +145,7 @@ class FakeUcam:
             slot("Sunday", "08:30", 79, "Class", "CSE 2217 (A) (Room: 524)"),
             slot("Saturday", "09:51", 50, "Office", "OBE Meeting (Room: 919 B)")]}
         self.balance = "-25"
+        self.rejected_tokens: set[str] = set()  # UCAM answers with the login page
         self.redirects: dict[str, str] = {}  # path -> Location
         self.photo_paths = {PHOTO}
         self.photo = b"\xff\xd8\xff photo"
@@ -175,7 +176,7 @@ class FakeUcam:
             return httpx.Response(self.status[path], text="error", headers=HTML)
         if path == LOGIN:
             return self._login(request)
-        if self.dead:
+        if self.dead or request.url.params.get("mmi") in self.rejected_tokens:
             return httpx.Response(302, headers={"location": LOGIN})
         if path in self.bodies:
             return httpx.Response(200, text=self.bodies[path], headers=HTML)

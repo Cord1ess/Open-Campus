@@ -18,24 +18,16 @@ from .fake_ucam import HOME
     ("notices", 1),
     ("avatar", 1),
     ("exam-routine", 1),
-    ("course-history", 2),
-    ("bill", 2),
-    ("advising", 2),
-    ("marks/trimesters", 2),
+    ("course-history", 1),
+    ("bill", 1),
+    ("advising", 1),
+    ("marks", 1),
     ("faculty", 4),
-    ("marks/details?trimester=261&course=12", 5),
+    ("marks/details?trimester=261&course=12", 4),
 ])
 async def test_first_call_after_login(api, ucam, path, calls):
     await api.get(f"/student/{path}")
     assert ucam.calls == calls
-
-
-@pytest.mark.parametrize("path", ["course-history", "bill", "advising", "marks/trimesters"])
-async def test_second_visit_goes_straight_to_the_page(api, ucam, path):
-    await api.get(f"/student/{path}")
-    ucam.reset_log()
-    await api.get(f"/student/{path}")
-    assert ucam.calls == 1
 
 
 async def test_faculty_is_read_once_for_everyone(api, ucam):
@@ -57,11 +49,10 @@ async def test_app_bootstrap(api, ucam):
 
 async def test_marks_screen(api, ucam):
     ucam.courses["261"] = ["1", "2", "3", "4", "5"]
-    await api.get("/student/marks/trimesters")
-    await api.get("/student/marks/courses?trimester=261")
+    await api.get("/student/marks")
     await asyncio.gather(*(
         api.get(f"/student/marks/course?trimester=261&course={i}") for i in range(1, 6)))
-    assert ucam.calls == 7
+    assert ucam.calls == 6
 
 
 async def test_refreshing_home_is_always_live(api, ucam):

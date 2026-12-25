@@ -82,6 +82,20 @@ async def test_transport_failure_is_transient_and_hides_the_nav_token():
     assert "c0ffee" not in str(e.value)
 
 
+@pytest.mark.parametrize("hang_ups, answered", [(1, True), (2, False)])
+async def test_a_closed_connection_is_tried_once_more(hang_ups, answered):
+    left = [httpx.RemoteProtocolError("closed")] * hang_ups
+
+    def handler(request):
+        if left:
+            raise left.pop()
+        return httpx.Response(200)
+
+    outcome = (await asyncio.gather(
+        ucam_request(_session(handler), "GET", URL), return_exceptions=True))[0]
+    assert isinstance(outcome, httpx.Response if answered else UcamError)
+
+
 async def test_page_method_unwraps_the_envelope():
     session = _answering(json={"d": [{"x": 1}]})
     assert await call_page_method(session, "GetX", {}) == [{"x": 1}]

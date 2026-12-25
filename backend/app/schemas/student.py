@@ -202,6 +202,19 @@ class AdvisingResponse(BaseModel):
 
 # --- Item-wise marks (parsed from ItemWiseDetailsMarksForStudent.aspx) ---
 
+class Option(BaseModel):
+    """An entry of one of UCAM's dropdowns."""
+
+    value: str
+    label: str
+
+
+class MarksOverview(BaseModel):
+    trimesters: list[Option] = []
+    selected: str | None = None     # the trimester `courses` belong to: the latest
+    courses: list[Option] = []
+
+
 class MarkComponent(BaseModel):
     name: str                       # e.g. "Attendance", "Class Tests", "Mid-term Exam"
     obtained: float | None = None

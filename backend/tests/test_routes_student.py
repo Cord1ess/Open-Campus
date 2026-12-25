@@ -74,6 +74,14 @@ HAPPY = {
          "title": "CSE 2217 (A)", "room": "524"},
         {"day": "Sunday", "time": "01:51 PM - 03:11 PM", "kind": "counselling",
          "title": None, "room": "919 (B)"}]},
+    "/student/marks": {
+        "trimesters": [{"value": "261", "label": "Spring 2026"},
+                       {"value": "253", "label": "Fall 2025"}],
+        "selected": "261",
+        "courses": [{"value": "11", "label": "CSE 11: Course 11"},
+                    {"value": "12", "label": "CSE 12: Course 12"},
+                    {"value": "13", "label": "CSE 13: Course 13"}],
+    },
     "/student/marks/trimesters": [
         {"value": "261", "label": "Spring 2026"},
         {"value": "253", "label": "Fall 2025"},

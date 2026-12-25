@@ -10,6 +10,11 @@ visited, which means no menu page is fetched twice.
 Two menu entries can share one hub page and differ in the token alone ("Registration"
 and "Scheduler" do), each listing its own pages. The home page has them both.
 
+A leaf page carries its hub's token, so the pages in _SHORTCUTS are opened without
+visiting their hub first. If UCAM turns such an address down the page is found the long
+way, and after a few times in a row (a wrong token also ends the session) shortcuts are
+no longer tried.
+
 Only hubs are opened. Other pages repeat their hub's links at best, and the links on
 "Trusted Devices" all carry one wrong token, with which UCAM ends the session.
 """
@@ -51,6 +56,18 @@ _HUB_ENDING = "home.aspx"
 # Section of a page -> section of the hub that links to it, where they differ.
 _HUB_SECTION = {
     "student": "registration", "scheduler": "registration", "result": "gradesheetadmin"}
+
+# Page -> the hub it belongs to. Not the weekly routine: its hub's address is in the
+# menu twice, and only the links on it tell which token is the right one.
+_REGISTRATION = "/registration/registrationhome.aspx"
+_SHORTCUTS = {
+    "/bill/studentgeneralbillv2.aspx": "/bill/billhome.aspx",
+    "/registration/preadvising.aspx": _REGISTRATION,
+    "/student/studentcoursehistory.aspx": _REGISTRATION,
+    "/result/itemwisedetailsmarksforstudentv2.aspx": "/gradesheetadmin/gradesheethome.aspx",
+}
+_MAX_SHORTCUT_FAILURES = 3
+_shortcut_failures = 0  # in a row, over all sessions
 
 
 def _path(url: str) -> str:
@@ -114,6 +131,12 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
         if target not in nav.urls and not nav.visited:
             await _visit_home(session)
 
+        if (target not in nav.urls and not nav.shortcut_failed
+                and _shortcut_failures < _MAX_SHORTCUT_FAILURES):
+            if hub := nav.urls.get(_SHORTCUTS.get(target, "")):
+                nav.shortcuts.add(target)
+                nav.urls[target] = urljoin(hub, f"{page_path}?{urlparse(hub).query}")
+
         section = _HUB_SECTION.get(_section(target), _section(target))
         failure: UcamError | None = None
         unreachable = 0
@@ -171,6 +194,26 @@ async def page_url(session: UcamSession, page_path: str) -> str:
 
 async def fetch_page(session: UcamSession, page_path: str) -> str:
     """Fetch a UCAM data page's HTML through its live mmi-tokenized URL."""
+    global _shortcut_failures
+    nav, target = session.nav, page_path.lower()
+    try:
+        html = await _fetch_page(session, page_path)
+    except UcamSessionExpired:
+        if target not in nav.shortcuts:
+            raise
+        # Either the session died or the address was wrong. The long way tells which.
+        _shortcut_failures += 1
+        nav.shortcut_failed = True
+        nav.shortcuts.discard(target)
+        nav.urls.pop(target, None)
+        return await _fetch_page(session, page_path)
+    if target in nav.shortcuts:
+        nav.shortcuts.discard(target)
+        _shortcut_failures = 0
+    return html
+
+
+async def _fetch_page(session: UcamSession, page_path: str) -> str:
     resp = await ucam_request(
         session,
         "GET",

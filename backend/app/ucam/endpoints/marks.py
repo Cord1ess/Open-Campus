@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import logging
 import re
-import time
 
 from pydantic import BaseModel, Field
 from selectolax.parser import HTMLParser
@@ -24,6 +23,8 @@ from app.schemas.student import (
     CourseDetails,
     CourseMarks,
     MarkComponent,
+    MarksOverview,
+    Option,
     Teacher,
 )
 from app.ucam.html import clean, number, room
@@ -43,9 +44,6 @@ _PATH = "/Result/ItemWiseDetailsMarksForStudentV2.aspx"
 _TRIMESTER = "ctl00$MainContainer$ddlAcaCalBatch"
 _COURSE = "ctl00$MainContainer$ddlCourse"
 
-# Marks may be entered at any time, so "none yet" is only remembered briefly.
-_NO_MARKS_TTL_SECONDS = 5 * 60
-
 _ABSENT_FROM_EXAM = 2  # ExamMarkTypeId
 
 # As the page's own script reads them.
@@ -54,10 +52,20 @@ _STATUS = {"P": "present", "R": "present", "A": "absent", "L": "late"}
 _CLOCK_RE = re.compile(r"(\d{1,2}:\d{2})(?::\d{2})?\s*([AP]M)?", re.IGNORECASE)
 
 
-async def fetch_trimester_options(session: UcamSession) -> list[tuple[str, str]]:
-    """[(value, label)] of the trimesters that have a marks view."""
+async def fetch_overview(session: UcamSession) -> MarksOverview:
+    """The trimesters with a marks view, and the courses of the one UCAM opens with."""
     async with session.marks.lock:
-        return select_options(await _open(session), _TRIMESTER)
+        tree = await _open(session)
+        state = session.marks
+        shown = state.form.get(_TRIMESTER, "")
+        return MarksOverview(
+            trimesters=options(select_options(tree, _TRIMESTER)),
+            selected=shown if shown in state.courses else None,
+            courses=options(state.courses.get(shown, [])))
+
+
+def options(pairs: list[tuple[str, str]]) -> list[Option]:
+    return [Option(value=value, label=label) for value, label in pairs]
 
 
 async def fetch_course_options(
@@ -72,20 +80,9 @@ async def fetch_marks_for_course(
     session: UcamSession, trimester: str, course: str
 ) -> CourseMarks | None:
     """One course's marks, or None if it has none entered yet."""
-    state = session.marks
-    async with state.lock:
-        if course in state.marks:
-            return state.marks[course]
-        checked_at = state.no_marks_at.get(course)
-        if checked_at is not None and time.monotonic() - checked_at < _NO_MARKS_TTL_SECONDS:
-            return None
+    async with session.marks.lock:
         label = await _label(session, trimester, course)
-        result = parse_marks(await _lookup(session, "GetStudentCourseData", course), label)
-        if result is None:
-            state.no_marks_at[course] = time.monotonic()
-        else:
-            state.marks[course] = result
-        return result
+    return parse_marks(await _lookup(session, "GetStudentCourseData", course), label)
 
 
 async def fetch_course_details(

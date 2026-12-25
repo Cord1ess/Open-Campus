@@ -2,6 +2,7 @@
 parsed from the server-rendered dashboard page."""
 from __future__ import annotations
 
+import logging
 import re
 import time
 
@@ -10,12 +11,17 @@ from selectolax.parser import HTMLParser
 from app.config import settings
 from app.schemas.student import Advisor, ClassSession, HomeSummary, Term
 from app.ucam.html import MAIN, attr_by_id, number, text_by_id, web_url
+from app.ucam.http import is_ucam_url, with_tls
 from app.ucam.navigator import record_links
 from app.ucam.session import UcamSession, ucam_request
 
 # Login already downloads this page. The first /student/home right after it is
 # answered from that copy; every later one is fetched live.
 _LANDING_MAX_AGE_SECONDS = 30
+
+_MAX_PHOTO_BYTES = 2 * 1024 * 1024
+
+log = logging.getLogger("open_campus.ucam")
 
 
 def read_home(session: UcamSession, html: str) -> HomeSummary:
@@ -48,10 +54,31 @@ async def get_program_id(session: UcamSession) -> int | None:
     return session.program_id
 
 
-async def get_photo_url(session: UcamSession) -> str | None:
-    if session.photo_url is None:
-        await fetch_home(session)
-    return session.photo_url
+async def fetch_photo(session: UcamSession) -> tuple[bytes, str] | None:
+    """The student's profile photo and its media type, or None without one."""
+    url = session.photo_url
+    if not url:
+        return None
+    if not is_ucam_url(with_tls(url)):
+        log.warning("refusing a photo URL outside UCAM")
+        return None
+    photo = await ucam_request(session, "GET", url, max_bytes=_MAX_PHOTO_BYTES)
+    media_type = _image_type(photo.content)
+    return (photo.content, media_type) if media_type else None
+
+
+def _image_type(data: bytes) -> str | None:
+    """The media type by file signature. UCAM's own header isn't trusted: whatever
+    we label an image is served from our origin."""
+    if data.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith((b"GIF87a", b"GIF89a")):
+        return "image/gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return None
 
 
 def _parse_terms(label: str | None) -> list[Term]:

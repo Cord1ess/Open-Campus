@@ -6,9 +6,8 @@ import pytest
 from app.auth import session_store
 from app.ucam import http
 
+from .conftest import CREDENTIALS
 from .fake_ucam import HOME, LOGIN, ROLL
-
-CREDENTIALS = {"student_id": "x", "password": "y"}
 
 
 async def test_login_me_logout(ucam, anon):

@@ -70,7 +70,8 @@ uv pip compile requirements-dev.in --universal --python-version 3.12 --generate-
 
 | Method | Path | Purpose |
 |--------|------|---------|
-| POST | `/auth/login` | UCAM login → our JWT + roll. Password never stored. 5 wrong passwords in 5 minutes block that student ID; 100 block the address, once `OC_TRUSTED_PROXY_HOPS` is set. |
+| POST | `/auth/prepare` | Someone is at the login screen: fetches UCAM's empty login page ahead of time. Used by one login, dropped after 80 s. |
+| POST | `/auth/login` | UCAM login → our JWT + roll. Password never stored. With `"preload": true` it also returns the home data and starts reading the rest of the dashboard. 5 wrong passwords in 5 minutes block that student ID; 100 block the address, once `OC_TRUSTED_PROXY_HOPS` is set. |
 | POST | `/auth/logout` | Drop the in-memory UCAM session. |
 | GET | `/auth/me` | Current student's roll. |
 | GET | `/student/home` | Profile + term + CGPA + balance + advisor + routine. |
@@ -79,7 +80,8 @@ uv pip compile requirements-dev.in --universal --python-version 3.12 --generate-
 | GET | `/student/bill` | Fees, payments, waivers, dues. |
 | GET | `/student/course-history` | All courses, grades, credits. |
 | GET | `/student/advising` | Pre-advising data. |
-| GET | `/student/marks/trimesters` | Trimesters that have item-wise marks. |
+| GET | `/student/marks` | Trimesters that have item-wise marks, and the courses of the latest. |
+| GET | `/student/marks/trimesters` | Only the trimesters (for older apps). |
 | GET | `/student/marks/courses?trimester=` | A trimester's courses. |
 | GET | `/student/marks/course?trimester=&course=` | One course's item-wise marks (`null` if none yet). |
 | GET | `/student/marks/details?trimester=&course=` | One course's rank and class average, attendance dates, class times and teacher. |
@@ -116,7 +118,9 @@ app/
   ucam/
     session.py       a student's UCAM session; ucam_request(), the one paced and
                      expiry-checked path for every authenticated request
-    login.py         the async-postback login
+    login.py         the async-postback login, and its form prepared ahead of time
+    head_start.py    reads the dashboard right after a login; kept in the session for
+                     30 s at most and handed out once
     navigator.py     finds a page's tokenized URL through UCAM's menu
     page_methods.py  JSON PageMethods
     postback.py      WebForms postbacks
@@ -129,7 +133,8 @@ tests/               fake_ucam.py is an in-process portal the route tests run ag
 
 Requests on one session are serialized and spaced by
 `OC_PER_USER_MIN_INTERVAL_SECONDS`, so each extra UCAM call costs the student that
-wait plus UCAM's own answering time. `tests/test_upstream_calls.py` pins how many calls each endpoint makes.
+wait plus UCAM's own answering time. The connection to UCAM stays open for 90 seconds,
+because opening one takes about a second. `tests/test_upstream_calls.py` pins how many calls each endpoint makes.
 
 ## Tests
 
@@ -164,7 +169,10 @@ After deploy, confirm `https://<your-service>.onrender.com/health` returns
 (`--dart-define=OC_API_BASE=…`).
 
 > Free-tier services sleep when idle; the first request after a sleep is slow.
-> The app caches the last view on-device to hide that cold start.
+> The app wakes it as soon as it opens, holds its other requests until it answers, and
+> shows the last view from the device meanwhile. The "Keep backend warm" workflow helps,
+> but GitHub skips most scheduled runs; an uptime monitor calling `/health` every 10
+> minutes is more dependable.
 
 Runs as a single process (sessions + rate-limit are in-memory). For multiple
 instances, move `session_store` and `rate_limit` to Redis.
