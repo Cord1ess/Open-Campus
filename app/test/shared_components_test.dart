@@ -5,7 +5,8 @@ import 'package:open_campus/shared/widgets.dart';
 
 /// Widget tests for the design-system components: they render, respond to
 /// taps, and the theme's contrast guarantees hold.
-Widget _wrap(Widget child, {Size size = const Size(390, 844), ThemeData? theme}) {
+Widget _wrap(Widget child,
+    {Size size = const Size(390, 844), ThemeData? theme}) {
   return MediaQuery(
     data: MediaQueryData(size: size),
     child: MaterialApp(
@@ -17,48 +18,56 @@ Widget _wrap(Widget child, {Size size = const Size(390, 844), ThemeData? theme})
 
 void main() {
   group('AppTheme contrast', () {
-    test('accent ink reads on the light surface (>= 4.5:1)', () {
-      final t = AppTheme.light();
-      final p = t.extension<AppPalette>()!;
-      expect(contrastRatio(p.accentInk, t.colorScheme.surface),
-          greaterThanOrEqualTo(4.5));
-      expect(contrastRatio(p.infoInk, t.colorScheme.surface),
-          greaterThanOrEqualTo(4.5));
-      expect(contrastRatio(p.successInk, t.colorScheme.surface),
-          greaterThanOrEqualTo(4.5));
-      expect(contrastRatio(p.warningInk, t.colorScheme.surface),
-          greaterThanOrEqualTo(4.5));
-      expect(contrastRatio(p.dangerInk, t.colorScheme.surface),
-          greaterThanOrEqualTo(4.5));
-    });
+    const seeds = [
+      AppColors.seed,
+      Color(0xFF05BADD),
+      Color(0xFFE8A100),
+      Color(0xFF7C3AED),
+      Color(0xFF546A7B),
+    ];
+    for (final seed in seeds) {
+      for (final (name, theme) in [
+        ('light', AppTheme.light(seed: seed)),
+        ('dark', AppTheme.dark(seed: seed)),
+        ('black', AppTheme.dark(seed: seed, black: true)),
+      ]) {
+        test('text is readable in $name with $seed', () {
+          final p = theme.extension<AppPalette>()!;
+          final s = theme.colorScheme;
+          void readable(Color text, Color on, String reason) =>
+              expect(contrastRatio(text, on), greaterThanOrEqualTo(4.5),
+                  reason: reason);
 
-    test('accent ink reads on dark and black surfaces', () {
-      for (final t in [AppTheme.dark(), AppTheme.dark(black: true)]) {
-        final p = t.extension<AppPalette>()!;
-        expect(contrastRatio(p.accentInk, t.colorScheme.surface),
-            greaterThanOrEqualTo(4.5));
-        expect(contrastRatio(p.infoInk, t.colorScheme.surface),
-            greaterThanOrEqualTo(4.5));
+          for (final (name, c) in [
+            for (final t in StatusTone.values) (t.name, p.tone(t)),
+            for (final (i, c) in p.courses.indexed) ('course $i', c),
+          ]) {
+            readable(c.onContainer, c.container, '$name in a badge');
+            readable(c.onCard, c.card, '$name on a card');
+            readable(c.ink, s.surface, '$name as text');
+          }
+          readable(s.onPrimary, s.primary, 'button');
+          readable(s.onSurface, p.canvas, 'page');
+          readable(s.onSurfaceVariant, s.surfaceContainerHigh, 'quiet text');
+          readable(s.onSecondaryContainer, s.secondaryContainer, 'selected');
+          readable(s.onInverseSurface, s.inverseSurface, 'tab');
+          readable(s.inversePrimary, s.inverseSurface, 'snack bar action');
+        });
       }
-    });
+    }
 
-    test('text on the accent fill is readable for every seed', () {
-      const seeds = [
-        AppColors.customSeed,
-        Color(0xFF05BADD),
-        Color(0xFFE8A100),
-        Color(0xFF7C3AED),
-        Color(0xFF546A7B),
-      ];
-      for (final s in seeds) {
-        final t = AppTheme.light(seed: s);
-        expect(contrastRatio(t.colorScheme.onPrimary, t.colorScheme.primary),
-            greaterThanOrEqualTo(4.5),
-            reason: 'seed $s');
-        final p = t.extension<AppPalette>()!;
-        expect(contrastRatio(p.accentInk, t.colorScheme.surface),
-            greaterThanOrEqualTo(4.5),
-            reason: 'ink for seed $s');
+    test('nothing in the dark is filled with a dimmed warm colour', () {
+      final t = AppTheme.dark();
+      final p = t.extension<AppPalette>()!;
+      double saturation(Color c) => HSLColor.fromColor(c).saturation;
+      for (final c in [
+        for (final tone in StatusTone.values) p.tone(tone).card,
+        for (final c in p.courses) c.card,
+        t.colorScheme.surface,
+        t.colorScheme.secondaryContainer,
+        p.canvas,
+      ]) {
+        expect(saturation(c), lessThan(0.06), reason: '$c looks brown');
       }
     });
 
@@ -66,18 +75,7 @@ void main() {
       final t = AppTheme.light();
       expect(t.textTheme.bodyMedium?.fontFamily, 'Google Sans Flex');
       expect(t.textTheme.bodyMedium?.letterSpacing, 0);
-      expect(t.textTheme.headlineMedium?.fontWeight, FontWeight.w700);
-    });
-
-    test('text on every pastel container is readable (>= 4.5:1)', () {
-      for (final t in [AppTheme.light(), AppTheme.dark()]) {
-        final p = t.extension<AppPalette>()!;
-        for (final h in Hue.values) {
-          expect(contrastRatio(p.onContainer, p.container(h)),
-              greaterThanOrEqualTo(4.5),
-              reason: '$h');
-        }
-      }
+      expect(t.textTheme.headlineMedium?.fontWeight, FontWeight.w600);
     });
   });
 
@@ -100,7 +98,8 @@ void main() {
       expect(find.byType(FilledButton), findsNothing);
     });
 
-    testWidgets('FreshnessLine hides when live and shows saved copy when cached',
+    testWidgets(
+        'FreshnessLine hides when live and shows saved copy when cached',
         (tester) async {
       await tester.pumpWidget(_wrap(const FreshnessLine(live: true)));
       expect(find.byType(Icon), findsNothing);
@@ -143,7 +142,7 @@ void main() {
         title: 'Group',
         children: [
           ListRow(
-            icon: AppIcons.results,
+            leading: const Icon(AppIcons.results),
             title: 'Results',
             subtitle: 'GPA and CGPA',
             value: '3.80',
@@ -166,6 +165,9 @@ void main() {
   group('StatStrip', () {
     testWidgets('wraps to two columns on a phone with four items',
         (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
       await tester.pumpWidget(_wrap(const StatStrip(items: [
         StatBlock(label: 'A', value: '1'),
         StatBlock(label: 'B', value: '2'),
@@ -197,23 +199,9 @@ void main() {
     });
   });
 
-  group('SimpleTable', () {
-    testWidgets('renders header and rows', (tester) async {
-      await tester.pumpWidget(_wrap(const SimpleTable(
-        columns: ['Term', 'GPA', 'CGPA'],
-        rows: [
-          ['Spring 2026', '3.75', '3.60'],
-          ['Fall 2025', '3.50', '3.55'],
-        ],
-      )));
-      expect(find.text('Term'), findsOneWidget);
-      expect(find.text('3.75'), findsOneWidget);
-      expect(find.text('Fall 2025'), findsOneWidget);
-    });
-  });
-
   group('PageScaffold', () {
-    testWidgets('centres content on a desktop width and keeps gutters on phones',
+    testWidgets(
+        'centres content on a desktop width and keeps gutters on phones',
         (tester) async {
       Future<double> leftOf(Size size) async {
         tester.view.physicalSize = size;
@@ -233,18 +221,6 @@ void main() {
       expect(phone, Spacing.lg);
       final desktop = await leftOf(const Size(1600, 900));
       expect(desktop, (1600 - Breakpoints.contentMaxWidth) / 2);
-    });
-  });
-
-  group('StatusBadge', () {
-    testWidgets('renders dark text on the tone container', (tester) async {
-      await tester.pumpWidget(
-          _wrap(const StatusBadge('Due', tone: StatusTone.warning)));
-      final text = tester.widget<Text>(find.text('Due'));
-      final p = AppTheme.light().extension<AppPalette>()!;
-      expect(text.style?.color, p.onContainer);
-      expect(contrastRatio(p.onContainer, p.container(Hue.lemon)),
-          greaterThanOrEqualTo(4.5));
     });
   });
 }

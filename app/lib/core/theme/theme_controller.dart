@@ -26,17 +26,13 @@ class ThemePrefs {
   bool get isBlack => mode == AppThemeMode.black;
 }
 
-/// Source colors the user can pick. The first, [custom], is the dual-accent
-/// brand theme (orange + blue) and the default. Every other entry renders the
-/// SAME clean system (neutral surfaces, white cards) but with two shades of the
-/// one picked hue as the accents — fully automatic.
+/// Source colors the user can pick. The first is the brand's orange and blue;
+/// any other one gets its companion colour from the theme.
 class SeedSwatches {
-  /// The Custom (default) seed — orange+blue brand scheme. Equals
-  /// AppColors.customSeed so the theme builder applies the dual accents.
-  static const custom = Color(0xFFFF8007);
+  static const custom = AppColors.seed;
 
   static const all = <(String, Color)>[
-    ('Custom', custom), // orange + blue dual-accent brand theme
+    ('Open Campus', custom),
     ('Sky', Color(0xFF05BADD)),
     ('Amber', Color(0xFFE8A100)),
     ('Coral', Color(0xFFF4511E)),

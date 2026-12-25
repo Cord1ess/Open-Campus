@@ -1,24 +1,12 @@
 import 'package:flutter/material.dart';
 
-/// Open Campus design tokens — a Material 3 Expressive interpretation.
-///
-/// The look: a soft off-white canvas, white rounded cards, and bold pastel
-/// COLOUR CONTAINERS (lavender, peach, sky, mint, pink, lemon) that carry the
-/// main takeaway of each screen, with near-black "ink" for text, the selected
-/// navigation item and primary chips. The brand orange and blue from the logo
-/// drive the accent fill and the peach/sky containers.
+/// Brand colours, from the logo.
 class AppColors {
-  /// Brand orange (from the logo). The default accent fill.
   static const orange = Color(0xFFFF8007);
-
-  /// Brand blue (from the logo).
   static const blue = Color(0xFF05BADD);
 
-  /// Sentinel seed meaning "the brand orange + blue scheme".
-  static const customSeed = Color(0xFFFF8007);
-
-  /// Default seed.
-  static const seed = customSeed;
+  /// The default seed: orange leads and blue stands for other people.
+  static const seed = orange;
 }
 
 /// 4-pt spacing scale.
@@ -32,25 +20,36 @@ class Spacing {
   static const xxl = 32.0;
 }
 
-/// Expressive shape scale. Small controls use [sm]; tiles and inner blocks use
-/// [md]; cards use [lg]; hero containers use [xl]. Buttons, chips and the
-/// navigation bar are fully rounded ([full]).
+/// Material 3 corner scale. Where two pieces of one group meet they use [xs];
+/// the outside of a group and single cards use [lg]; the one focal block of a
+/// screen uses [xl]. A larger radius never sits inside a smaller one.
 class Radii {
-  static const xs = 8.0;
-  static const sm = 12.0;
-  static const md = 20.0;
-  static const lg = 28.0;
-  static const xl = 32.0;
+  static const xs = 4.0;
+  static const sm = 8.0;
+  static const md = 12.0;
+  static const lg = 20.0;
+  static const xl = 28.0;
   static const full = 999.0;
 }
 
-/// Motion durations (functional: selection, expand/collapse, theme change).
+/// Gap between the pieces of one group (list items, buttons, figures).
+const groupGap = 2.0;
+
+/// The motion scheme of Material 3 Expressive, as Google publishes it for
+/// platforms without springs. *Spatial* curves move, resize and reshape, and
+/// overshoot a little; *effects* curves change colour and opacity and don't.
 class Motion {
-  static const emphasized = Curves.easeOutCubic;
-  static const emphasizedDecelerate = Cubic(0.05, 0.7, 0.1, 1.0);
-  static const fast = Duration(milliseconds: 180);
-  static const medium = Duration(milliseconds: 300);
-  static const slow = Duration(milliseconds: 450);
+  static const spatialFast = Cubic(0.42, 1.67, 0.21, 0.90);
+  static const spatialFastTime = Duration(milliseconds: 350);
+  static const spatial = Cubic(0.38, 1.21, 0.22, 1.00);
+  static const spatialTime = Duration(milliseconds: 500);
+
+  static const effects = Cubic(0.34, 0.80, 0.34, 1.00);
+  static const effectsFastTime = Duration(milliseconds: 150);
+  static const effectsTime = Duration(milliseconds: 200);
+
+  /// For sizes that push other content around, where a bounce would shake it.
+  static const settle = Cubic(0.05, 0.7, 0.1, 1.0);
 }
 
 /// Tabular figures for numbers that should align in columns.

@@ -283,3 +283,28 @@ class BillData {
         paymentMethods: readList(j['payment_methods'], PaymentMethod.fromJson),
       );
 }
+
+/// What a list of bill rows adds up to. Waivers count as such whether they are
+/// on a charge or on a line of their own.
+class BillSums {
+  BillSums(List<BillItem> items) {
+    for (final i in items) {
+      switch (i.kind) {
+        case BillKind.charge:
+          billed += i.amount ?? 0;
+          waived += i.waiver;
+        case BillKind.payment:
+          paid += (i.payment ?? 0).abs();
+        case BillKind.adjustment:
+          waived += i.waiver;
+      }
+    }
+  }
+
+  double billed = 0;
+  double waived = 0;
+  double paid = 0;
+
+  /// Still to be paid; negative when there was more paid than billed.
+  double get net => billed - waived - paid;
+}

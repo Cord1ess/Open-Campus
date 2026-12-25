@@ -37,7 +37,7 @@ class _ExpressiveLoaderState extends State<ExpressiveLoader>
 
   @override
   Widget build(BuildContext context) {
-    final color = widget.color ?? context.palette.accent;
+    final color = widget.color ?? context.scheme.primary;
     return Semantics(
       label: 'Loading',
       child: RepaintBoundary(
@@ -121,7 +121,7 @@ class EmptyState extends StatelessWidget {
   final VoidCallback? onAction;
   final IconData? actionIcon;
   final bool compact;
-  final Hue hue;
+  final StatusTone tone;
   const EmptyState({
     super.key,
     this.icon = AppIcons.empty,
@@ -131,7 +131,7 @@ class EmptyState extends StatelessWidget {
     this.onAction,
     this.actionIcon,
     this.compact = false,
-    this.hue = Hue.lavender,
+    this.tone = StatusTone.accent,
   });
 
   @override
@@ -146,9 +146,7 @@ class EmptyState extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               ShapeIcon(icon,
-                  hue: hue,
-                  shape: ExpressiveShapeKind.cookie,
-                  size: compact ? 52 : 72),
+                  tone: tone, size: compact ? 56 : 80),
               SizedBox(height: compact ? Spacing.md : Spacing.lg),
               Text(title,
                   textAlign: TextAlign.center,
@@ -160,22 +158,11 @@ class EmptyState extends StatelessWidget {
               ],
               if (onAction != null) ...[
                 const SizedBox(height: Spacing.lg),
-                actionIcon != null
-                    ? FilledButton.icon(
-                        style: FilledButton.styleFrom(
-                            backgroundColor: context.palette.ink,
-                            foregroundColor: context.palette.onInk),
-                        onPressed: onAction,
-                        icon: Icon(actionIcon, size: 18),
-                        label: Text(actionLabel ?? 'Retry'),
-                      )
-                    : FilledButton(
-                        style: FilledButton.styleFrom(
-                            backgroundColor: context.palette.ink,
-                            foregroundColor: context.palette.onInk),
-                        onPressed: onAction,
-                        child: Text(actionLabel ?? 'Retry'),
-                      ),
+                FilledButton.tonalIcon(
+                  onPressed: onAction,
+                  icon: actionIcon == null ? null : Icon(actionIcon, size: 18),
+                  label: Text(actionLabel ?? 'Retry'),
+                ),
               ],
             ],
           ),
@@ -208,7 +195,7 @@ class ErrorState extends StatelessWidget {
         actionIcon: AppIcons.refresh,
         onAction: onRetry,
         compact: compact,
-        hue: Hue.rose,
+        tone: StatusTone.neutral,
       );
 }
 
@@ -239,12 +226,12 @@ class FreshnessLine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (live && error == null) return const SizedBox.shrink();
-    final p = context.palette;
-    final tone = error != null ? StatusTone.warning : StatusTone.neutral;
-    final ink = p.inkFor(tone, context.scheme);
+    final ink = context.palette
+        .tone(error != null ? StatusTone.warning : StatusTone.neutral)
+        .ink;
     final when = at != null ? ' · updated ${ago(at!)}' : '';
     final text = error != null
-        ? 'Couldn’t refresh — showing saved copy$when'
+        ? 'Couldn’t refresh — showing a saved copy$when'
         : 'Saved copy$when';
     return Padding(
       padding: const EdgeInsets.only(bottom: Spacing.md),

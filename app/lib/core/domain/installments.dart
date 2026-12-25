@@ -1,7 +1,7 @@
 // UIU installment payment logic. See memory: uiu-grading-finance-rules.
 //
 // NOTE: this is the OFFICIAL UIU 40/70/100 cumulative-threshold plan, shown on
-// the live Balance & Dues page (bill_page.dart) for a registered fee. It is
+// the Finance page for a registered fee. It is
 // DELIBERATELY DIFFERENT from tuition.dart's installment split (40% then the
 // remainder halved), which is a faithful port of the reference *manual*
 // calculator. Do not "reconcile" the two — they model different things.
@@ -13,23 +13,19 @@
 // 252-and-onward students also pay ৳20,000 at registration (counts toward the
 // total). Transport/Gym fees (if any) are paid in full by the 1st date.
 //
-// Dates come from the academic calendar (not captured yet) — scaffolded.
+// Their dates come from the academic calendar.
 
 class Installment {
   final int number; // 1, 2, 3
   final double cumulativePercent; // 40 / 70 / 100
   final double cumulativeAmount; // total that must be paid by this point
   final double thisInstallment; // incremental amount for this installment
-  final double fineIfLate; // ৳500
-  final String? dateLabel; // null until calendar wired
 
   const Installment({
     required this.number,
     required this.cumulativePercent,
     required this.cumulativeAmount,
     required this.thisInstallment,
-    required this.fineIfLate,
-    this.dateLabel,
   });
 }
 
@@ -66,7 +62,6 @@ const double _reg252 = 20000;
 InstallmentPlan buildInstallmentPlan(
   double tuitionTrimesterFee, {
   bool is252OrLater = true,
-  List<String?> dateLabels = const [null, null, null],
 }) {
   const percents = [40.0, 70.0, 100.0];
   final reg = is252OrLater ? _reg252 : 0.0;
@@ -83,8 +78,6 @@ InstallmentPlan buildInstallmentPlan(
       cumulativePercent: percents[i],
       cumulativeAmount: cumAmount,
       thisInstallment: thisAmt,
-      fineIfLate: _fine,
-      dateLabel: i < dateLabels.length ? dateLabels[i] : null,
     ));
     prevCumulative = cumAmount > prevCumulative ? cumAmount : prevCumulative;
   }

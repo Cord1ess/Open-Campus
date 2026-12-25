@@ -1,11 +1,4 @@
-import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../../core/domain/clock.dart';
-import '../../core/theme/app_theme.dart';
-import '../../shared/countdown_pill.dart';
-import '../../shared/widgets.dart';
-import '../common/course_names.dart';
 import '../dashboard/home_model.dart';
 import 'routine_schedule.dart';
 
@@ -48,84 +41,5 @@ class ClassNow {
     return next == null
         ? null
         : ClassNow(next.session, live: false, target: next.start);
-  }
-}
-
-/// The text of a "next class" card: when it is, the course, and a countdown.
-/// Moves on by itself when a class starts or ends.
-class NextClassInfo extends ConsumerWidget {
-  final List<ClassSession> routine;
-
-  /// Shown when no class is coming up.
-  final String emptyKicker;
-  final String emptyTitle;
-  const NextClassInfo({
-    super.key,
-    required this.routine,
-    required this.emptyKicker,
-    required this.emptyTitle,
-  });
-
-  static String _kicker(ClassNow lead, DateTime now) {
-    if (lead.live) return 'In class now';
-    final day = switch (daysBetween(now, lead.target)) {
-      final d && (0 || 1) => relativeDay(d),
-      _ => weekdayName(lead.target),
-    };
-    return 'Next class · $day';
-  }
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final p = context.palette;
-    final now = ref.watch(minuteProvider);
-    final lead = ClassNow.of(routine, now);
-    final session = lead?.session;
-    final titleStyle =
-        context.text.headlineSmall?.copyWith(color: p.onContainer);
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (lead != null && lead.live) ...[
-              LiveDot(color: p.onContainer, size: 7),
-              const SizedBox(width: 2),
-            ],
-            Flexible(
-              child: Text(lead == null ? emptyKicker : _kicker(lead, now),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: context.text.labelLarge
-                      ?.copyWith(color: p.onContainer.withValues(alpha: 0.75))),
-            ),
-          ],
-        ),
-        const SizedBox(height: Spacing.sm),
-        if (session != null)
-          CourseName(
-            code: session.courseCode,
-            extra: [sessionTime(session), sessionSection(session)]
-                .nonNulls
-                .join(' · '),
-            color: p.onContainer,
-            titleStyle: titleStyle,
-            codeStyle: context.text.bodyMedium,
-          )
-        else
-          Text(emptyTitle,
-              maxLines: 2, overflow: TextOverflow.ellipsis, style: titleStyle),
-        if (lead != null) ...[
-          const SizedBox(height: Spacing.lg),
-          CountdownPill(
-            label: lead.live ? 'Ends in' : 'Starts in',
-            target: lead.target,
-          ),
-        ],
-      ],
-    );
   }
 }

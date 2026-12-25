@@ -8,8 +8,14 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_campus/features/shell/app_shell.dart';
+import 'package:open_campus/features/academics/marks_model.dart';
+import 'package:open_campus/features/dashboard/dashboard_controller.dart';
+import 'package:open_campus/features/dashboard/home_model.dart';
+import 'package:open_campus/features/dashboard/models.dart';
+import 'package:open_campus/features/faculty/faculty_model.dart';
+import 'package:open_campus/shared/now.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -25,14 +31,13 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   Future<void> shot(WidgetTester tester, String name, Widget page, Size size,
-      {bool dark = false, String? tab}) async {
+      {bool dark = false, String? tap}) async {
     final key = GlobalKey();
     await pumpPage(tester, RepaintBoundary(key: key, child: page),
-        size: size, dark: dark);
-    await settle(tester);
-    if (tab != null) {
-      await tester.tap(find.byTooltip(tab).first);
-      await settle(tester, 30);
+        size: size, dark: dark, overrides: _showcase());
+    if (tap != null && find.text(tap).evaluate().isNotEmpty) {
+      await tester.tap(find.text(tap).first);
+      await settle(tester);
     }
     final boundary =
         key.currentContext!.findRenderObject()! as RenderRepaintBoundary;
@@ -44,19 +49,148 @@ void main() {
     });
   }
 
-  for (final MapEntry(key: name, value: page) in pages.entries) {
+  for (final (name, page, tap) in [
+    for (final e in pages.entries) (e.key, e.value, null),
+    ('finance history', pages['finance']!, 'History'),
+    ('planner calendar', pages['planned week']!, 'Calendar'),
+  ]) {
     testWidgets('capture $name', (tester) async {
-      await shot(tester, '${name}_phone', page(), _phone);
-      await shot(tester, '${name}_phone_dark', page(), _phone, dark: true);
-      await shot(tester, '${name}_desktop', page(), _desktop);
-    });
-  }
-  for (final tab in ['Academics', 'Finance', 'Services']) {
-    testWidgets('capture tab $tab', (tester) async {
-      final name = tab.toLowerCase();
-      await shot(tester, '${name}_phone', const AppShell(), _phone, tab: tab);
-      await shot(tester, '${name}_desktop', const AppShell(), _desktop,
-          tab: tab);
+      await shot(tester, '${name}_phone', page(), _phone, tap: tap);
+      await shot(tester, '${name}_phone_dark', page(), _phone,
+          dark: true, tap: tap);
+      await shot(tester, '${name}_desktop', page(), _desktop, tap: tap);
+      await shot(tester, '${name}_desktop_dark', page(), _desktop,
+          dark: true, tap: tap);
     });
   }
 }
+
+/// A week as a student has it, on a Tuesday morning during a class.
+List<Override> _showcase() => [
+      clockProvider.overrideWithValue(() => DateTime(2026, 12, 22, 9, 5)),
+      homeProvider.overrideWith((ref) => FixedResource(ref, _student)),
+      attendanceProvider.overrideWith((ref) => FixedResource(ref, _classes)),
+      marksOverviewProvider.overrideWith((ref) async => const MarksOverview(
+            selected: '263',
+            trimesters: [
+              TrimesterOption(value: '263', label: '[263] Fall 2026')
+            ],
+          )),
+      markCoursesProvider.overrideWith((ref, _) async => [
+            for (final (code, title, section, _, _, _) in _courses)
+              TrimesterOption(value: code, label: '$code: $title ($section)'),
+          ]),
+      facultyWeekProvider.overrideWith((ref, _) async => FacultyWeek.fromJson({
+            'slots': [
+              for (final (day, time, kind, title) in const [
+                ('Saturday', '09:51 AM - 11:10 AM', 'class', 'CSE 4165 (A)'),
+                ('Saturday', '11:20 AM - 12:40 PM', 'counselling', null),
+                ('Sunday', '08:30 AM - 09:50 AM', 'counselling', null),
+                ('Sunday', '02:00 PM - 03:20 PM', 'class', 'CSE 2217 (C)'),
+                ('Tuesday', '09:51 AM - 11:10 AM', 'class', 'CSE 4165 (A)'),
+                ('Tuesday', '01:00 PM - 02:20 PM', 'counselling', null),
+                (
+                  'Tuesday',
+                  '02:30 PM - 04:00 PM',
+                  'office',
+                  'Department meeting'
+                ),
+                ('Wednesday', '02:00 PM - 03:20 PM', 'class', 'CSE 2217 (C)'),
+              ])
+                {
+                  'day': day,
+                  'time': time,
+                  'kind': kind,
+                  'title': title,
+                  'room': '919 (B)',
+                },
+            ],
+          })),
+    ];
+
+const _courses = [
+  (
+    'CSE 3421',
+    'Software Engineering',
+    'A',
+    ['Saturday', 'Tuesday'],
+    '08:30 AM',
+    '09:50 AM'
+  ),
+  (
+    'CSE 3411',
+    'System Analysis and Design',
+    'C',
+    ['Saturday', 'Tuesday'],
+    '11:11 AM',
+    '12:30 PM'
+  ),
+  (
+    'EEE 2113',
+    'Electrical Circuits',
+    'B',
+    ['Sunday', 'Wednesday'],
+    '09:51 AM',
+    '11:10 AM'
+  ),
+  (
+    'CSE 3422',
+    'Software Engineering Laboratory',
+    'A',
+    ['Wednesday'],
+    '02:00 PM',
+    '04:30 PM'
+  ),
+  (
+    'MATH 2205',
+    'Probability and Statistics',
+    'D',
+    ['Sunday', 'Wednesday'],
+    '12:31 PM',
+    '01:50 PM'
+  ),
+];
+
+final _student = HomeSummary.fromJson({
+  'name': 'Test Student',
+  'roll': '011221234',
+  'dob': '1 Jan 2003',
+  'blood_group': 'O+',
+  'phone': '01700000000',
+  'current_term': {'code': '263', 'name': 'Fall 2026'},
+  'cgpa': 3.67,
+  'completed_credits': 96,
+  'current_balance': 12500,
+  'advisor': {
+    'name': 'Dr. Advisor Name',
+    'initial': 'ADN',
+    'room': '0421',
+    'email': 'advisor@example.edu',
+    'phone': '01800000000',
+  },
+  'routine': [
+    for (final (code, title, section, days, start, end) in _courses)
+      for (final day in days)
+        {
+          'day': day,
+          'course_code': '$code $title',
+          'section': section,
+          'start': start,
+          'end': end,
+        },
+  ],
+});
+
+final _classes = AttendanceData.fromJson({
+  'courses': [
+    for (final (i, (code, title, section, _, _, _)) in _courses.indexed)
+      {
+        'course_code': code,
+        'title': title,
+        'section': section,
+        'absent': const [1, 0, 5, 2, 3][i],
+        'present': 18 - const [1, 0, 5, 2, 3][i],
+        'total_held': 18,
+      },
+  ],
+});

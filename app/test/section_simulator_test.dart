@@ -27,12 +27,16 @@ CatalogCourse course(String code, List<CatalogSection> secs) =>
 void main() {
   group('ScheduleSlot conflict', () {
     test('same day overlapping intervals conflict', () {
-      expect(slot('Saturday', '08:30', '09:50')
-          .conflictsWith(slot('Saturday', '09:00', '10:20')), isTrue);
+      expect(
+          slot('Saturday', '08:30', '09:50')
+              .conflictsWith(slot('Saturday', '09:00', '10:20')),
+          isTrue);
     });
     test('same day back-to-back (half-open) do NOT conflict', () {
-      expect(slot('Saturday', '08:30', '09:50')
-          .conflictsWith(slot('Saturday', '09:50', '11:10')), isFalse);
+      expect(
+          slot('Saturday', '08:30', '09:50')
+              .conflictsWith(slot('Saturday', '09:50', '11:10')),
+          isFalse);
     });
   });
 
@@ -99,8 +103,7 @@ void main() {
     });
   });
 
-  group('Engine: faculty preference ranking', () {
-  });
+  group('Engine: faculty preference ranking', () {});
 
   group('Engine: never emits a clash when a clean combo exists', () {
     test('theory (Sat+Tue) that would clash with a lab is avoided', () {
@@ -165,27 +168,36 @@ void main() {
   });
 
   group('Engine: best-partial when no perfect combo', () {
-    test('reports sacrifice when preferred faculty is unavailable conflict-free',
+    test(
+        'reports sacrifice when preferred faculty is unavailable conflict-free',
         () {
       // Two courses. The ONLY way to be conflict-free forces course2 off its
       // preferred faculty.
       final c1 = course('C1', [
-        sec('A', 'F1', sched: [slot('Saturday', '08:30', '09:50'),
-          slot('Tuesday', '08:30', '09:50')]),
+        sec('A', 'F1', sched: [
+          slot('Saturday', '08:30', '09:50'),
+          slot('Tuesday', '08:30', '09:50')
+        ]),
       ]);
       final c2 = course('C2', [
         // preferred faculty PREF but clashes with c1.A
-        sec('A', 'PREF', sched: [slot('Saturday', '08:30', '09:50'),
-          slot('Tuesday', '08:30', '09:50')]),
+        sec('A', 'PREF', sched: [
+          slot('Saturday', '08:30', '09:50'),
+          slot('Tuesday', '08:30', '09:50')
+        ]),
         // non-preferred faculty OTHER but conflict-free
-        sec('B', 'OTHER', sched: [slot('Sunday', '08:30', '09:50'),
-          slot('Wednesday', '08:30', '09:50')]),
+        sec('B', 'OTHER', sched: [
+          slot('Sunday', '08:30', '09:50'),
+          slot('Wednesday', '08:30', '09:50')
+        ]),
       ]);
       final engine = SimulatorEngine(
         wanted: [
           CoursePreference(formalCode: 'C1', course: c1),
           CoursePreference(
-              formalCode: 'C2', course: c2, preferredFacultyCodes: const ['PREF']),
+              formalCode: 'C2',
+              course: c2,
+              preferredFacultyCodes: const ['PREF']),
         ],
         prefs: const SimulatorPreferences(),
       );
@@ -202,10 +214,14 @@ void main() {
   group('Engine: avoid blocks and time window', () {
     test('never picks a section inside a hard avoid block', () {
       final c = course('C1', [
-        sec('A', 'X', sched: [slot('Saturday', '08:30', '09:50'),
-          slot('Tuesday', '08:30', '09:50')]),
-        sec('B', 'Y', sched: [slot('Sunday', '14:00', '15:20'),
-          slot('Wednesday', '14:00', '15:20')]),
+        sec('A', 'X', sched: [
+          slot('Saturday', '08:30', '09:50'),
+          slot('Tuesday', '08:30', '09:50')
+        ]),
+        sec('B', 'Y', sched: [
+          slot('Sunday', '14:00', '15:20'),
+          slot('Wednesday', '14:00', '15:20')
+        ]),
       ]);
       // Block all of Saturday morning -> section A becomes unusable.
       final engine = SimulatorEngine(
@@ -220,10 +236,14 @@ void main() {
 
     test('penalizes sections outside the preferred time window', () {
       final c = course('C1', [
-        sec('early', 'X', sched: [slot('Saturday', '08:30', '09:50'),
-          slot('Tuesday', '08:30', '09:50')]),
-        sec('late', 'Y', sched: [slot('Saturday', '11:11', '12:30'),
-          slot('Tuesday', '11:11', '12:30')]),
+        sec('early', 'X', sched: [
+          slot('Saturday', '08:30', '09:50'),
+          slot('Tuesday', '08:30', '09:50')
+        ]),
+        sec('late', 'Y', sched: [
+          slot('Saturday', '11:11', '12:30'),
+          slot('Tuesday', '11:11', '12:30')
+        ]),
       ]);
       // Prefer classes starting 09:00 or later -> 'early' violates.
       final engine = SimulatorEngine(
@@ -261,7 +281,8 @@ void main() {
   });
 
   group('Time parsing safety', () {
-    test('unparseable time on the same day is treated as a CLASH (fail-safe)', () {
+    test('unparseable time on the same day is treated as a CLASH (fail-safe)',
+        () {
       // A section with a broken time must NOT be silently scheduled on top of
       // another and called "conflict-free".
       final good = slot('Saturday', '08:30', '09:50');
@@ -282,21 +303,30 @@ void main() {
   });
 
   group('Engine: deep conflict-free find + dedup', () {
-    test('finds a conflict-free schedule even when cheap sections all clash', () {
+    test('finds a conflict-free schedule even when cheap sections all clash',
+        () {
       // Two courses whose FIRST (cheapest) sections clash; the only clean combo
       // needs the later sections. The engine must find it, not fall back to a
       // clash.
       final a = course('A', [
-        sec('1', 'X', sched: [slot('Saturday', '08:30', '09:50'),
-          slot('Tuesday', '08:30', '09:50')]),
-        sec('2', 'X', sched: [slot('Sunday', '08:30', '09:50'),
-          slot('Wednesday', '08:30', '09:50')]),
+        sec('1', 'X', sched: [
+          slot('Saturday', '08:30', '09:50'),
+          slot('Tuesday', '08:30', '09:50')
+        ]),
+        sec('2', 'X', sched: [
+          slot('Sunday', '08:30', '09:50'),
+          slot('Wednesday', '08:30', '09:50')
+        ]),
       ]);
       final b = course('B', [
-        sec('1', 'Y', sched: [slot('Saturday', '08:30', '09:50'),
-          slot('Tuesday', '08:30', '09:50')]), // clashes with A.1
-        sec('2', 'Y', sched: [slot('Saturday', '11:11', '12:30'),
-          slot('Tuesday', '11:11', '12:30')]), // clean vs A.1
+        sec('1', 'Y', sched: [
+          slot('Saturday', '08:30', '09:50'),
+          slot('Tuesday', '08:30', '09:50')
+        ]), // clashes with A.1
+        sec('2', 'Y', sched: [
+          slot('Saturday', '11:11', '12:30'),
+          slot('Tuesday', '11:11', '12:30')
+        ]), // clean vs A.1
       ]);
       final engine = SimulatorEngine(
         wanted: [
@@ -314,14 +344,20 @@ void main() {
       // Two sections of B with the SAME schedule but different letters → picking
       // either yields an identical calendar; only ONE should appear.
       final a = course('A', [
-        sec('1', 'X', sched: [slot('Saturday', '08:30', '09:50'),
-          slot('Tuesday', '08:30', '09:50')]),
+        sec('1', 'X', sched: [
+          slot('Saturday', '08:30', '09:50'),
+          slot('Tuesday', '08:30', '09:50')
+        ]),
       ]);
       final b = course('B', [
-        sec('1', 'Y', sched: [slot('Sunday', '08:30', '09:50'),
-          slot('Wednesday', '08:30', '09:50')]),
-        sec('2', 'Z', sched: [slot('Sunday', '08:30', '09:50'),
-          slot('Wednesday', '08:30', '09:50')]), // identical schedule to B.1
+        sec('1', 'Y', sched: [
+          slot('Sunday', '08:30', '09:50'),
+          slot('Wednesday', '08:30', '09:50')
+        ]),
+        sec('2', 'Z', sched: [
+          slot('Sunday', '08:30', '09:50'),
+          slot('Wednesday', '08:30', '09:50')
+        ]), // identical schedule to B.1
       ]);
       final engine = SimulatorEngine(
         wanted: [

@@ -1,111 +1,137 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_campus/features/sections/schedule_calendar.dart';
-import 'package:open_campus/features/sections/schedule_detail_page.dart';
+import 'package:open_campus/features/schedule/schedule_state.dart';
+import 'package:open_campus/features/sections/planner_state.dart';
 import 'package:open_campus/features/sections/section_catalog_model.dart';
-import 'package:open_campus/features/sections/simulator_engine.dart';
 import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/fake_url_launcher.dart';
 import 'support/page_fixtures.dart';
 
-PickedSection _pick(String code,
-        [List<(String, String, String)> slots = const []]) =>
-    PickedSection(
-      formalCode: code,
-      courseName: code,
-      section: CatalogSection.fromJson({
-        'section': 'A',
-        'schedule': [
-          for (final (day, start, end) in slots)
-            {'day': day, 'start': start, 'end': end},
-        ],
-      }),
-      facultyRank: null,
-      facultyMissed: false,
-    );
+CatalogCourse _course(
+        String code, Map<String, List<(String, String, String)>> sections) =>
+    CatalogCourse.fromJson({
+      'formal_code': code,
+      'name': code,
+      'credits': 3,
+      'sections': [
+        for (final MapEntry(key: name, value: slots) in sections.entries)
+          {
+            'section': name,
+            'schedule': [
+              for (final (day, start, end) in slots)
+                {'day': day, 'start': start, 'end': end},
+            ],
+          },
+      ],
+    });
 
-/// A project without class times first, then classes from early morning to late
-/// evening.
-final _week = ScheduleCandidate(
-  picks: [
-    _pick('FYDP 1'),
-    _pick('CSE 2', [
-      ('Saturday', '08:00', '09:20'),
-      ('Tuesday', '08:00', '09:20'),
-    ]),
-    _pick('EEE 3', [
-      ('Saturday', '18:30', '20:00'),
-      ('Sunday', '18:30', '20:00'),
-      ('Monday', '18:30', '20:00'),
-      ('Wednesday', '18:30', '20:00'),
-    ]),
-  ],
-  score: 0,
-  conflictFree: true,
-  sacrifices: const [],
-  daysOnCampus: const ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday'],
-);
+final _a = _course('CSE 1', {
+  'A': [('Saturday', '08:30', '09:50')],
+});
+final _b = _course('EEE 2', {
+  'A': [('Saturday', '09:00', '10:20')],
+  'B': [('Saturday', '10:00', '11:20')],
+});
 
 void main() {
   setUpAll(loadAppFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  final page = ScheduleDetailPage(candidate: _week, rank: 1);
-  final inCalendar = find.byType(ScheduleCalendarView);
-  Finder block(String code) => find
-      .ancestor(
-          of: find.descendant(of: inCalendar, matching: find.text(code)),
-          matching: find.byType(Container))
-      .first;
+  group('the planner', () {
+    test('starts with the chosen courses until the student changes them', () {
+      final planner = Planner()..seed([_a]);
+      expect(planner.state.courses, [_a]);
+      planner
+        ..toggleCourse(_b)
+        ..toggleCourse(_a)
+        ..seed([_a]);
+      expect(planner.state.courses, [_b]);
+    });
 
-  testWidgets('the legend uses the colours of the calendar', (tester) async {
-    await pumpPage(tester, page, size: const Size(800, 3000));
-    for (final code in ['CSE 2', 'EEE 3']) {
-      final inBlock =
-          (tester.widget<Container>(block(code)).decoration! as BoxDecoration)
-              .color;
-      final entry =
-          find.ancestor(of: find.text(code), matching: find.byType(Row));
-      final dot = tester.widget<StatusDot>(
-          find.descendant(of: entry, matching: find.byType(StatusDot)));
-      expect(dot.color, inBlock, reason: code);
-    }
+    test('picks a section, drops it again and points out clashes', () {
+      final planner = Planner()
+        ..seed([_a, _b])
+        ..pick(_a, _a.sections.single)
+        ..pick(_b, _b.sections.first);
+      expect(planner.state.clashing, [_a, _b]);
+      expect(planner.state.credits, 6);
+
+      planner.pick(_b, _b.sections.last);
+      expect(planner.state.clashing, isEmpty);
+      expect(planner.state.clashes(_b, _b.sections.first), [_a]);
+
+      planner.pick(_b, _b.sections.last);
+      expect(planner.state.picks.keys, ['CSE 1']);
+      planner.toggleCourse(_a);
+      expect(planner.state.picks, isEmpty);
+    });
+
+    test('suggests weeks that fit, until the student picks for themselves', () {
+      final planner = Planner()..seed([_a, _b]);
+      expect(planner.suggest(const PlannerWishes()), isTrue);
+      expect(planner.state.picks['EEE 2'], _b.sections.last);
+      expect(planner.state.clashing, isEmpty);
+      planner.pick(_a, _a.sections.single);
+      expect(planner.state.suggestion, isNull);
+    });
   });
 
-  testWidgets('a long day fits the calendar and every class shows its time',
+  testWidgets('a teacher\'s hours lie over the student\'s own week',
       (tester) async {
-    await pumpPage(tester, page, size: const Size(800, 3000));
-    expect(tester.getRect(block('EEE 3')).bottom,
-        lessThanOrEqualTo(tester.getRect(inCalendar).bottom));
-    expect(
-        find.descendant(
-            of: inCalendar, matching: find.textContaining('6:30 PM–8')),
-        findsNWidgets(4));
+    await pumpPage(tester, pages['week with teachers']!(),
+        size: const Size(1440, 2400));
+    expect(find.text('Times you can meet'), findsOneWidget);
+    final container =
+        ProviderScope.containerOf(tester.element(find.byType(WeekCalendar)));
+    expect(container.read(scheduleTeachersProvider), hasLength(2));
+    final before =
+        tester.widget<WeekCalendar>(find.byType(WeekCalendar)).events.length;
+
+    // Taking the student's courses off frees up the calendar.
+    container.read(hiddenCoursesProvider.notifier).state = {
+      'CSE4165',
+      'CSE3521'
+    };
+    await settle(tester);
+    expect(tester.widget<WeekCalendar>(find.byType(WeekCalendar)).events.length,
+        lessThan(before));
+
+    container
+        .read(scheduleTeachersProvider.notifier)
+        .remove(container.read(scheduleTeachersProvider).first.id);
+    await settle(tester);
+    expect(container.read(scheduleTeachersProvider), hasLength(1));
+    expect(tester.takeException(), isNull);
   });
 
-  testWidgets('the exported image shows the whole week, also from a phone',
+  testWidgets('every class of a planned week stays inside the calendar',
+      (tester) async {
+    await pumpPage(tester, pages['planned week']!(),
+        size: const Size(1440, 1600));
+    final calendar = tester.getRect(find.byType(WeekCalendar).first);
+    final classes = find.descendant(
+        of: find.byType(WeekCalendar).first, matching: find.text('MATH 2205'));
+    expect(classes, findsNWidgets(2));
+    expect(tester.getRect(classes.first).bottom, lessThan(calendar.bottom));
+  });
+
+  testWidgets('the planned week is saved as an image, also from a phone',
       (tester) async {
     final opened = fakeUrlLauncher(tester);
-    await pumpPage(tester, page);
-    await tester.tap(find.text('Export'));
+    await pumpPage(tester, pages['planned week']!());
+    await tester.tap(find.byIcon(AppIcons.download).last);
     for (var i = 0; i < 10; i++) {
       await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 100)));
       await tester.pump(const Duration(milliseconds: 100));
     }
-    expect(find.text('Calendar image saved.'), findsOneWidget);
-
     final png = base64Decode(opened.single.split(',').last);
-    final width = ByteData.sublistView(png).getUint32(16);
-    // Rendered at 3x.
-    expect(width / 3, greaterThan(ScheduleCalendarView.fullWidth(_week)));
-    expect(
-        find.byType(ScheduleCalendarView, skipOffstage: false), findsOneWidget,
-        reason: 'the copy it was drawn from is gone');
+    expect(png.length, greaterThan(10000));
+    expect(tester.takeException(), isNull);
   });
 }

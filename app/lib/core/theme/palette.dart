@@ -2,87 +2,57 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
-/// Semantic tone of a badge / note / status / tile.
+/// What a badge, note or status says.
 enum StatusTone { neutral, accent, info, success, warning, danger }
 
-/// Decorative-but-meaningful colour containers, used to colour-code features
-/// and to give each screen a focal block (Material 3 Expressive "mix
-/// primary/secondary/tertiary containers to highlight the main takeaway").
-enum Hue { lavender, peach, sky, mint, pink, lemon, aqua, rose }
-
-/// The app's palette as a theme extension: every colour with meaning comes
-/// from here.
-class AppPalette extends ThemeExtension<AppPalette> {
-  /// Accent fill (buttons, progress) and the readable text on it.
-  final Color accent, onAccent;
-
-  /// Contrast-safe text/icon colours on the page/card surface.
-  final Color accentInk, infoInk, successInk, warningInk, dangerInk;
-
-  /// Near-black ink for the navigation bar, selected chips and dark buttons,
-  /// and the text drawn on it.
-  final Color ink, onInk;
-
-  /// The pastel container colours (by [Hue]) and the dark text drawn on them.
-  final Map<Hue, Color> containers;
+/// One colour in the ways it is used, each with the text drawn on it.
+///
+/// Dark orange is brown and dark yellow is mud, so the dark theme never dims a
+/// colour to fill something with it: what is small is as bright as its text is
+/// dark, and what is large is grey with the colour in its text.
+class ToneColors {
+  /// Fills something small: a badge, a tile, a class on a calendar.
+  final Color container;
   final Color onContainer;
 
-  /// Page canvas behind the white cards.
-  final Color canvas;
+  /// Fills something large: the main card of a page, a note.
+  final Color card;
+  final Color onCard;
 
-  /// Chart / schedule series colours (pastel containers, dark text on top).
-  final List<Color> series;
-
-  const AppPalette({
-    required this.accent,
-    required this.onAccent,
-    required this.accentInk,
-    required this.infoInk,
-    required this.successInk,
-    required this.warningInk,
-    required this.dangerInk,
-    required this.ink,
-    required this.onInk,
-    required this.containers,
+  /// Text, or a thin mark, on a card.
+  final Color ink;
+  const ToneColors({
+    required this.container,
     required this.onContainer,
-    required this.canvas,
-    required this.series,
+    required this.card,
+    required this.onCard,
+    required this.ink,
   });
 
-  Color container(Hue h) => containers[h]!;
+  static ToneColors lerp(ToneColors a, ToneColors b, double t) => ToneColors(
+        container: Color.lerp(a.container, b.container, t)!,
+        onContainer: Color.lerp(a.onContainer, b.onContainer, t)!,
+        card: Color.lerp(a.card, b.card, t)!,
+        onCard: Color.lerp(a.onCard, b.onCard, t)!,
+        ink: Color.lerp(a.ink, b.ink, t)!,
+      );
+}
 
-  /// The container hue that represents a semantic tone.
-  static Hue hueFor(StatusTone tone) => switch (tone) {
-        StatusTone.neutral => Hue.lavender,
-        StatusTone.accent => Hue.peach,
-        StatusTone.info => Hue.sky,
-        StatusTone.success => Hue.mint,
-        StatusTone.warning => Hue.lemon,
-        StatusTone.danger => Hue.rose,
-      };
+/// What the colour scheme has no role for. In this app colour always means
+/// something: primary is you, now, and the main action; tertiary is other people
+/// (teachers); red needs attention; anything else tells courses apart.
+class AppPalette extends ThemeExtension<AppPalette> {
+  /// The page behind the cards.
+  final Color canvas;
+  final Map<StatusTone, ToneColors> tones;
 
-  /// Readable text/icon colour for a [tone] on the card surface.
-  Color inkFor(StatusTone tone, ColorScheme scheme) => switch (tone) {
-        StatusTone.neutral => scheme.onSurfaceVariant,
-        StatusTone.accent => accentInk,
-        StatusTone.info => infoInk,
-        StatusTone.success => successInk,
-        StatusTone.warning => warningInk,
-        StatusTone.danger => dangerInk,
-      };
+  /// One per course; see `courseColor`.
+  final List<ToneColors> courses;
 
-  /// Pastel background for a [tone].
-  Color tintFor(StatusTone tone, ColorScheme scheme) =>
-      tone == StatusTone.neutral
-          ? scheme.surfaceContainerHigh
-          : container(hueFor(tone));
+  const AppPalette(
+      {required this.canvas, required this.tones, required this.courses});
 
-  /// Solid fill for a [tone] (progress bars, dots).
-  Color fillFor(StatusTone tone, ColorScheme scheme) => switch (tone) {
-        StatusTone.neutral => scheme.onSurfaceVariant,
-        StatusTone.accent => accent,
-        _ => inkFor(tone, scheme),
-      };
+  ToneColors tone(StatusTone t) => tones[t]!;
 
   @override
   AppPalette copyWith() => this;
@@ -90,25 +60,15 @@ class AppPalette extends ThemeExtension<AppPalette> {
   @override
   AppPalette lerp(ThemeExtension<AppPalette>? other, double t) {
     if (other is! AppPalette) return this;
-    Color l(Color a, Color b) => Color.lerp(a, b, t)!;
     return AppPalette(
-      accent: l(accent, other.accent),
-      onAccent: l(onAccent, other.onAccent),
-      accentInk: l(accentInk, other.accentInk),
-      infoInk: l(infoInk, other.infoInk),
-      successInk: l(successInk, other.successInk),
-      warningInk: l(warningInk, other.warningInk),
-      dangerInk: l(dangerInk, other.dangerInk),
-      ink: l(ink, other.ink),
-      onInk: l(onInk, other.onInk),
-      containers: {
-        for (final h in Hue.values) h: l(containers[h]!, other.containers[h]!),
+      canvas: Color.lerp(canvas, other.canvas, t)!,
+      tones: {
+        for (final k in StatusTone.values)
+          k: ToneColors.lerp(tone(k), other.tone(k), t),
       },
-      onContainer: l(onContainer, other.onContainer),
-      canvas: l(canvas, other.canvas),
-      series: [
-        for (var i = 0; i < math.min(series.length, other.series.length); i++)
-          l(series[i], other.series[i]),
+      courses: [
+        for (var i = 0; i < math.min(courses.length, other.courses.length); i++)
+          ToneColors.lerp(courses[i], other.courses[i], t),
       ],
     );
   }
@@ -128,25 +88,10 @@ double contrastRatio(Color a, Color b) {
   return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
 }
 
-/// Near-black or white — whichever reads better on [fill].
+/// Near-black or white, whichever reads better on [fill].
 Color onColor(Color fill) {
-  const dark = Color(0xFF15161A);
+  const dark = Color(0xFF1B1611);
   return contrastRatio(dark, fill) >= contrastRatio(Colors.white, fill)
       ? dark
       : Colors.white;
-}
-
-/// Darken (on light surfaces) or lighten (on dark ones) [base] until it reaches
-/// [min] contrast against [surface], keeping its hue.
-Color readableInk(Color base, Color surface, {double min = 4.5}) {
-  if (contrastRatio(base, surface) >= min) return base;
-  final hsl = HSLColor.fromColor(base);
-  final darken = surface.computeLuminance() > 0.5;
-  var l = hsl.lightness;
-  var c = base;
-  for (var i = 0; i < 60 && contrastRatio(c, surface) < min; i++) {
-    l = (darken ? l - 0.0125 : l + 0.0125).clamp(0.0, 1.0);
-    c = hsl.withLightness(l).toColor();
-  }
-  return c;
 }

@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
-import 'package:open_campus/features/dashboard/dashboard_page.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
-import 'package:open_campus/features/finance/bill_page.dart';
+import 'package:open_campus/features/finance/bill_model.dart';
+import 'package:open_campus/features/finance/finance_page.dart';
+import 'package:open_campus/features/home/home_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -33,22 +34,34 @@ void main() {
         'the installment plan of student $roll '
         '${paysAtRegistration ? 'includes' : 'has no'} registration payment',
         (tester) async {
-      await pumpPage(tester, const BillPage(),
+      await pumpPage(tester, const FinancePage(),
           size: const Size(390, 3000),
           overrides: [
             homeProvider.overrideWith((ref) =>
                 FixedResource(ref, HomeSummary.fromJson({'roll': roll}))),
           ]);
-      expect(find.text('Installment plan'), findsOneWidget);
-      expect(find.text('Includes ৳ 20,000 paid at registration'),
+      expect(find.text('Installments'), findsOneWidget);
+      expect(find.textContaining('The ৳ 20,000 paid at registration counts.'),
           paysAtRegistration ? findsOneWidget : findsNothing);
     });
   }
 
+  test('the sums of a term keep fees, waivers and payments apart', () {
+    final sums = BillSums(BillData.fromJson({
+      'items': [
+        {'fee_type': 'Tuition Fee', 'amount': 19500, 'discount': 500},
+        {'fee_type': 'Waiver', 'discount': -2500},
+        {'fee_type': 'Payment', 'payment': 10000},
+      ],
+    }).items);
+    expect((sums.billed, sums.waived, sums.paid), (19500, 3000, 10000));
+    expect(sums.net, 6500);
+  });
+
   testWidgets('pulling Home down reloads all it shows, the calendar included',
       (tester) async {
     final log = <String>[];
-    await pumpPage(tester, const Scaffold(body: DashboardPage()), overrides: [
+    await pumpPage(tester, const HomePage(), overrides: [
       homeProvider.overrideWith(
           (ref) => _Recorded(ref, HomeSummary.fromJson({}), 'home', log)),
       academicCalendarProvider.overrideWith(

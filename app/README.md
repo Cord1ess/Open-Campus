@@ -51,7 +51,7 @@ Pushing to `main` does this and publishes the result to GitHub Pages.
 ```
 lib/
   core/        API client, session, on-device cache, notifications, theme, shared rules
-  features/    one folder per area: dashboard, academics, finance, sections, ...
+  features/    one folder per area: home, schedule, courses, finance, plan, ...
   shared/      widgets used by several features
 assets/fonts/  the bundled fonts and where they come from
 assets/brand/  logo source files (the app draws them from shared/brand_paths.dart)

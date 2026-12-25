@@ -3,9 +3,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/academics/advising_model.dart';
 import 'package:open_campus/features/academics/calendar_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
-import 'package:open_campus/features/dashboard/dashboard_page.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
-import 'package:open_campus/features/sections/your_sections_page.dart';
+import 'package:open_campus/features/home/home_page.dart';
+import 'package:open_campus/features/plan/advising_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -18,7 +18,7 @@ void main() {
     testWidgets('Home says when it could not load, at ${size.width}px',
         (tester) async {
       late FailedResource<HomeSummary> home;
-      await pumpPage(tester, const DashboardPage(), size: size, overrides: [
+      await pumpPage(tester, const HomePage(), size: size, overrides: [
         homeProvider.overrideWith((ref) => home = FailedResource(ref)),
       ]);
       expect(find.text('Loading…'), findsNothing);
@@ -29,13 +29,11 @@ void main() {
     });
   }
 
-  testWidgets('failed advising is not mistaken for no pre-advised courses',
-      (tester) async {
+  testWidgets('pre-advising says when it could not load', (tester) async {
     late FailedResource<AdvisingData> advising;
-    await pumpPage(tester, const YourSectionsPage(), overrides: [
+    await pumpPage(tester, const AdvisingPage(), overrides: [
       advisingProvider.overrideWith((ref) => advising = FailedResource(ref)),
     ]);
-    expect(find.text('No pre-advised courses yet'), findsNothing);
     expect(find.text('The server is down.'), findsOneWidget);
     final before = advising.loads;
     await tester.ensureVisible(find.text('Try again'));
@@ -63,13 +61,13 @@ void main() {
         },
       ],
     });
-    await pumpPage(tester, const DashboardPage(),
+    await pumpPage(tester, const HomePage(),
         size: const Size(390, 3000),
         overrides: [
           academicCalendarProvider
               .overrideWith((ref) => FixedResource(ref, calendar)),
         ]);
     expect(find.text('Mid-term week'), findsOneWidget);
-    expect(find.text('Ongoing'), findsOneWidget);
+    expect(find.text('Now'), findsOneWidget);
   });
 }

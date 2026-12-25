@@ -2,13 +2,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/api/api_client.dart';
-import '../../core/api/api_config.dart';
 import '../../core/app_info.dart';
 import '../../core/cache/local_cache.dart';
 import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../shared/widgets.dart';
+import '../common/open_ucam.dart';
 
 /// Reusable settings blocks shared by the Profile page (signed in) and the
 /// login-screen Settings page (signed out). Each owns its own behaviour.
@@ -49,18 +49,14 @@ class AppearanceSection extends ConsumerWidget {
           const SizedBox(height: Spacing.lg),
           Text('Theme', style: context.text.labelMedium),
           const SizedBox(height: Spacing.sm),
-          FormWidth(
-            child: SegmentedControl<AppThemeMode>(
-              value: prefs.mode,
-              onChanged: controller.setMode,
-              options: const [
-                SegmentOption(AppThemeMode.light, 'Light',
-                    icon: AppIcons.light),
-                SegmentOption(AppThemeMode.dark, 'Dark', icon: AppIcons.dark),
-                SegmentOption(AppThemeMode.black, 'Black',
-                    icon: AppIcons.black),
-              ],
-            ),
+          SegmentedControl<AppThemeMode>(
+            value: prefs.mode,
+            onChanged: controller.setMode,
+            options: const [
+              SegmentOption(AppThemeMode.light, 'Light', icon: AppIcons.light),
+              SegmentOption(AppThemeMode.dark, 'Dark', icon: AppIcons.dark),
+              SegmentOption(AppThemeMode.black, 'Black', icon: AppIcons.black),
+            ],
           ),
         ],
       ),
@@ -164,7 +160,7 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Clear cached data?'),
+        title: const Text('Clear saved data?'),
         content: const Text(
           'This removes the saved copy of your data from this device. Your '
           'information stays safe in UCAM and will be fetched again next time '
@@ -187,7 +183,7 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
     if (mounted) {
       setState(() => _clearing = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Cached data cleared.')),
+        const SnackBar(content: Text('Saved data cleared.')),
       );
     }
   }
@@ -200,7 +196,7 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
     if (cache == null) {
       summary = 'Checking…';
     } else if (cache.isEmpty) {
-      summary = 'Nothing is stored on this device right now.';
+      summary = 'Nothing yet';
     } else {
       final kb = cache.bytes / 1024;
       final size =
@@ -208,49 +204,22 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
       final synced = cache.lastSynced != null
           ? FreshnessLine.ago(cache.lastSynced!)
           : 'unknown';
-      summary =
-          '${cache.resourceCount} item${cache.resourceCount == 1 ? '' : 's'} '
-          'cached · $size · last synced $synced';
+      summary = '$size · updated $synced';
     }
-    return Section(
-      title: 'Storage',
-      child: Panel(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                const IconTile(AppIcons.storage, hue: Hue.aqua),
-                const SizedBox(width: Spacing.md),
-                Expanded(
-                  child: AnimatedSwitcher(
-                    duration: Motion.medium,
-                    child: Text(summary,
-                        key: ValueKey(summary), style: context.text.titleSmall),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: Spacing.md),
-            Text(
-              'Your last-loaded data is saved on this device so the app opens '
-              'instantly. The server keeps nothing; this is the only saved copy.',
-              style: context.text.bodySmall,
-            ),
-            const SizedBox(height: Spacing.lg),
-            OutlinedButton.icon(
-              onPressed: (empty || _clearing) ? null : _clear,
-              icon: _clearing
-                  ? const SizedBox(
-                      width: 16,
-                      height: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2))
-                  : const Icon(AppIcons.delete, size: 18),
-              label: Text(_clearing ? 'Clearing…' : 'Clear cached data'),
-            ),
-          ],
+    return RowGroup(
+      title: 'Saved on this device',
+      children: [
+        ListRow(
+          icon: AppIcons.storage,
+          title: summary,
+          subtitle: 'So the app opens at once. The server keeps nothing.',
+          subtitleLines: 2,
+          trailing: TextButton(
+            onPressed: empty || _clearing ? null : _clear,
+            child: Text(_clearing ? 'Clearing…' : 'Clear'),
+          ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -324,17 +293,15 @@ class _ServerStatusSectionState extends ConsumerState<ServerStatusSection> {
   @override
   Widget build(BuildContext context) {
     final (tone, label, detail) = _present();
-    final ink = context.palette.inkFor(tone, context.scheme);
+    final ink = context.palette.tone(tone).ink;
     return RowGroup(
-      title: 'Server status',
+      title: 'Server',
       children: [
         ListRow(
           leading: SizedBox(
             width: 24,
             child: Center(
-              child: tone == StatusTone.success
-                  ? LiveDot(color: ink, size: 9)
-                  : StatusDot(ink, size: 10),
+              child: StatusDot(ink, size: 10),
             ),
           ),
           title: label,
@@ -359,62 +326,45 @@ class _ServerStatusSectionState extends ConsumerState<ServerStatusSection> {
 // About
 // ---------------------------------------------------------------------------
 
-/// Version, updates, links, and the one-paragraph description.
+/// Version, links, and what this app is.
 class AboutSection extends StatelessWidget {
   const AboutSection({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        RowGroup(
-          title: 'About',
-          children: [
-            const ListRow(
-              icon: AppIcons.info,
-              title: 'Version',
-              value: '${AppInfo.version} ${AppInfo.buildChannel}',
-              chevron: false,
-            ),
-            ListRow(
-              icon: AppIcons.update,
-              title: 'Check for updates',
-              subtitle: 'New versions are published on GitHub Releases',
-              external: true,
-              onTap: () => openExternal(context, AppInfo.releasesUrl),
-            ),
-            ListRow(
-              icon: AppIcons.code,
-              title: 'Source code',
-              subtitle: 'Open source on GitHub',
-              external: true,
-              onTap: () => openExternal(context, AppInfo.repoUrl),
-            ),
-            ListRow(
-              icon: AppIcons.link,
-              title: 'Open UCAM portal',
-              subtitle: 'The official site',
-              external: true,
-              onTap: () => openExternal(context, ApiConfig.ucamUrl),
-            ),
-          ],
-        ),
-        const SizedBox(height: Spacing.md),
-        const InfoNote(
-          text:
-              'Open Campus is an independent, unofficial companion app for the '
-              'UCAM student portal. You sign in with your own UCAM account and '
-              'the app fetches your data live, on demand, and shows the same '
-              'information you would see when you log in yourself.',
-        ),
-        const SizedBox(height: Spacing.sm),
-        Text(
-          'Not affiliated with or endorsed by the university. All names and '
-          'marks belong to their respective owners.',
-          style: context.text.bodySmall,
-        ),
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          RowGroup(
+            title: 'About',
+            children: [
+              ListRow(
+                icon: AppIcons.update,
+                title: 'Check for updates',
+                subtitle: 'You have ${AppInfo.version} ${AppInfo.buildChannel}',
+                external: true,
+                onTap: () => openExternal(context, AppInfo.releasesUrl),
+              ),
+              ListRow(
+                icon: AppIcons.code,
+                title: 'Source code',
+                external: true,
+                onTap: () => openExternal(context, AppInfo.repoUrl),
+              ),
+              ListRow(
+                icon: AppIcons.link,
+                title: 'UCAM portal',
+                external: true,
+                onTap: () => openUcam(context),
+              ),
+            ],
+          ),
+          const SizedBox(height: Spacing.md),
+          Text(
+            'Open Campus is an independent, unofficial companion for the UCAM '
+            'student portal. It is not affiliated with or endorsed by the '
+            'university. All names and marks belong to their owners.',
+            style: context.text.bodySmall,
+          ),
+        ],
+      );
 }

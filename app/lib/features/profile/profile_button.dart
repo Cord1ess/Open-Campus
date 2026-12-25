@@ -1,34 +1,23 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/theme/motion.dart';
 import '../../shared/avatar.dart';
+import '../../shared/widgets.dart';
 import '../dashboard/dashboard_controller.dart';
 import 'profile_page.dart';
 
-/// App-bar action: the student's avatar, opening Profile (which also holds
-/// Settings). Placed on every top-level tab so profile and settings are one tap
-/// away from anywhere.
+/// The student's photo in the title bar, opening Profile. Only where the
+/// navigation rail, which has it too, doesn't fit.
 class ProfileButton extends ConsumerWidget {
   const ProfileButton({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final bytes = ref.watch(avatarProvider).value;
-    return Semantics(
-      button: true,
-      label: 'Profile and settings',
-      child: Tooltip(
-        message: 'Profile',
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: () => context.push(const ProfilePage()),
-          child: Padding(
-            padding: const EdgeInsets.all(2),
-            child: Avatar(bytes: bytes, radius: 20),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context, WidgetRef ref) =>
+      !Breakpoints.isCompact(context)
+          ? const SizedBox.shrink()
+          : IconButton(
+              tooltip: 'Profile',
+              onPressed: () => context.push(const ProfilePage()),
+              icon: Avatar(bytes: ref.watch(avatarProvider).value, radius: 18),
+            );
 }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
+import 'group.dart';
 
 class SegmentOption<T> {
   final T value;
@@ -10,10 +11,11 @@ class SegmentOption<T> {
   const SegmentOption(this.value, this.label, {this.icon, this.enabled = true});
 }
 
-/// Pill segmented control: a white track with the selected option as a dark
-/// ink pill (Expressive "connected button group"). [expand] fills the width
-/// (2–4 options); when false the options size to content and scroll
-/// horizontally (e.g. a trimester picker).
+/// Material 3 Expressive's connected button group: buttons a hair apart, of
+/// which the selected one turns into a pill.
+///
+/// They share the width equally; with [expand] false each is as wide as its
+/// label and the group scrolls, for a longer list of choices.
 class SegmentedControl<T> extends StatelessWidget {
   final List<SegmentOption<T>> options;
   final T value;
@@ -29,97 +31,124 @@ class SegmentedControl<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final segments = <Widget>[
-      for (var i = 0; i < options.length; i++) ...[
-        if (!expand && i > 0) const SizedBox(width: Spacing.xs),
-        _Segment<T>(
-          option: options[i],
-          selected: options[i].value == value,
-          expand: expand,
-          onTap: options[i].enabled && options[i].value != value
-              ? () => onChanged(options[i].value)
-              : null,
-        ),
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (var i = 0; i < options.length; i++) ...[
+          if (i > 0) const SizedBox(width: groupGap),
+          if (expand) Expanded(child: _segment(context, i)) else _segment(context, i),
+        ],
       ],
-    ];
-    final bar = Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(
-        color: scheme.surface,
-        borderRadius: BorderRadius.circular(Radii.full),
-      ),
-      child: Row(
-        mainAxisSize: expand ? MainAxisSize.max : MainAxisSize.min,
-        children: segments,
+    );
+    if (!expand) {
+      return SingleChildScrollView(
+          scrollDirection: Axis.horizontal, primary: false, child: row);
+    }
+    // Full width on a phone, never a bar across a desktop window.
+    return Align(
+      alignment: Alignment.centerLeft,
+      heightFactor: 1,
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: options.length * 180),
+        child: row,
       ),
     );
-    if (expand) return bar;
-    return SingleChildScrollView(scrollDirection: Axis.horizontal, child: bar);
+  }
+
+  Widget _segment(BuildContext context, int i) {
+    final option = options[i];
+    return _Segment(
+      label: option.label,
+      icon: option.icon,
+      selected: option.value == value,
+      enabled: option.enabled,
+      corners: groupCorners(
+          col: i, cols: options.length, outer: 20, inner: Radii.sm),
+      onTap: () {
+        if (option.value != value) onChanged(option.value);
+      },
+    );
   }
 }
 
-class _Segment<T> extends StatelessWidget {
-  final SegmentOption<T> option;
+class _Segment extends StatefulWidget {
+  final String label;
+  final IconData? icon;
   final bool selected;
-  final bool expand;
-  final VoidCallback? onTap;
+  final bool enabled;
+  final BorderRadius corners;
+  final VoidCallback onTap;
   const _Segment({
-    required this.option,
+    required this.label,
+    required this.icon,
     required this.selected,
-    required this.expand,
+    required this.enabled,
+    required this.corners,
     required this.onTap,
   });
 
   @override
+  State<_Segment> createState() => _SegmentState();
+}
+
+class _SegmentState extends State<_Segment> {
+  bool _pressed = false;
+
+  @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
-    final p = context.palette;
-    final enabled = option.enabled;
-    final fg = !enabled
-        ? scheme.onSurfaceVariant.withValues(alpha: 0.45)
-        : selected
-            ? p.onInk
+    final corners = _pressed
+        ? BorderRadius.circular(Radii.sm)
+        : widget.selected
+            ? BorderRadius.circular(20)
+            : widget.corners;
+    final ink = !widget.enabled
+        ? scheme.onSurface.withValues(alpha: 0.38)
+        : widget.selected
+            ? scheme.onInverseSurface
             : scheme.onSurfaceVariant;
-    final child = Semantics(
+    return Semantics(
       button: true,
-      selected: selected,
-      enabled: enabled,
-      label: option.label,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(Radii.full),
-        onTap: onTap,
-        child: AnimatedContainer(
-          duration: Motion.fast,
-          curve: Motion.emphasized,
-          height: 40,
-          padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
-          decoration: BoxDecoration(
-            color: selected ? p.ink : Colors.transparent,
-            borderRadius: BorderRadius.circular(Radii.full),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (option.icon != null) ...[
-                Icon(option.icon, size: 18, color: fg),
-                const SizedBox(width: 6),
+      selected: widget.selected,
+      inMutuallyExclusiveGroup: true,
+      child: TweenAnimationBuilder<BorderRadius?>(
+        tween: BorderRadiusTween(end: corners),
+        duration: Motion.spatialFastTime,
+        curve: Motion.spatialFast,
+        builder: (context, corners, child) => Material(
+          color: widget.selected
+              ? scheme.inverseSurface
+              : scheme.surfaceContainerHigh,
+          borderRadius: corners,
+          clipBehavior: Clip.antiAlias,
+          animationDuration: Motion.effectsTime,
+          child: child,
+        ),
+        child: InkWell(
+          onTap: widget.enabled ? widget.onTap : null,
+          onHighlightChanged: (v) => setState(() => _pressed = v),
+          child: Container(
+            height: 40,
+            alignment: Alignment.center,
+            padding: const EdgeInsets.symmetric(horizontal: Spacing.md),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (widget.icon != null) ...[
+                  Icon(widget.icon, size: 18, color: ink),
+                  const SizedBox(width: 6),
+                ],
+                Flexible(
+                  child: Text(widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.labelLarge?.copyWith(color: ink)),
+                ),
               ],
-              Flexible(
-                child: Text(option.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: context.text.labelLarge?.copyWith(
-                        color: fg,
-                        fontWeight:
-                            selected ? FontWeight.w600 : FontWeight.w500)),
-              ),
-            ],
+            ),
           ),
         ),
       ),
     );
-    return expand ? Expanded(child: child) : child;
   }
 }

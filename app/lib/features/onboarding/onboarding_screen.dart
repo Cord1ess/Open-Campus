@@ -4,7 +4,7 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 
 /// First-run walkthrough: a centred card with three pages (How it works, Data
-/// privacy, Features), each with a simple static illustration. Follows the
+/// privacy, Features), each with a simple illustration. Follows the
 /// user's theme.
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onDone;
@@ -22,7 +22,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   void _next() {
     if (_index < _count - 1) {
-      _controller.nextPage(duration: Motion.medium, curve: Motion.emphasized);
+      _controller.nextPage(duration: Motion.spatialTime, curve: Motion.settle);
     } else {
       widget.onDone();
     }
@@ -53,8 +53,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
       const _Card(
         illustration: _FeaturesArt(),
         title: 'Everything in one place',
-        body: 'Results, attendance, routine, dues, notices and planning tools, '
-            'with light and dark themes.',
+        body: 'See your week and your teachers’ counselling hours on one '
+            'calendar, follow your marks, and plan the next trimester.',
       ),
     ];
     return Stack(
@@ -161,114 +161,95 @@ class _Card extends StatelessWidget {
   }
 }
 
-/// Page 1: phone → server → UCAM, three Expressive shapes joined by lines;
-/// each shape turns slowly.
+/// Phone, server, UCAM: the way the data takes.
 class _HowItWorksArt extends StatelessWidget {
   const _HowItWorksArt();
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final scheme = context.scheme;
-    Widget node(IconData icon, Hue hue, ExpressiveShapeKind kind, int secs) =>
-        SizedBox(
-          width: 64,
-          height: 64,
-          child: Stack(
-            alignment: Alignment.center,
-            children: [
-              SpinningShape(
-                size: 64,
-                color: p.container(hue),
-                kind: kind,
-                period: Duration(seconds: secs),
-              ),
-              Icon(icon, size: 26, color: p.onContainer),
-            ],
-          ),
-        );
-    Widget line() => Container(
-          width: 24,
-          height: 3,
-          decoration: BoxDecoration(
-            color: scheme.outline,
-            borderRadius: BorderRadius.circular(Radii.full),
-          ),
-        );
+    final line =
+        Container(width: 28, height: 3, color: context.scheme.outlineVariant);
     return FittedBox(
       fit: BoxFit.scaleDown,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          node(AppIcons.device, Hue.peach, ExpressiveShapeKind.cookie, 22),
-          line(),
-          node(AppIcons.server, Hue.sky, ExpressiveShapeKind.clover, 18),
-          line(),
-          node(AppIcons.academics, Hue.mint, ExpressiveShapeKind.flower, 26),
+          const ShapeIcon(AppIcons.device, size: 72),
+          line,
+          const ShapeIcon(AppIcons.server, tone: StatusTone.neutral, size: 72),
+          line,
+          const ShapeIcon(AppIcons.courses, tone: StatusTone.info, size: 72),
         ],
       ),
     );
   }
 }
 
-/// Page 2: a shield inside a slowly turning cookie shape.
 class _PrivacyArt extends StatelessWidget {
   const _PrivacyArt();
 
   @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    return SizedBox(
-      width: 120,
-      height: 120,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          SpinningShape(
-            size: 120,
-            color: p.container(Hue.lavender),
-            period: const Duration(seconds: 24),
-          ),
-          SpinningShape(
-            size: 72,
-            color: p.accent,
-            kind: ExpressiveShapeKind.clover,
-            period: const Duration(seconds: 16),
-            reverse: true,
-          ),
-          Icon(AppIcons.privacy, size: 34, color: p.onAccent),
-        ],
-      ),
-    );
-  }
+  Widget build(BuildContext context) =>
+      const ShapeIcon(AppIcons.privacy, size: 128);
 }
 
-/// Page 3: the main features as pastel badges.
+/// A few days of a week with classes, and one with a teacher.
 class _FeaturesArt extends StatelessWidget {
   const _FeaturesArt();
 
-  static const _items = <(IconData, String, StatusTone)>[
-    (AppIcons.results, 'Results', StatusTone.accent),
-    (AppIcons.attendance, 'Attendance', StatusTone.success),
-    (AppIcons.gpaTool, 'GPA planner', StatusTone.info),
-    (AppIcons.dues, 'Dues', StatusTone.warning),
-    (AppIcons.routine, 'Routine', StatusTone.neutral),
-    (AppIcons.notices, 'Notices', StatusTone.danger),
-  ];
-
   @override
   Widget build(BuildContext context) {
-    return Wrap(
-      alignment: WrapAlignment.center,
-      spacing: Spacing.sm,
-      runSpacing: Spacing.sm,
-      children: [
-        for (final (i, (icon, label, tone)) in _items.indexed)
-          Reveal(
-            index: i,
-            child: StatusBadge(label, icon: icon, tone: tone),
-          ),
+    final p = context.palette;
+    final teacher = p.tone(StatusTone.info);
+    // Column: blocks as (top, height, colour).
+    final days = [
+      [
+        (0.0, 44.0, p.courses[0].container),
+        (72.0, 44.0, p.courses[1].container)
       ],
+      [(28.0, 60.0, p.courses[2].container)],
+      [(0.0, 44.0, p.courses[0].container), (56.0, 34.0, teacher.container)],
+      [(40.0, 44.0, p.courses[1].container)],
+    ];
+    return SizedBox(
+      width: 232,
+      height: 124,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          for (final (i, day) in days.indexed) ...[
+            if (i > 0) const SizedBox(width: Spacing.xs),
+            Expanded(
+              child: Reveal(
+                index: i,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: p.canvas,
+                    borderRadius: BorderRadius.circular(Radii.md),
+                  ),
+                  child: Stack(
+                    children: [
+                      for (final (top, height, color) in day)
+                        Positioned(
+                          left: 3,
+                          right: 3,
+                          top: top + 4,
+                          height: height,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: color,
+                              borderRadius: BorderRadius.circular(Radii.sm),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }
@@ -281,19 +262,18 @@ class _Dots extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final scheme = context.scheme;
-    final p = context.palette;
     return Row(
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
-            duration: Motion.medium,
-            curve: Motion.emphasizedDecelerate,
+            duration: Motion.spatialFastTime,
+            curve: Motion.spatialFast,
             margin: const EdgeInsets.symmetric(horizontal: Spacing.xs),
             width: i == index ? 22 : 8,
             height: 8,
             decoration: BoxDecoration(
-              color: i == index ? p.ink : scheme.outline,
+              color: i == index ? scheme.primary : scheme.outlineVariant,
               borderRadius: BorderRadius.circular(Radii.full),
             ),
           ),

@@ -154,7 +154,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ),
                   const SizedBox(height: Spacing.sm),
                   AnimatedSize(
-                    duration: Motion.fast,
+                    duration: Motion.spatialFastTime,
+                    curve: Motion.settle,
                     alignment: Alignment.topCenter,
                     child: _error == null
                         ? const SizedBox(width: double.infinity)
@@ -183,7 +184,8 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         : const Text('Sign in'),
                   ),
                   AnimatedSize(
-                    duration: Motion.fast,
+                    duration: Motion.spatialFastTime,
+                    curve: Motion.settle,
                     alignment: Alignment.topCenter,
                     child: !_slowHint
                         ? const SizedBox(width: double.infinity)

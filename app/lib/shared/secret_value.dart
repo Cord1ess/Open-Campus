@@ -23,21 +23,19 @@ class SecretText extends ConsumerWidget {
   final String id;
   final String value;
   final TextStyle? style;
-  final Color? iconColor;
   final double iconSize;
   const SecretText({
     super.key,
     required this.id,
     required this.value,
     this.style,
-    this.iconColor,
     this.iconSize = 18,
   });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final shown = ref.watch(revealedSecretsProvider).contains(id);
-    final color = iconColor ?? style?.color ?? context.scheme.onSurface;
+    final color = style?.color ?? context.scheme.onSurface;
     void toggle() {
       final set = {...ref.read(revealedSecretsProvider)};
       shown ? set.remove(id) : set.add(id);
@@ -50,7 +48,7 @@ class SecretText extends ConsumerWidget {
       children: [
         Flexible(
           child: AnimatedSwitcher(
-            duration: Motion.medium,
+            duration: Motion.effectsTime,
             transitionBuilder: (c, a) => FadeTransition(
               opacity: a,
               child: ScaleTransition(

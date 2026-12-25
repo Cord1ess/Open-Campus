@@ -10,41 +10,34 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/core/theme/app_theme.dart';
 import 'package:open_campus/features/academics/advising_model.dart';
-import 'package:open_campus/features/academics/advising_page.dart';
 import 'package:open_campus/features/academics/calendar_model.dart';
-import 'package:open_campus/features/academics/calendar_page.dart';
-import 'package:open_campus/features/academics/class_routine_page.dart';
 import 'package:open_campus/features/academics/course_history_model.dart';
-import 'package:open_campus/features/academics/course_history_page.dart';
 import 'package:open_campus/features/academics/exam_routine_model.dart';
-import 'package:open_campus/features/academics/exam_routine_page.dart';
-import 'package:open_campus/features/academics/course_marks_page.dart';
 import 'package:open_campus/features/academics/marks_model.dart';
-import 'package:open_campus/features/academics/marks_page.dart';
 import 'package:open_campus/features/academics/uiu_notices_model.dart';
-import 'package:open_campus/features/academics/uiu_notices_page.dart';
 import 'package:open_campus/features/auth/auth_controller.dart';
 import 'package:open_campus/features/auth/login_screen.dart';
-import 'package:open_campus/features/dashboard/attendance_page.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/dashboard/models.dart';
 import 'package:open_campus/features/dashboard/notices_model.dart';
-import 'package:open_campus/features/dashboard/results_page.dart';
 import 'package:open_campus/features/faculty/faculty_model.dart';
+import 'package:open_campus/features/courses/course_page.dart';
+import 'package:open_campus/features/courses/courses_page.dart';
 import 'package:open_campus/features/faculty/faculty_page.dart';
+import 'package:open_campus/features/faculty/teacher_page.dart';
+import 'package:open_campus/features/home/notices_page.dart';
+import 'package:open_campus/features/plan/advising_page.dart';
+import 'package:open_campus/features/plan/gpa_page.dart';
+import 'package:open_campus/features/plan/tuition_page.dart';
+import 'package:open_campus/features/schedule/schedule_state.dart';
+import 'package:open_campus/features/sections/planner_page.dart';
+import 'package:open_campus/features/sections/planner_state.dart';
+import 'package:open_campus/features/shell/shell_state.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
-import 'package:open_campus/features/finance/bill_page.dart';
-import 'package:open_campus/features/finance/payment_history_page.dart';
 import 'package:open_campus/features/onboarding/onboarding_screen.dart';
 import 'package:open_campus/features/profile/profile_page.dart';
-import 'package:open_campus/features/sections/schedule_detail_page.dart';
 import 'package:open_campus/features/sections/section_catalog_model.dart';
-import 'package:open_campus/features/sections/simulator_engine.dart';
-import 'package:open_campus/features/sections/simulator_page.dart';
-import 'package:open_campus/features/sections/your_sections_page.dart';
-import 'package:open_campus/features/services/gpa_calculator_page.dart';
-import 'package:open_campus/features/services/tuition_tool_page.dart';
 import 'package:open_campus/features/shell/app_shell.dart';
 import 'package:open_campus/shared/widgets.dart';
 
@@ -392,14 +385,6 @@ final _advising = AdvisingData.fromJson({
   ],
 });
 
-ScheduleCandidate _schedule() => SimulatorEngine(
-      wanted: [
-        for (final c in _catalog.courses)
-          CoursePreference(formalCode: c.formalCode, course: c),
-      ],
-      prefs: const SimulatorPreferences(),
-    ).build(limit: 1).first;
-
 final _details = CourseDetails.fromJson({
   'rank': 7,
   'students': 38,
@@ -549,34 +534,81 @@ final _facultyWeek = FacultyWeek.fromJson({
   ],
 });
 
+/// The app opened at [tab], after [prepare] and with [page] on top.
+class InShell extends ConsumerStatefulWidget {
+  final ShellTab tab;
+  final void Function(WidgetRef ref)? prepare;
+  final Widget? page;
+  const InShell(this.tab, {super.key, this.prepare, this.page});
+
+  @override
+  ConsumerState<InShell> createState() => _InShellState();
+}
+
+class _InShellState extends ConsumerState<InShell> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final shell = ref.read(shellProvider.notifier)..open(widget.tab);
+      widget.prepare?.call(ref);
+      final page = widget.page;
+      if (page == null) return;
+      // Once the tab is there to put it on.
+      WidgetsBinding.instance.addPostFrameCallback((_) => shell.push(page));
+      WidgetsBinding.instance.scheduleFrame();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const AppShell();
+}
+
+void _addTeachers(WidgetRef ref) =>
+    ref.read(scheduleTeachersProvider.notifier).add([
+      ScheduleTeacher.member(_faculty.teachers.first),
+      ScheduleTeacher.ofCourse(_details.teacher!),
+    ]);
+
+void _planWeek(WidgetRef ref) {
+  final planner = ref.read(plannerProvider.notifier);
+  for (final c in _catalog.courses.skip(1)) {
+    planner.toggleCourse(c);
+  }
+  planner.suggest(const PlannerWishes());
+}
+
 /// Every screen of the app, by a short name.
 final pages = <String, Widget Function()>{
   'home': () => const AppShell(),
-  'results': () => const ResultsPage(),
-  'attendance': () => const AttendancePage(),
-  'bill': () => const BillPage(),
-  'history': () => const PaymentHistoryPage(),
-  'grades': () => const CourseHistoryPage(),
-  'routine': () => const ClassRoutinePage(),
-  'calendar': () => const CalendarPage(),
-  'marks': () => const MarksPage(),
-  'course marks': () => const CourseMarksPage(
-      trimester: '261',
-      course: TrimesterOption(
-          value: '1',
-          label: 'CSE 3421: CSE 3421: Software Engineering (A) 3.00')),
-  'faculty': () => const FacultyPage(),
-  'teacher': () => TeacherPage(_faculty.teachers.first),
-  'notices': () => const UiuNoticesPage(),
-  'advising': () => const AdvisingPage(),
-  'exam': () => const ExamRoutinePage(),
-  'sections': () => const YourSectionsPage(),
-  'simulator': () => SimulatorPage(catalog: _catalog, advising: _advising),
-  'schedule': () => ScheduleDetailPage(
-      candidate: _schedule(), rank: 1, trimester: 'Spring 2026'),
-  'gpa': () => const GpaCalculatorPage(),
-  'tuition': () => const TuitionToolPage(),
-  'profile': () => const ProfilePage(),
+  'week': () => const InShell(ShellTab.schedule),
+  'week with teachers': () =>
+      const InShell(ShellTab.schedule, prepare: _addTeachers),
+  'dates': () => InShell(ShellTab.schedule,
+      prepare: (ref) =>
+          ref.read(scheduleViewProvider.notifier).state = ScheduleView.dates),
+  'exams': () => InShell(ShellTab.schedule,
+      prepare: (ref) =>
+          ref.read(scheduleViewProvider.notifier).state = ScheduleView.exams),
+  'faculty': () => const InShell(ShellTab.schedule, page: FacultyPage()),
+  'teacher': () =>
+      InShell(ShellTab.schedule, page: TeacherPage(_faculty.teachers.first)),
+  'courses': () => const InShell(ShellTab.courses),
+  'course': () =>
+      const InShell(ShellTab.courses, page: CoursePage(code: 'CSE 3421')),
+  'all terms': () => InShell(ShellTab.courses,
+      prepare: (ref) =>
+          ref.read(coursesTabProvider.notifier).state = CoursesTab.all),
+  'finance': () => const InShell(ShellTab.finance),
+  'plan': () => const InShell(ShellTab.plan),
+  'planner': () => const InShell(ShellTab.plan, page: PlannerPage()),
+  'planned week': () =>
+      const InShell(ShellTab.plan, prepare: _planWeek, page: PlannerPage()),
+  'gpa': () => const InShell(ShellTab.plan, page: GpaPage()),
+  'tuition': () => const InShell(ShellTab.plan, page: TuitionPage()),
+  'advising': () => const InShell(ShellTab.plan, page: AdvisingPage()),
+  'notices': () => const InShell(ShellTab.home, page: NoticesPage()),
+  'profile': () => const InShell(ShellTab.home, page: ProfilePage()),
   'login': () => const LoginScreen(),
   'onboarding': () => OnboardingScreen(onDone: () {}),
 };

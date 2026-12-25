@@ -85,10 +85,4 @@ void main() {
     ));
     expect(r.adminFees, 7000);
   });
-
-  test('formatBdt adds thousands separators and ৳', () {
-    expect(formatBdt(84500), '84,500৳');
-    expect(formatBdt(500), '500৳');
-    expect(formatBdt(1234567), '1,234,567৳');
-  });
 }

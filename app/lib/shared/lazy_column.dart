@@ -3,9 +3,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '../core/theme/app_theme.dart';
-import 'responsive.dart';
-
 /// A long column that builds its first [chunk] children and adds more as the
 /// reader gets near the end. Unlike a sliver it can sit inside cards, grids and
 /// expanding rows.
@@ -104,65 +101,6 @@ class _LazyColumnState extends State<LazyColumn> {
             ],
           ],
         ),
-      ),
-    );
-  }
-}
-
-/// A [LazyColumn] of rows with as many equal columns as fit, up to
-/// [maxColumns]. Cells keep their natural height, aligned at the top.
-class LazyGrid extends StatelessWidget {
-  final int itemCount;
-  final IndexedWidgetBuilder itemBuilder;
-  final int maxColumns;
-  final double spacing;
-  final double runSpacing;
-
-  /// Rows added at a time.
-  final int chunk;
-
-  /// See [LazyColumn.contents].
-  final Object? contents;
-  const LazyGrid({
-    super.key,
-    required this.itemCount,
-    required this.itemBuilder,
-    this.maxColumns = 2,
-    this.spacing = Spacing.lg,
-    this.runSpacing = Spacing.lg,
-    this.chunk = 4,
-    this.contents,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cols = Breakpoints.columns(context, max: maxColumns);
-    if (cols <= 1) {
-      return LazyColumn(
-        itemCount: itemCount,
-        itemBuilder: itemBuilder,
-        gap: runSpacing,
-        chunk: chunk,
-        contents: contents,
-      );
-    }
-    return LazyColumn(
-      itemCount: (itemCount / cols).ceil(),
-      gap: runSpacing,
-      chunk: chunk,
-      contents: contents,
-      itemBuilder: (context, row) => Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          for (var c = 0; c < cols; c++) ...[
-            if (c > 0) SizedBox(width: spacing),
-            Expanded(
-              child: row * cols + c < itemCount
-                  ? itemBuilder(context, row * cols + c)
-                  : const SizedBox(),
-            ),
-          ],
-        ],
       ),
     );
   }

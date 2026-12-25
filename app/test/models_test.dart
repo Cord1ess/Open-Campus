@@ -17,7 +17,11 @@ void main() {
             'amount': 19500,
             'trimester': '[261] Spring 2026',
           },
-          {'fee_type': 'Payment', 'payment': 10000, 'trimester': '[261] Spring 2026'},
+          {
+            'fee_type': 'Payment',
+            'payment': 10000,
+            'trimester': '[261] Spring 2026'
+          },
         ],
       });
       expect(d.items.length, 2);
@@ -26,7 +30,8 @@ void main() {
       expect(d.items[1].isPayment, isTrue);
     });
 
-    test('does NOT crash on a malformed items list (null / scalar elements)', () {
+    test('does NOT crash on a malformed items list (null / scalar elements)',
+        () {
       final d = BillData.fromJson({
         'items': [
           null,
@@ -72,12 +77,30 @@ void main() {
       final d = BillData.fromJson({
         'items': [
           // newest first, as UCAM sends
-          {'fee_type': 'Student Payment', 'payment': 15100, 'date': '14-Jun-26'},
-          {'fee_type': 'Tuition Fee', 'course_code': 'CSE 3411', 'amount': 16575,
-           'trimester': '2026 Spring', 'date': '25-Feb-26'},
-          {'fee_type': 'Student Payment', 'payment': 23800, 'date': '10-Dec-25'},
-          {'fee_type': 'Tuition Fee', 'course_code': 'CSE 4165', 'amount': 16575,
-           'trimester': '2025 Fall', 'date': '09-Nov-25'},
+          {
+            'fee_type': 'Student Payment',
+            'payment': 15100,
+            'date': '14-Jun-26'
+          },
+          {
+            'fee_type': 'Tuition Fee',
+            'course_code': 'CSE 3411',
+            'amount': 16575,
+            'trimester': '2026 Spring',
+            'date': '25-Feb-26'
+          },
+          {
+            'fee_type': 'Student Payment',
+            'payment': 23800,
+            'date': '10-Dec-25'
+          },
+          {
+            'fee_type': 'Tuition Fee',
+            'course_code': 'CSE 4165',
+            'amount': 16575,
+            'trimester': '2025 Fall',
+            'date': '09-Nov-25'
+          },
         ],
       });
       final st = d.statementByTrimester;
@@ -148,7 +171,11 @@ void main() {
     test('undated items do not crash and sort deterministically', () {
       final d = BillData.fromJson({
         'items': [
-          {'fee_type': 'Tuition Fee', 'amount': 100, 'trimester': '2026 Spring'},
+          {
+            'fee_type': 'Tuition Fee',
+            'amount': 100,
+            'trimester': '2026 Spring'
+          },
           {'fee_type': 'Student Payment', 'payment': 100}, // no date, no term
         ],
       });
@@ -158,17 +185,30 @@ void main() {
       expect(st['2026 Spring']!.length, 2);
     });
 
-    test('season-aware current term: Fall beats Spring within/across years', () {
+    test('season-aware current term: Fall beats Spring within/across years',
+        () {
       // Bill-page format is "YYYY Season" (no bracket code). Fall 2025 is newer
       // than Spring 2025, and Spring 2026 newer than both.
       final d = BillData.fromJson({
         'items': [
-          {'fee_type': 'Tuition Fee', 'amount': 1, 'trimester': '2025 Spring',
-           'date': '01-Feb-25'},
-          {'fee_type': 'Tuition Fee', 'amount': 1, 'trimester': '2025 Fall',
-           'date': '01-Nov-25'},
-          {'fee_type': 'Tuition Fee', 'amount': 1, 'trimester': '2026 Spring',
-           'date': '01-Feb-26'},
+          {
+            'fee_type': 'Tuition Fee',
+            'amount': 1,
+            'trimester': '2025 Spring',
+            'date': '01-Feb-25'
+          },
+          {
+            'fee_type': 'Tuition Fee',
+            'amount': 1,
+            'trimester': '2025 Fall',
+            'date': '01-Nov-25'
+          },
+          {
+            'fee_type': 'Tuition Fee',
+            'amount': 1,
+            'trimester': '2026 Spring',
+            'date': '01-Feb-26'
+          },
         ],
       });
       expect(d.currentTrimester, '2026 Spring');
@@ -208,7 +248,11 @@ void main() {
       final h = HomeSummary.fromJson({
         'name': 'Test',
         'cgpa': '3.50',
-        'next_terms': [null, 'x', {'code': '262', 'name': 'Summer 2026'}],
+        'next_terms': [
+          null,
+          'x',
+          {'code': '262', 'name': 'Summer 2026'}
+        ],
         'routine': [
           null,
           {'day': 'Monday', 'course_code': 'CSE 3411'},
@@ -228,7 +272,8 @@ void main() {
   });
 
   group('CalendarEvent', () {
-    test('ids are namespaced by term so cross-calendar events do not collide', () {
+    test('ids are namespaced by term so cross-calendar events do not collide',
+        () {
       final e1 = CalendarEvent.fromJson(
           {'start_date': '2026-06-16', 'event': 'Eid Holiday', 'day': 'Mon'},
           keyPrefix: 'Spring 2026|Undergraduate');
@@ -267,8 +312,11 @@ void main() {
     });
 
     test('_inferType does not misfire on substring "fee" in "coffee"', () {
-      final e = CalendarEvent.fromJson(
-          {'start_date': '2026-05-01', 'event': 'Free coffee meetup', 'day': 'Fri'});
+      final e = CalendarEvent.fromJson({
+        'start_date': '2026-05-01',
+        'event': 'Free coffee meetup',
+        'day': 'Fri'
+      });
       expect(e.type, isNot(CalendarEventType.payment));
     });
   });

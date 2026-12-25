@@ -1,11 +1,10 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/core/theme/app_theme.dart';
 import 'package:open_campus/features/auth/login_screen.dart';
-import 'package:open_campus/features/dashboard/dashboard_page.dart';
-import 'package:open_campus/features/hubs/academics_hub.dart';
+import 'package:open_campus/features/courses/courses_page.dart';
+import 'package:open_campus/features/home/home_page.dart';
 import 'package:open_campus/features/shell/app_shell.dart';
 import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -57,55 +56,29 @@ void main() {
     expect(tester.testTextInput.hasAnyClients, isTrue);
   });
 
-  testWidgets('a tab is built when first opened and rests while hidden',
+  testWidgets('a tab is built when first opened, and nothing moves at rest',
       (tester) async {
     await pumpPage(tester, const AppShell());
-    expect(find.byType(AcademicsHub, skipOffstage: false), findsNothing);
-    expect(_tickers, greaterThan(0), reason: 'the shapes on Home turn');
+    expect(find.byType(CoursesPage, skipOffstage: false), findsNothing);
+    expect(_tickers, 0);
 
-    await tester.tap(find.byTooltip('Academics').first);
+    await tester.tap(find.bySemanticsLabel('Courses').first);
     await settle(tester);
-    expect(find.byType(AcademicsHub), findsOneWidget);
-    expect(find.byType(DashboardPage, skipOffstage: false), findsOneWidget);
+    expect(find.byType(CoursesPage), findsOneWidget);
+    expect(find.byType(HomePage, skipOffstage: false), findsOneWidget);
     expect(_tickers, 0);
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
-  testWidgets('decoration stops once it is scrolled off the screen',
+  testWidgets('without animations everything is in place at once',
       (tester) async {
-    await pumpPage(tester, const AppShell());
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -900));
-    await settle(tester, 30);
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(disableAnimations: true);
+    addTearDown(tester.platformDispatcher.clearAllTestValues);
+    await pumpPage(tester, const AppShell(), steps: 1);
+    await tester.pump();
+    expect(find.text('Needs attention').hitTestable(), findsOneWidget);
     expect(_tickers, 0);
-
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, 900));
-    await settle(tester, 30);
-    expect(_tickers, greaterThan(0));
-  });
-
-  testWidgets('moving decoration repaints only itself', (tester) async {
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.light(),
-      home: Scaffold(
-        // Below a LayoutBuilder a rebuild would mean laying out everything.
-        body: LayoutBuilder(
-          builder: (_, __) => Column(children: [
-            const LiveDot(color: Colors.red),
-            const SpinningShape(size: 40, color: Colors.blue, bob: 3),
-            for (var i = 0; i < 20; i++) Text('row $i'),
-          ]),
-        ),
-      ),
-    ));
-    await settle(tester, 5);
-    var painted = 0, rebuilt = 0;
-    debugOnProfilePaint = (_) => painted++;
-    debugOnRebuildDirtyWidget = (_, __) => rebuilt++;
-    await tester.pump(const Duration(milliseconds: 16));
-    debugOnProfilePaint = null;
-    debugOnRebuildDirtyWidget = null;
-    expect(painted, inInclusiveRange(2, 6));
-    expect(rebuilt, 0);
   });
 
   testWidgets('a long page builds more of itself on the way down',

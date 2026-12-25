@@ -3,444 +3,416 @@ import 'package:flutter/material.dart';
 import '../core/theme/app_theme.dart';
 import '../core/theme/motion.dart';
 import 'app_icons.dart';
+import 'group.dart';
 
-/// A heading for a group of content: bold title at left, optional trailing
-/// widget (count, badge, "See all" action) at right.
+/// The title of a group of content, with something small at its right.
 class SectionHeading extends StatelessWidget {
   final String title;
   final Widget? trailing;
-  final EdgeInsets padding;
-  const SectionHeading({
-    super.key,
-    required this.title,
-    this.trailing,
-    this.padding = const EdgeInsets.only(bottom: Spacing.md),
-  });
+  const SectionHeading({super.key, required this.title, this.trailing});
 
   @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: padding,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Expanded(
-            child: Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.titleLarge),
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsets.only(left: Spacing.xs, bottom: Spacing.sm),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 32),
+          child: Row(
+            children: [
+              Expanded(
+                child: Semantics(
+                  header: true,
+                  child: Text(title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: context.text.titleMedium),
+                ),
+              ),
+              if (trailing != null) ...[
+                const SizedBox(width: Spacing.md),
+                DefaultTextStyle.merge(
+                  style: context.text.labelMedium
+                      ?.copyWith(color: context.scheme.onSurfaceVariant),
+                  child: trailing!,
+                ),
+              ],
+            ],
           ),
-          if (trailing != null) ...[
-            const SizedBox(width: Spacing.md),
-            DefaultTextStyle.merge(
-              style: context.text.labelMedium
-                  ?.copyWith(color: context.scheme.onSurfaceVariant),
-              child: trailing!,
-            ),
-          ],
-        ],
-      ),
-    );
-  }
+        ),
+      );
 }
 
-/// Heading + content. The default way to group things on a page.
+/// A heading and its content.
 class Section extends StatelessWidget {
   final String title;
   final Widget? trailing;
   final Widget child;
-  const Section({
-    super.key,
-    required this.title,
-    this.trailing,
-    required this.child,
-  });
+  const Section(
+      {super.key, required this.title, this.trailing, required this.child});
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SectionHeading(title: title, trailing: trailing),
-        child,
-      ],
-    );
-  }
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SectionHeading(title: title, trailing: trailing),
+          child,
+        ],
+      );
 }
 
-/// A rounded white card on the canvas. With [hue] it becomes a pastel colour
-/// container (the Expressive focal block).
+/// A card. In a [color] of its own it is the focal block of its screen, with
+/// wider corners; [onColor] is then the colour of what is on it.
 class Panel extends StatelessWidget {
   final Widget child;
-  final EdgeInsets padding;
-  final Color? color;
-  final Hue? hue;
   final VoidCallback? onTap;
-  final double radius;
+  /// Makes it the main card of the page.
+  final ToneColors? colors;
+  final EdgeInsetsGeometry padding;
   const Panel({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(Spacing.lg + 4),
-    this.color,
-    this.hue,
     this.onTap,
-    this.radius = Radii.lg,
+    this.colors,
+    this.padding = const EdgeInsets.all(Spacing.xl - 4),
   });
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final p = context.palette;
-    final bg = color ?? (hue != null ? p.container(hue!) : scheme.surface);
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(radius),
-    );
     Widget content = Padding(padding: padding, child: child);
-    if (hue != null) {
+    if (colors?.onCard case final on?) {
       content = DefaultTextStyle.merge(
-        style: TextStyle(color: p.onContainer),
-        child: IconTheme.merge(
-            data: IconThemeData(color: p.onContainer), child: content),
+        style: TextStyle(color: on),
+        child: IconTheme.merge(data: IconThemeData(color: on), child: content),
       );
     }
     final card = Material(
-      color: bg,
-      shape: shape,
+      color: colors?.card ?? context.scheme.surface,
+      borderRadius: BorderRadius.circular(colors == null ? Radii.lg : Radii.xl),
       clipBehavior: Clip.antiAlias,
+      animationDuration: Motion.effectsTime,
       child: onTap == null ? content : InkWell(onTap: onTap, child: content),
     );
     return onTap == null ? card : PressScale(child: card);
   }
 }
 
-/// A white rounded card holding rows separated by inset hairlines, with an
-/// optional heading above it.
+/// Material 3 Expressive's segmented list: each row in a container of its own,
+/// a hair apart, with the group's corners on the outside. The rows are
+/// [ListRow]s, [RowFrame]s or [GroupItem]s.
 class RowGroup extends StatelessWidget {
   final String? title;
   final Widget? trailing;
   final List<Widget> children;
-  const RowGroup({
+  const RowGroup(
+      {super.key, this.title, this.trailing, required this.children});
+
+  @override
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (title != null) SectionHeading(title: title!, trailing: trailing),
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0) const SizedBox(height: groupGap),
+            GroupSlot(index: i, count: children.length, child: children[i]),
+          ],
+        ],
+      );
+}
+
+/// A row of its own making in a [RowGroup]: standard insets around [child],
+/// with [leading] and [trailing] at either side.
+class RowFrame extends StatelessWidget {
+  final Widget? leading;
+  final Widget child;
+  final Widget? trailing;
+  final VoidCallback? onTap;
+  final bool selected;
+  const RowFrame({
     super.key,
-    this.title,
+    this.leading,
+    required this.child,
     this.trailing,
-    required this.children,
+    this.onTap,
+    this.selected = false,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (title != null) SectionHeading(title: title!, trailing: trailing),
-        Material(
-          color: scheme.surface,
-          shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(Radii.lg)),
-          clipBehavior: Clip.antiAlias,
+  Widget build(BuildContext context) => GroupItem(
+        onTap: onTap,
+        selected: selected,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 60),
           child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              mainAxisSize: MainAxisSize.min,
+            padding: const EdgeInsets.symmetric(
+                horizontal: Spacing.lg, vertical: 10),
+            child: Row(
               children: [
-                for (var i = 0; i < children.length; i++) ...[
-                  if (i > 0)
-                    const Divider(
-                        height: 1,
-                        indent: Spacing.lg + 4,
-                        endIndent: Spacing.lg + 4),
-                  children[i],
+                if (leading != null) ...[
+                  leading!,
+                  const SizedBox(width: Spacing.lg),
+                ],
+                Expanded(child: child),
+                if (trailing != null) ...[
+                  const SizedBox(width: Spacing.md),
+                  trailing!,
                 ],
               ],
             ),
           ),
         ),
-      ],
-    );
-  }
+      );
 }
 
-/// A rounded-square pastel tile holding an icon (list leading, feature tiles).
-class IconTile extends StatelessWidget {
-  final IconData icon;
-  final Hue hue;
-  final double size;
-  final bool muted;
-  const IconTile(this.icon,
-      {super.key, this.hue = Hue.peach, this.size = 44, this.muted = false});
+/// The usual row: icon, title, subtitle, and a value, a widget or an arrow.
+class ListRow extends StatelessWidget {
+  final IconData? icon;
 
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final scheme = context.scheme;
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: muted ? scheme.surfaceContainerHigh : p.container(hue),
-        borderRadius: BorderRadius.circular(size * 0.32),
-      ),
-      child: Icon(icon,
-          size: size * 0.5,
-          color: muted ? scheme.onSurfaceVariant : p.onContainer),
-    );
-  }
-}
-
-/// The frame of a row in a [RowGroup]: standard height and insets, with
-/// [leading] and [trailing] either side of [child].
-class RowFrame extends StatelessWidget {
+  /// Instead of [icon].
   final Widget? leading;
-  final Widget child;
+  final String title;
+  final String? subtitle;
+  final int subtitleLines;
+  final String? value;
+  final Color? valueColor;
   final Widget? trailing;
-  const RowFrame({super.key, this.leading, required this.child, this.trailing});
+  final VoidCallback? onTap;
+
+  /// Opens outside the app.
+  final bool external;
+  final bool chevron;
+  final bool selected;
+  final Color? titleColor;
+
+  const ListRow({
+    super.key,
+    this.icon,
+    this.leading,
+    required this.title,
+    this.subtitle,
+    this.subtitleLines = 1,
+    this.value,
+    this.valueColor,
+    this.trailing,
+    this.onTap,
+    this.external = false,
+    this.chevron = true,
+    this.selected = false,
+    this.titleColor,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.lg + 4, vertical: 10),
-        child: Row(
-          children: [
-            if (leading != null) ...[
-              leading!,
-              const SizedBox(width: Spacing.md + 2),
-            ],
-            Expanded(child: child),
-            if (trailing != null) ...[
-              const SizedBox(width: Spacing.md),
-              trailing!,
-            ],
-          ],
+    final scheme = context.scheme;
+    return GroupItem(
+      onTap: onTap,
+      selected: selected,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 60),
+        child: Padding(
+          padding:
+              const EdgeInsets.symmetric(horizontal: Spacing.lg, vertical: 10),
+          child: LayoutBuilder(builder: (context, c) {
+            // Leaves the title half of the row, however long the value.
+            final end = BoxConstraints(maxWidth: c.maxWidth * 0.5);
+            return Row(
+              children: [
+                if (leading != null || icon != null) ...[
+                  leading ??
+                      Icon(icon,
+                          size: 22,
+                          color: titleColor ?? scheme.onSurfaceVariant),
+                  const SizedBox(width: Spacing.lg),
+                ],
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: context.text.titleSmall
+                              ?.copyWith(color: titleColor)),
+                      if (subtitle != null && subtitle!.isNotEmpty)
+                        Text(subtitle!,
+                            maxLines: subtitleLines,
+                            overflow: TextOverflow.ellipsis,
+                            style: context.text.bodySmall),
+                    ],
+                  ),
+                ),
+                if (value != null) ...[
+                  const SizedBox(width: Spacing.md),
+                  ConstrainedBox(
+                    constraints: end,
+                    child: Text(value!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: context.text.titleSmall?.copyWith(
+                            color: valueColor, fontFeatures: tabularFigures)),
+                  ),
+                ],
+                if (trailing != null) ...[
+                  const SizedBox(width: Spacing.md),
+                  ConstrainedBox(constraints: end, child: trailing!),
+                ],
+                if (onTap != null && (chevron || external)) ...[
+                  const SizedBox(width: Spacing.sm),
+                  Icon(external ? AppIcons.external : AppIcons.chevron,
+                      size: external ? 18 : 20, color: scheme.onSurfaceVariant),
+                ],
+              ],
+            );
+          }),
         ),
       ),
     );
   }
 }
 
-/// A standard list row: optional leading icon (plain, or in a pastel tile when
-/// [hue] is set), title, subtitle, and a trailing value / widget / chevron.
-class ListRow extends StatelessWidget {
-  final IconData? icon;
-  final Hue? hue;
+/// A row that opens to show more below itself.
+class ExpandRow extends StatefulWidget {
   final Widget? leading;
   final String title;
   final String? subtitle;
-  final String? value;
   final Widget? trailing;
-  final VoidCallback? onTap;
-  final bool external;
-  final bool chevron;
-  final bool muted;
-  final Color? titleColor;
-  final int subtitleLines;
-
-  const ListRow({
+  final Widget child;
+  final bool initiallyOpen;
+  const ExpandRow({
     super.key,
-    this.icon,
-    this.hue,
     this.leading,
     required this.title,
     this.subtitle,
-    this.value,
     this.trailing,
-    this.onTap,
-    this.external = false,
-    this.chevron = true,
-    this.muted = false,
-    this.titleColor,
-    this.subtitleLines = 1,
+    required this.child,
+    this.initiallyOpen = false,
   });
 
   @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final fg =
-        muted ? scheme.onSurfaceVariant : (titleColor ?? scheme.onSurface);
-    final row = ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 60),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-            horizontal: Spacing.lg + 4, vertical: 10),
-        child: LayoutBuilder(builder: (context, c) {
-          // A trailing value never takes more than half the row, so the title
-          // keeps room and an extreme value truncates instead of overflowing.
-          final valueMax = c.hasBoundedWidth
-              ? (c.maxWidth * 0.5).clamp(72.0, double.infinity)
-              : double.infinity;
-          return Row(
-            children: [
-              if (leading != null) ...[
-                leading!,
-                const SizedBox(width: Spacing.md + 2),
-              ] else if (icon != null) ...[
-                hue != null
-                    ? IconTile(icon!, hue: hue!, muted: muted)
-                    : Icon(icon,
-                        size: 22,
-                        color: muted ? scheme.onSurfaceVariant : scheme.onSurface),
-                const SizedBox(width: Spacing.md + 2),
-              ],
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(title,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.text.bodyLarge
-                            ?.copyWith(fontWeight: FontWeight.w500, color: fg)),
-                    if (subtitle != null && subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 1),
-                      Text(subtitle!,
-                          maxLines: subtitleLines,
-                          overflow: TextOverflow.ellipsis,
-                          style: context.text.bodySmall),
-                    ],
-                  ],
-                ),
-              ),
-              if (value != null) ...[
-                const SizedBox(width: Spacing.md),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: valueMax),
-                  child: Text(value!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.right,
-                      style: context.text.labelLarge?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                          fontFeatures: tabularFigures)),
-                ),
-              ],
-              if (trailing != null) ...[
-                const SizedBox(width: Spacing.md),
-                ConstrainedBox(
-                  constraints: BoxConstraints(maxWidth: valueMax),
-                  child: trailing!,
-                ),
-              ],
-              if (onTap != null && (chevron || external)) ...[
-                const SizedBox(width: Spacing.sm),
-                Icon(external ? AppIcons.external : AppIcons.chevron,
-                    size: external ? 18 : 22, color: scheme.onSurface),
-              ],
-            ],
-          );
-        }),
-      ),
-    );
-    if (onTap == null) return row;
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(onTap: onTap, child: row),
-    );
-  }
+  State<ExpandRow> createState() => _ExpandRowState();
 }
 
-/// Label at left, value at right (profile fields, summaries, totals).
+class _ExpandRowState extends State<ExpandRow> {
+  late bool _open = widget.initiallyOpen;
+
+  @override
+  Widget build(BuildContext context) => GroupItem(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            MergeSemantics(
+              child: Semantics(
+                expanded: _open,
+                child: InkWell(
+                  onTap: () => setState(() => _open = !_open),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 60),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: Spacing.lg, vertical: 10),
+                      child: Row(
+                        children: [
+                          if (widget.leading != null) ...[
+                            widget.leading!,
+                            const SizedBox(width: Spacing.lg),
+                          ],
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(widget.title,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: context.text.titleSmall),
+                                if (widget.subtitle != null)
+                                  Text(widget.subtitle!,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: context.text.bodySmall),
+                              ],
+                            ),
+                          ),
+                          if (widget.trailing != null) ...[
+                            const SizedBox(width: Spacing.md),
+                            Flexible(flex: 0, child: widget.trailing!),
+                          ],
+                          const SizedBox(width: Spacing.sm),
+                          AnimatedRotation(
+                            turns: _open ? 0.5 : 0,
+                            duration: Motion.spatialFastTime,
+                            curve: Motion.spatialFast,
+                            child: Icon(AppIcons.expand,
+                                size: 22,
+                                color: context.scheme.onSurfaceVariant),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            AnimatedSize(
+              duration: Motion.spatialFastTime,
+              curve: Motion.settle,
+              alignment: Alignment.topCenter,
+              child: _open
+                  ? Padding(
+                      padding: const EdgeInsets.fromLTRB(
+                          Spacing.lg, 0, Spacing.lg, Spacing.lg),
+                      child: widget.child,
+                    )
+                  : const SizedBox(width: double.infinity),
+            ),
+          ],
+        ),
+      );
+}
+
+/// A label and its value on one line of a card.
 class KeyValueRow extends StatelessWidget {
   final String label;
   final String value;
   final bool emphasize;
   final Color? valueColor;
-  final IconData? icon;
-  final VoidCallback? onTap;
   const KeyValueRow({
     super.key,
     required this.label,
     required this.value,
     this.emphasize = false,
     this.valueColor,
-    this.icon,
-    this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final row = Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          if (icon != null) ...[
-            Icon(icon, size: 20, color: scheme.onSurfaceVariant),
-            const SizedBox(width: Spacing.md),
-          ],
-          Expanded(
-            child: Text(label,
-                style: context.text.bodyMedium?.copyWith(
-                    color: emphasize ? scheme.onSurface : scheme.onSurfaceVariant,
-                    fontWeight: emphasize ? FontWeight.w600 : null)),
-          ),
-          const SizedBox(width: Spacing.lg),
-          Flexible(
-            child: Text(value,
-                textAlign: TextAlign.right,
-                style: (emphasize
-                        ? context.text.titleMedium
-                        : context.text.bodyMedium)
-                    ?.copyWith(
-                  color: valueColor ?? scheme.onSurface,
-                  fontWeight: emphasize ? FontWeight.w700 : FontWeight.w500,
-                  fontFeatures: tabularFigures,
-                )),
-          ),
-        ],
-      ),
-    );
-    if (onTap == null) return row;
-    return InkWell(onTap: onTap, child: row);
-  }
-}
-
-/// A 44-px circular icon button on a white disc (back, settings, refresh).
-class CircleButton extends StatelessWidget {
-  final IconData icon;
-  final VoidCallback? onPressed;
-  final String tooltip;
-  final Color? color;
-  final Widget? child;
-  const CircleButton({
-    super.key,
-    required this.icon,
-    required this.onPressed,
-    required this.tooltip,
-    this.color,
-    this.child,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    return Tooltip(
-      message: tooltip,
-      child: Semantics(
-        button: true,
-        label: tooltip,
-        child: Material(
-          color: color ?? scheme.surface,
-          shape: const CircleBorder(),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onPressed,
-            child: SizedBox(
-              width: 44,
-              height: 44,
-              child: Center(
-                child: child ??
-                    Icon(icon, size: 22, color: scheme.onSurface),
-              ),
+    final text = context.text;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 7),
+      child: LayoutBuilder(
+        builder: (context, c) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(label,
+                  style: emphasize
+                      ? text.titleSmall
+                      : text.bodyMedium
+                          ?.copyWith(color: context.scheme.onSurfaceVariant)),
             ),
-          ),
+            const SizedBox(width: Spacing.lg),
+            ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: c.maxWidth * 0.62),
+              child: Text(value,
+                  textAlign: TextAlign.right,
+                  style: (emphasize ? text.titleMedium : text.titleSmall)
+                      ?.copyWith(
+                          color: valueColor, fontFeatures: tabularFigures)),
+            ),
+          ],
         ),
       ),
     );

@@ -71,6 +71,13 @@ class AttendanceData {
   final List<CourseAttendance> courses;
   const AttendanceData({required this.courses});
 
+  /// Classes held, and attended, in all courses.
+  int get held => courses.fold(0, (sum, c) => sum + c.totalHeld);
+  int get attended => courses.fold(0, (sum, c) => sum + c.present);
+
+  /// Null before the first class.
+  double? get percent => held == 0 ? null : attended / held * 100;
+
   factory AttendanceData.fromJson(Map<String, dynamic> j) => AttendanceData(
         courses: readList(j['courses'], CourseAttendance.fromJson),
       );

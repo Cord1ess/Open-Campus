@@ -1,186 +1,145 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/app_info.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/avatar.dart';
 import '../../shared/widgets.dart';
 import '../auth/auth_controller.dart';
+import '../common/open_ucam.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/home_model.dart';
 import 'settings_sections.dart';
 
-/// Profile + settings in one place: identity and personal details, then
-/// appearance, storage, server status and about, then log out.
+/// Who is signed in, their details, and the settings.
 class ProfilePage extends ConsumerWidget {
   const ProfilePage({super.key});
 
   Future<void> _logout(BuildContext context, WidgetRef ref) async {
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
+      builder: (context) => AlertDialog(
         title: const Text('Log out?'),
         content: const Text('This clears the saved data on this device.'),
         actions: [
           TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
+              onPressed: () => Navigator.pop(context, false),
               child: const Text('Cancel')),
           FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
+              onPressed: () => Navigator.pop(context, true),
               child: const Text('Log out')),
         ],
       ),
     );
-    if (confirmed != true || !context.mounted) return;
-    // Pop any pushed routes (this page lives on top of the shell) so logout
-    // reveals the login screen, not a stale page.
-    Navigator.of(context).popUntil((route) => route.isFirst);
-    ref.read(authControllerProvider.notifier).logout();
+    if (confirmed == true) {
+      await ref.read(authControllerProvider.notifier).logout();
+    }
   }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final auth = ref.watch(authControllerProvider);
     final home = ref.watch(homeProvider).dataOrNull;
-    final avatar = ref.watch(avatarProvider).value;
-    // Prefer the roll scraped from the home page; fall back to the auth roll
-    // (which is empty right after a restored session until home loads).
-    final authRoll =
+    // Until the home page is there, the ID that was typed at sign-in. It is
+    // empty after a restored session.
+    final typed =
         auth is AuthSignedIn && auth.roll.isNotEmpty ? auth.roll : null;
-    final roll = home?.roll ?? authRoll ?? '—';
-    final p = context.palette;
+    final danger = context.palette.tone(StatusTone.danger).ink;
 
-    final identity =
-        _IdentityPanel(home: home, roll: roll, avatarBytes: avatar);
-    final personal =
-        home != null && _hasBio(home) ? _PersonalSection(home) : null;
+    final account = RowGroup(
+      title: 'Account',
+      children: [
+        ListRow(
+          icon: AppIcons.password,
+          title: 'Change password',
+          subtitle: 'On UCAM',
+          external: true,
+          onTap: () => openUcam(context),
+        ),
+        ListRow(
+          icon: AppIcons.logout,
+          title: 'Log out',
+          titleColor: danger,
+          chevron: false,
+          onTap: () => _logout(context, ref),
+        ),
+      ],
+    );
     const privacy = InfoNote(
       icon: AppIcons.privacy,
-      text:
-          'Your password is never saved. Our servers keep no copy of your '
+      text: 'Your password is never saved. Our servers keep no copy of your '
           'data; the app saves your last view on this device only, and logging '
           'out clears it.',
     );
-    final logout = Align(
-      alignment: Alignment.centerLeft,
-      child: OutlinedButton.icon(
-        onPressed: () => _logout(context, ref),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: p.dangerInk,
-          side: BorderSide(color: p.dangerInk),
-        ),
-        icon: const Icon(AppIcons.logout, size: 18),
-        label: const Text('Log out'),
-      ),
-    );
-    final version = Text(
-      'Open Campus · unofficial · v${AppInfo.version} ${AppInfo.buildChannel}',
-      style: context.text.bodySmall,
-    );
-
-    final figures = _Figures(home: home);
-    List<Widget> staggered(List<Widget> ws, [int from = 0]) => [
-          for (var i = 0; i < ws.length; i++)
-            Reveal(index: from + i, child: ws[i]),
-        ];
-    final leftItems = <Widget>[
-      identity,
-      figures,
-      if (personal != null) personal,
-      privacy,
-      logout,
-    ];
-    const rightItems = <Widget>[
-      AppearanceSection(),
-      StorageSection(),
-      ServerStatusSection(),
-      AboutSection(),
-    ];
 
     return PageScaffold(
       title: 'Profile',
-      body: Stacked(
-        children: [
-          if (Breakpoints.isExpanded(context))
-            TwoColumn(
-              left: Stacked(children: staggered(leftItems)),
-              right: Stacked(children: staggered(rightItems, 1)),
-              ratio: 0.45,
-            )
-          else
-            ...staggered([
-              identity,
-              figures,
-              if (personal != null) personal,
-              ...rightItems,
-              privacy,
-              logout,
-            ]),
-          version,
-        ],
+      body: TwoColumn(
+        sideWidth: 420,
+        main: Stacked(
+          children: [
+            Reveal(
+              child: _Identity(
+                name: home?.name ?? 'Student',
+                roll: home?.roll ?? typed ?? '—',
+                photo: ref.watch(avatarProvider).value,
+              ),
+            ),
+            if (home != null && _Personal.has(home))
+              Reveal(index: 1, child: _Personal(home)),
+            Reveal(index: 2, child: account),
+            const Reveal(index: 3, child: privacy),
+          ],
+        ),
+        side: const Stacked(
+          children: [
+            Reveal(index: 1, child: AppearanceSection()),
+            Reveal(index: 2, child: StorageSection()),
+            Reveal(index: 3, child: ServerStatusSection()),
+            Reveal(index: 4, child: AboutSection()),
+          ],
+        ),
       ),
     );
   }
 }
 
-bool _hasBio(HomeSummary h) =>
-    h.dob != null ||
-    h.bloodGroup != null ||
-    h.phone != null ||
-    h.fatherName != null ||
-    h.motherName != null;
-
-class _IdentityPanel extends StatelessWidget {
-  final HomeSummary? home;
+class _Identity extends StatelessWidget {
+  final String name;
   final String roll;
-  final List<int>? avatarBytes;
-  const _IdentityPanel({
-    required this.home,
-    required this.roll,
-    required this.avatarBytes,
-  });
+  final List<int>? photo;
+  const _Identity({required this.name, required this.roll, this.photo});
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
+    final scheme = context.scheme;
+    final colors = context.palette.tone(StatusTone.accent);
+    final ink = colors.onCard;
     return Panel(
-      hue: Hue.lavender,
-      radius: Radii.xl,
+      colors: colors,
       padding: const EdgeInsets.all(Spacing.xl),
       child: Row(
         children: [
-          // Avatar framed by a slowly turning Expressive cookie shape.
-          SizedBox(
+          Container(
             width: 84,
             height: 84,
-            child: Stack(
-              alignment: Alignment.center,
-              children: [
-                SpinningShape(
-                  size: 84,
-                  color: p.accent,
-                  period: const Duration(seconds: 26),
-                ),
-                Avatar(bytes: avatarBytes, radius: 32),
-              ],
-            ),
+            alignment: Alignment.center,
+            decoration: ShapeDecoration(
+                color: scheme.primary, shape: const CookieBorder()),
+            child: Avatar(bytes: photo, radius: 32),
           ),
           const SizedBox(width: Spacing.lg),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
               children: [
-                Text(home?.name ?? 'Student',
+                Text(name,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: context.text.titleLarge
-                        ?.copyWith(color: p.onContainer)),
-                const SizedBox(height: Spacing.sm),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: StatusBadge(roll, onColored: true, icon: AppIcons.id),
-                ),
+                    style: context.text.headlineSmall?.copyWith(color: ink)),
+                const SizedBox(height: Spacing.xxs),
+                Text(roll,
+                    style: context.text.bodyMedium
+                        ?.copyWith(color: ink, fontFeatures: tabularFigures)),
               ],
             ),
           ),
@@ -190,73 +149,33 @@ class _IdentityPanel extends StatelessWidget {
   }
 }
 
-/// Three figure tiles under the identity block: CGPA (hidden by default),
-/// completed credits and the current term.
-class _Figures extends StatelessWidget {
-  final HomeSummary? home;
-  const _Figures({required this.home});
-
-  @override
-  Widget build(BuildContext context) {
-    final cgpa = home?.cgpa;
-    final credits = home?.completedCredits;
-    final term = home?.currentTerm?.name ?? home?.currentTerm?.code;
-    return StatStrip(items: [
-      StatBlock(
-        label: 'CGPA',
-        value: cgpa?.toStringAsFixed(2) ?? '—',
-        secretId: cgpa != null ? Secrets.cgpa : null,
-        hue: Hue.mint,
-      ),
-      StatBlock(
-        label: 'Credits',
-        value: credits?.toStringAsFixed(0) ?? '—',
-        numeric: credits,
-        format: (v) => v.toStringAsFixed(0),
-        hue: Hue.sky,
-      ),
-      StatBlock(
-        label: 'Term',
-        value: term ?? '—',
-        hue: Hue.peach,
-      ),
-    ]);
-  }
-}
-
-class _PersonalSection extends StatelessWidget {
+class _Personal extends StatelessWidget {
   final HomeSummary home;
-  const _PersonalSection(this.home);
+  const _Personal(this.home);
+
+  static List<(String, String)> _rows(HomeSummary home) => [
+        for (final (label, value) in [
+          ('Date of birth', home.dob),
+          ('Blood group', home.bloodGroup),
+          ('Phone', home.phone),
+          ('Father', home.fatherName),
+          ('Mother', home.motherName),
+        ])
+          if (value != null) (label, value),
+      ];
+
+  static bool has(HomeSummary home) => _rows(home).isNotEmpty;
 
   @override
-  Widget build(BuildContext context) {
-    final rows = <Widget>[
-      if (home.dob != null)
-        KeyValueRow(
-            icon: AppIcons.birthday, label: 'Date of birth', value: home.dob!),
-      if (home.bloodGroup != null)
-        KeyValueRow(
-            icon: AppIcons.bloodGroup,
-            label: 'Blood group',
-            value: home.bloodGroup!),
-      if (home.phone != null)
-        KeyValueRow(icon: AppIcons.phone, label: 'Phone', value: home.phone!),
-      if (home.fatherName != null)
-        KeyValueRow(
-            icon: AppIcons.family, label: 'Father', value: home.fatherName!),
-      if (home.motherName != null)
-        KeyValueRow(
-            icon: AppIcons.family, label: 'Mother', value: home.motherName!),
-    ];
-    return RowGroup(
-      title: 'Personal',
-      children: [
-        for (final r in rows)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Spacing.lg),
-            child: r,
+  Widget build(BuildContext context) => Section(
+        title: 'Personal details',
+        child: Panel(
+          child: Column(
+            children: [
+              for (final (label, value) in _rows(home))
+                KeyValueRow(label: label, value: value),
+            ],
           ),
-      ],
-    );
-  }
+        ),
+      );
 }

@@ -1,12 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/academics/course_history_model.dart';
-import 'package:open_campus/features/academics/course_history_page.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/dashboard/models.dart';
-import 'package:open_campus/features/dashboard/results_page.dart';
-import 'package:open_campus/features/services/gpa_calculator_page.dart';
+import 'package:open_campus/features/plan/gpa_page.dart';
+import 'package:open_campus/features/shell/app_shell.dart';
 import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -65,12 +64,12 @@ void main() {
   setUpAll(loadAppFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  const pages = {
-    'the GPA tool': GpaCalculatorPage(),
-    'Results': ResultsPage(),
-    'Course history': CourseHistoryPage(),
+  final shown = <String, Widget>{
+    'the GPA planner': const GpaPage(),
+    'the list of all terms': pages['all terms']!(),
+    'Home': const AppShell(),
   };
-  for (final MapEntry(key: name, value: page) in pages.entries) {
+  for (final MapEntry(key: name, value: page) in shown.entries) {
     testWidgets('$name keeps a hidden CGPA to itself until it is revealed',
         (tester) async {
       await pumpPage(tester, page,

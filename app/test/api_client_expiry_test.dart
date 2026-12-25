@@ -43,21 +43,20 @@ void main() {
         onSessionExpired: () => expiredFired++,
         adapter: _ScriptedAdapter([409, 200]), // blip, then success
       );
-      final res =
-          await client.getJson<Map>('/student/home', (j) => j as Map);
+      final res = await client.getJson<Map>('/student/home', (j) => j as Map);
       expect(res, isA<ApiOk<Map>>());
       expect(expiredFired, 0, reason: 'transient 409 must NOT fire expiry');
     });
 
-    test('TWO consecutive 409s = genuine expiry: fires callback once', () async {
+    test('TWO consecutive 409s = genuine expiry: fires callback once',
+        () async {
       var expiredFired = 0;
       final client = ApiClient(
         tokenProvider: () => 'tok',
         onSessionExpired: () => expiredFired++,
         adapter: _ScriptedAdapter([409, 409]),
       );
-      final res =
-          await client.getJson<Map>('/student/home', (j) => j as Map);
+      final res = await client.getJson<Map>('/student/home', (j) => j as Map);
       expect(res, isA<ApiSessionExpired<Map>>());
       expect(expiredFired, 1, reason: 'confirmed expiry fires exactly once');
     });
@@ -69,8 +68,7 @@ void main() {
         onSessionExpired: () => expiredFired++,
         adapter: _ScriptedAdapter([401]),
       );
-      final res =
-          await client.getJson<Map>('/student/home', (j) => j as Map);
+      final res = await client.getJson<Map>('/student/home', (j) => j as Map);
       expect(res, isA<ApiUnauthorized<Map>>());
       expect(expiredFired, 0);
     });

@@ -31,3 +31,19 @@ int termCode(String? term) {
 
 /// The label without its leading "[261] " code.
 String stripTermCode(String label) => label.replaceFirst(_codePrefix, '');
+
+/// "Fall 2025" for 253; null when [code] is not such a code.
+String? termName(int code) {
+  final season = switch (code % 10) {
+    1 => 'Spring',
+    2 => 'Summer',
+    3 => 'Fall',
+    _ => null,
+  };
+  return season == null || code < 100 || code > 999
+      ? null
+      : '$season ${2000 + code ~/ 10}';
+}
+
+/// A trimester by name, however UCAM wrote it.
+String termLabel(String label) => termName(termCode(label)) ?? stripTermCode(label);

@@ -57,7 +57,8 @@ class CalendarEvent {
       // events don't share an id within one calendar either.
       id: '$keyPrefix|${j['start_date'] ?? ''}|${j['end_date'] ?? ''}'
           '|${j['day'] ?? ''}|$event',
-      title: event,
+      // UIU marks some dates with asterisks for a footnote that isn't here.
+      title: event.replaceFirst(RegExp(r'[\s*]+$'), ''),
       detail: (j['day'] ?? '').toString(),
       date: start,
       endDate: _parseIso(j['end_date']),

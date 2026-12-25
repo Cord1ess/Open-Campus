@@ -3,40 +3,24 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
-import '../core/theme/motion.dart';
 
-/// Material 3 Expressive shape library (a subset), drawn as smooth polar
-/// outlines so they scale crisply at any size: the scalloped "cookie", the
-/// four-leaf "clover" and a softer eight-lobe "flower". Used as containers for icons and avatars, the way Expressive
-/// mixes round and scalloped forms for emphasis.
-enum ExpressiveShapeKind { cookie, clover, flower }
+/// The scalloped "cookie" of Material's shape library. It marks the one thing on
+/// a screen that is special: today, or the picture of an empty page.
+class CookieBorder extends ShapeBorder {
+  const CookieBorder();
 
-class ExpressiveShapeBorder extends ShapeBorder {
-  final ExpressiveShapeKind kind;
-  final double rotation;
-  const ExpressiveShapeBorder(this.kind, {this.rotation = 0});
-
-  (int lobes, double depth) get _spec => switch (kind) {
-        ExpressiveShapeKind.cookie => (9, 0.055),
-        ExpressiveShapeKind.clover => (4, 0.16),
-        ExpressiveShapeKind.flower => (8, 0.085),
-      };
+  static const _lobes = 9;
+  static const _depth = 0.055;
 
   Path _path(Rect rect) {
-    final (lobes, depth) = _spec;
-    final c = rect.center;
-    final r = math.min(rect.width, rect.height) / 2 / (1 + depth);
-    final path = Path();
-    const steps = 240;
-    for (var i = 0; i <= steps; i++) {
-      final t = i / steps * 2 * math.pi;
-      // Smooth lobes: a raised cosine keeps the valleys round, not pointed.
-      final wave = math.cos(lobes * (t + rotation));
-      final rr = r * (1 + depth * wave);
-      final p = Offset(c.dx + rr * math.cos(t), c.dy + rr * math.sin(t));
-      i == 0 ? path.moveTo(p.dx, p.dy) : path.lineTo(p.dx, p.dy);
-    }
-    return path..close();
+    final r = rect.shortestSide / 2 / (1 + _depth);
+    return Path()
+      ..addPolygon([
+        for (var i = 0; i < 180; i++)
+          rect.center +
+              Offset.fromDirection(i * math.pi / 90,
+                  r * (1 + _depth * math.cos(_lobes * i * math.pi / 90))),
+      ], true);
   }
 
   @override
@@ -55,74 +39,24 @@ class ExpressiveShapeBorder extends ShapeBorder {
   ShapeBorder scale(double t) => this;
 }
 
-/// A decorative Expressive shape that slowly turns (see [IdleSpin]).
-class SpinningShape extends StatelessWidget {
-  final double size;
-  final Color color;
-  final ExpressiveShapeKind kind;
-  final double rotation;
-  final Duration period;
-  final bool reverse;
-  final double bob;
-  const SpinningShape({
-    super.key,
-    required this.size,
-    required this.color,
-    this.kind = ExpressiveShapeKind.cookie,
-    this.rotation = 0,
-    this.period = const Duration(seconds: 30),
-    this.reverse = false,
-    this.bob = 0,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: IdleSpin(
-        period: period,
-        reverse: reverse,
-        bob: bob,
-        child: Container(
-          width: size,
-          height: size,
-          decoration: ShapeDecoration(
-            color: color,
-            shape: ExpressiveShapeBorder(kind, rotation: rotation),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// An icon centred in an Expressive shape filled with a pastel container.
+/// An icon on a cookie.
 class ShapeIcon extends StatelessWidget {
   final IconData icon;
-  final Hue hue;
-  final ExpressiveShapeKind shape;
+  final StatusTone tone;
   final double size;
-  final Color? color;
-  const ShapeIcon(
-    this.icon, {
-    super.key,
-    this.hue = Hue.peach,
-    this.shape = ExpressiveShapeKind.cookie,
-    this.size = 48,
-    this.color,
-  });
+  const ShapeIcon(this.icon,
+      {super.key, this.tone = StatusTone.accent, this.size = 56});
 
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
+    final colors = context.palette.tone(tone);
     return Container(
       width: size,
       height: size,
       alignment: Alignment.center,
-      decoration: ShapeDecoration(
-        color: color ?? p.container(hue),
-        shape: ExpressiveShapeBorder(shape),
-      ),
-      child: Icon(icon, size: size * 0.46, color: p.onContainer),
+      decoration:
+          ShapeDecoration(color: colors.container, shape: const CookieBorder()),
+      child: Icon(icon, size: size * 0.44, color: colors.onContainer),
     );
   }
 }

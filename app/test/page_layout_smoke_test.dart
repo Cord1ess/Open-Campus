@@ -57,8 +57,8 @@ void main() {
   ]) {
     testWidgets('the shell switches tabs on a $name', (tester) async {
       await pumpPage(tester, const AppShell(), size: size, textScale: 1.3);
-      for (final tab in ['Academics', 'Finance', 'Services', 'Home']) {
-        await tester.tap(find.byTooltip(tab).first);
+      for (final tab in ['Schedule', 'Courses', 'Finance', 'Plan', 'Home']) {
+        await tester.tap(find.bySemanticsLabel(tab).first);
         await settle(tester, 12);
         expect(tester.takeException(), isNull, reason: tab);
       }
@@ -68,14 +68,13 @@ void main() {
   testWidgets('home shows the time-sensitive sections and hides the CGPA',
       (tester) async {
     await pumpPage(tester, const AppShell());
-    expect(find.text('Your classes today'), findsOneWidget);
-    expect(find.text('Upcoming'), findsOneWidget);
+    expect(find.text('Needs attention'), findsOneWidget);
+    expect(find.text('Coming up'), findsOneWidget);
     expect(find.text('CGPA'), findsOneWidget);
     expect(find.text('3.67'), findsNothing);
     expect(find.text('••••'), findsOneWidget);
 
     final eye = find.byIcon(AppIcons.visibility).first;
-    // Centre it: the floating nav bar covers the bottom edge of the screen.
     await tester.runAsync(
         () => Scrollable.ensureVisible(tester.element(eye), alignment: 0.5));
     await settle(tester, 3);

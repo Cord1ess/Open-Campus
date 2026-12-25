@@ -58,7 +58,8 @@ void main() {
     for (final b in blocks) {
       expect(b.contains('UID:'), isTrue, reason: 'missing UID');
       expect(b.contains('DTSTAMP:'), isTrue, reason: 'missing DTSTAMP');
-      expect(b.contains('DTSTART;VALUE=DATE:'), isTrue, reason: 'missing DTSTART');
+      expect(b.contains('DTSTART;VALUE=DATE:'), isTrue,
+          reason: 'missing DTSTART');
       expect(b.contains('DTEND;VALUE=DATE:'), isTrue, reason: 'missing DTEND');
       expect(b.contains('SUMMARY:'), isTrue, reason: 'missing SUMMARY');
     }
@@ -89,7 +90,8 @@ void main() {
     expect(ics.contains('\r\n '), isTrue);
   });
 
-  test('TEXT values are escaped (comma, semicolon, ampersand kept literal)', () {
+  test('TEXT values are escaped (comma, semicolon, ampersand kept literal)',
+      () {
     expect(ics.contains(r'\,'), isTrue, reason: 'comma not escaped');
     expect(ics.contains(r'\;'), isTrue, reason: 'semicolon not escaped');
     expect(ics.contains('&'), isTrue, reason: 'ampersand should stay literal');

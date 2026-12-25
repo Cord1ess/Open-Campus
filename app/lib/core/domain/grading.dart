@@ -55,12 +55,6 @@ class PlannedCourse {
   return (gpa: cr == 0 ? null : qp / cr, credits: cr);
 }
 
-/// Weighted GPA of a set of (credit, gradePoint) pairs. Returns null if no
-/// credits. Courses with a null grade point are ignored. (Thin wrapper over
-/// [weightedGpaWithCredits] for call sites that only need the GPA.)
-double? weightedGpa(Iterable<({double credit, double? point})> courses) =>
-    weightedGpaWithCredits(courses).gpa;
-
 /// Snap a numeric grade point to the nearest valid UIU letter (for display of a
 /// "needed grade").
 Grade nearestGradeAtOrAbove(double point) {
@@ -142,40 +136,4 @@ double projectedCgpa({
   if (total <= 0) return currentCgpa;
   return (currentCgpa * completedCredits + trimesterGpa * trimesterCredits) /
       total;
-}
-
-/// Retake impact (UIU rule): the HIGHER of the two grades is what counts toward
-/// CGPA. So a retake only helps if the new grade beats the old; if it's lower,
-/// the previous (higher) grade still stands → zero/negative is clamped to "no
-/// loss". [improvement] is the per-course quality-point gain that actually
-/// counts.
-class RetakeImpact {
-  final double previousPoint;
-  final double newPoint;
-  final double credit;
-  /// Quality points that count toward CGPA (UIU keeps the higher grade), so this
-  /// is max(0, (new-prev)) * credit.
-  final double countedImprovement;
-  bool get improved => newPoint > previousPoint;
-  const RetakeImpact({
-    required this.previousPoint,
-    required this.newPoint,
-    required this.credit,
-    required this.countedImprovement,
-  });
-}
-
-RetakeImpact retakeImpact({
-  required double previousPoint,
-  required double newPoint,
-  required double credit,
-}) {
-  // UIU counts the higher grade — a worse retake doesn't lower your CGPA.
-  final delta = math.max(0.0, newPoint - previousPoint);
-  return RetakeImpact(
-    previousPoint: previousPoint,
-    newPoint: newPoint,
-    credit: credit,
-    countedImprovement: delta * credit,
-  );
 }

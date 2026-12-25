@@ -4,34 +4,34 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import 'calendar_model.dart';
 
-/// Pastel tile with an event's day over its month, coloured by the event type.
+extension CalendarEventTone on CalendarEventType {
+  StatusTone get tone => switch (this) {
+        CalendarEventType.exam => StatusTone.danger,
+        CalendarEventType.payment => StatusTone.warning,
+        CalendarEventType.holiday => StatusTone.success,
+        CalendarEventType.registration => StatusTone.accent,
+        CalendarEventType.classDay => StatusTone.info,
+        CalendarEventType.other => StatusTone.neutral,
+      };
+}
+
+/// An event's day over its month, in the colour of its kind.
 class DateTile extends StatelessWidget {
   final CalendarEvent event;
   final bool muted;
   const DateTile(this.event, {super.key, this.muted = false});
 
-  static Hue _hue(CalendarEventType t) => switch (t) {
-        CalendarEventType.exam => Hue.rose,
-        CalendarEventType.payment => Hue.lemon,
-        CalendarEventType.holiday => Hue.mint,
-        CalendarEventType.registration => Hue.peach,
-        CalendarEventType.classDay => Hue.sky,
-        CalendarEventType.other => Hue.lavender,
-      };
-
   @override
   Widget build(BuildContext context) {
-    final p = context.palette;
-    final scheme = context.scheme;
-    final fg = muted ? scheme.onSurfaceVariant : p.onContainer;
+    final colors =
+        context.palette.tone(muted ? StatusTone.neutral : event.type.tone);
     return Container(
-      width: 48,
-      constraints: const BoxConstraints(minHeight: 52),
-      padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
+      width: 44,
+      constraints: const BoxConstraints(minHeight: 44),
+      padding: const EdgeInsets.symmetric(vertical: 3),
       decoration: BoxDecoration(
-        color:
-            muted ? scheme.surfaceContainerHigh : p.container(_hue(event.type)),
-        borderRadius: BorderRadius.circular(Radii.sm + 2),
+        color: colors.container,
+        borderRadius: BorderRadius.circular(Radii.md),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
@@ -39,9 +39,12 @@ class DateTile extends StatelessWidget {
         children: [
           Text('${event.date.day}',
               style: context.text.titleMedium?.copyWith(
-                  color: fg, height: 1.05, fontFeatures: tabularFigures)),
+                  color: colors.onContainer,
+                  height: 1.15,
+                  fontFeatures: tabularFigures)),
           Text(monthShort(event.date),
-              style: context.text.labelSmall?.copyWith(color: fg)),
+              style: context.text.labelSmall
+                  ?.copyWith(color: colors.onContainer, height: 1.1)),
         ],
       ),
     );

@@ -2,49 +2,28 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
 
-/// A small pill label: pastel container with dark text (or a translucent white
-/// pill with [onColored] when it sits on a colour container).
+/// A small label that says how something stands.
 class StatusBadge extends StatelessWidget {
   final String label;
   final StatusTone tone;
   final IconData? icon;
-  final bool outlined;
-  final bool onColored;
-  const StatusBadge(
-    this.label, {
-    super.key,
-    this.tone = StatusTone.neutral,
-    this.icon,
-    this.outlined = false,
-    this.onColored = false,
-  });
+  const StatusBadge(this.label,
+      {super.key, this.tone = StatusTone.neutral, this.icon});
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final p = context.palette;
-    final fg = onColored
-        ? p.onContainer
-        : (tone == StatusTone.neutral ? scheme.onSurface : p.onContainer);
-    final bg = onColored
-        ? Colors.white.withValues(alpha: 0.55)
-        : outlined
-            ? Colors.transparent
-            : p.tintFor(tone, scheme);
+    final colors = context.palette.tone(tone);
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      padding: const EdgeInsets.symmetric(horizontal: Spacing.sm, vertical: 3),
       decoration: BoxDecoration(
-        color: bg,
-        borderRadius: BorderRadius.circular(Radii.full),
-        border: outlined && !onColored
-            ? Border.all(color: scheme.outlineVariant, width: 1.2)
-            : null,
+        color: colors.container,
+        borderRadius: BorderRadius.circular(Radii.sm),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: 14, color: fg),
+            Icon(icon, size: 14, color: colors.onContainer),
             const SizedBox(width: Spacing.xs),
           ],
           Flexible(
@@ -52,9 +31,7 @@ class StatusBadge extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: context.text.labelMedium?.copyWith(
-                    color: fg,
-                    fontWeight: FontWeight.w600,
-                    fontFeatures: tabularFigures)),
+                    color: colors.onContainer, fontFeatures: tabularFigures)),
           ),
         ],
       ),
@@ -62,7 +39,7 @@ class StatusBadge extends StatelessWidget {
   }
 }
 
-/// A status dot (compact lists and legends).
+/// A dot in a colour that means something: a course, a kind of date.
 class StatusDot extends StatelessWidget {
   final Color color;
   final double size;

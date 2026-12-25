@@ -108,31 +108,35 @@ what the server does and does not keep, and the app surfaces it to you in the UI
 
 ## Features
 
-**Academics**
+**Schedule**
 
-- Semester GPA and running CGPA, with an interactive trend chart
-- Per-course attendance with an at-risk indicator and the exact UIU deduction rules
-- Item-wise course marks (assessment breakdown per course)
-- Full course history: every course, grade, credit and per-trimester GPA
-- Weekly class routine with a live "next class" countdown and calendar (.ics) export
-- Exam schedules, academic calendar, and paginated UIU notices
+- Your week on a calendar, with the class that is on now, your breaks and calendar (.ics) export
+- Teachers' counselling hours laid over your own classes, and a list of the times you can both make
+- Every teacher's week: classes, office hours and counselling
+- Academic calendar by month, exam schedules and UIU notices
+
+**Courses**
+
+- One page per course: marks so far, the grade they lead to, and what each grade still takes
+- Rank, class average, attendance by date and the exact UIU deduction rules
+- Every trimester with its courses, grades, GPA and running CGPA
 
 **Finance**
 
-- Live balance and dues with a clear amount-owed hero
-- Installment plan (the official UIU 40 / 70 / 100 threshold plan) with deadline countdown
-- Full payment history, organized by trimester
+- What is due, and when each installment (the official UIU 40 / 70 / 100 plan) has to be paid
+- Full statement, organized by trimester
 
-**Tools**
+**Plan**
 
-- GPA calculator and target-CGPA planner (what you need next trimester to hit a goal)
+- Schedule planner: put sections on a calendar, see clashes, or let it suggest weeks around your wishes
+- GPA planner and target CGPA (what you need next trimester to hit a goal)
 - Tuition fee estimator with waivers, scholarships and retake rules
 
 **Experience**
 
 - Material 3 Expressive interface with contrast-checked colours, light / dark / AMOLED themes and custom accents
 - Instant launch via on-device caching
-- Responsive layouts for phone and desktop web
+- Made for phones, tablets and desktops, each with its own layout
 - On-device reminders for calendar events and installment deadlines
 
 ---
@@ -213,8 +217,8 @@ Open-Campus/
 ├── app/          Flutter client (Android + responsive web)
 │   ├── lib/
 │   │   ├── core/         API client, auth, cache, theme, notifications, domain math
-│   │   ├── features/     dashboard, academics, finance, services, profile, ...
-│   │   └── shared/       design-system widgets (cards, charts, avatar, ...)
+│   │   ├── features/     home, schedule, courses, finance, plan, profile, ...
+│   │   └── shared/       design-system widgets (calendars, lists, charts, ...)
 │   └── test/     unit and model tests
 ├── backend/      FastAPI proxy (stateless, no database)
 │   ├── app/

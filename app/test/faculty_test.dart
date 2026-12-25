@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/faculty/faculty_model.dart';
-import 'package:open_campus/features/faculty/faculty_page.dart';
+import 'package:open_campus/features/faculty/teacher_page.dart';
 import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -17,19 +17,21 @@ void main() {
   testWidgets('a teacher is found by initials and opens their week',
       (tester) async {
     await pumpPage(tester, pages['faculty']!(), size: tall);
-    expect(find.text('359 teachers'), findsOneWidget);
     // Only as many rows as the screen needs are built.
     expect(find.byType(ListRow).evaluate().length, lessThan(100));
 
     await tester.enterText(find.byType(TextField), 'tn42');
     await settle(tester);
-    expect(find.text('1 teacher'), findsOneWidget);
+    expect(find.byType(ListRow), findsOneWidget);
     await tester.tap(find.text('Teacher Number 42'));
     await settle(tester);
     expect(find.byType(TeacherPage), findsOneWidget);
     expect(find.text('Counselling hours'), findsOneWidget);
-    expect(find.text('Room 919 (B)'), findsNWidgets(4));
-    expect(find.text('08:30 AM - 09:50 AM · CSE 4165 (A)'), findsNWidgets(4));
+    // Four classes, four counselling hours and four meetings on the calendar.
+    expect(find.byType(WeekCalendar), findsOneWidget);
+    expect(find.text('CSE 4165 (A)'), findsNWidgets(4));
+    // The student has class at that hour, every day.
+    expect(find.text('You have a class'), findsNWidgets(4));
     expect(tester.takeException(), isNull);
   });
 
@@ -41,7 +43,7 @@ void main() {
     expect(find.text('No teacher matches “nobody”.'), findsOneWidget);
     await tester.tap(find.byTooltip('Clear'));
     await settle(tester);
-    expect(find.text('359 teachers'), findsOneWidget);
+    expect(find.text('Teacher Number 3'), findsOneWidget);
   });
 
   testWidgets('a teacher with nothing scheduled', (tester) async {

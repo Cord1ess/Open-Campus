@@ -2,14 +2,13 @@ import 'package:flutter/material.dart';
 
 import '../core/theme/app_theme.dart';
 import '../core/theme/motion.dart';
-import 'responsive.dart';
+import 'group.dart';
 import 'secret_value.dart';
 
-/// A labelled figure. Inside a [StatStrip] it renders as a pastel tile; on its
-/// own (or in a borderless strip) it is a plain label-over-value block.
+/// A figure with its label.
 ///
-/// [secretId] hides the value behind an eye toggle (see [SecretText]).
-/// [numeric] + [format] animate the value counting up.
+/// [secretId] hides it behind an eye (see [SecretText]); [numeric] with
+/// [format] counts up to it.
 class StatBlock extends StatelessWidget {
   final String label;
   final String value;
@@ -17,7 +16,6 @@ class StatBlock extends StatelessWidget {
   final Color? valueColor;
   final bool large;
   final VoidCallback? onTap;
-  final Hue? hue;
   final String? secretId;
   final double? numeric;
   final String Function(double v)? format;
@@ -30,46 +28,28 @@ class StatBlock extends StatelessWidget {
     this.valueColor,
     this.large = false,
     this.onTap,
-    this.hue,
     this.secretId,
     this.numeric,
     this.format,
   });
 
-  Widget _content(BuildContext context, {required bool onTile}) {
-    final scheme = context.scheme;
-    final p = context.palette;
-    final labelColor =
-        onTile ? p.onContainer.withValues(alpha: 0.72) : scheme.onSurfaceVariant;
-    final vColor = onTile ? p.onContainer : (valueColor ?? scheme.onSurface);
-    final style = (large
-            ? context.text.headlineMedium
-            : context.text.headlineSmall)
-        ?.copyWith(
-            color: vColor,
-            fontWeight: FontWeight.w800,
-            fontFeatures: tabularFigures);
+  @override
+  Widget build(BuildContext context) {
+    // Inherits the colour of a coloured card.
+    final ink = DefaultTextStyle.of(context).style.color;
+    final soft = ink?.withValues(alpha: 0.78);
+    final style =
+        (large ? context.text.displaySmall : context.text.headlineSmall)
+            ?.copyWith(color: valueColor ?? ink, fontFeatures: tabularFigures);
 
-    // Fixed line box: FittedBox reports its child's unscaled height, which
-    // under IntrinsicHeight overflowed the tile by a couple of pixels. Pinning
-    // the height to the scaled line height makes the measurement exact.
-    final fs = style?.fontSize ?? 22;
-    final lineH =
-        MediaQuery.textScalerOf(context).scale(fs) * (style?.height ?? 1.2) + 2;
-
-    Widget valueWidget;
+    final Widget figure;
     if (secretId != null) {
-      valueWidget = SecretText(
-        id: secretId!,
-        value: value,
-        style: style,
-        iconColor: vColor,
-        iconSize: large ? 22 : 18,
-      );
+      figure = SecretText(
+          id: secretId!, value: value, style: style, iconSize: large ? 22 : 18);
     } else if (numeric != null && format != null) {
-      valueWidget = CountUp(value: numeric!, format: format!, style: style);
+      figure = CountUp(value: numeric!, format: format!, style: style);
     } else {
-      valueWidget = Text(value, maxLines: 1, style: style);
+      figure = Text(value, maxLines: 1, style: style);
     }
 
     return Column(
@@ -79,124 +59,76 @@ class StatBlock extends StatelessWidget {
         Text(label,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
-            style: context.text.labelMedium?.copyWith(color: labelColor)),
-        const SizedBox(height: Spacing.xs),
+            style: context.text.labelMedium?.copyWith(color: soft)),
+        const SizedBox(height: Spacing.xxs),
+        // FittedBox reports the unscaled height of its child to a parent that
+        // asks for intrinsic sizes, so the line height is pinned.
         SizedBox(
-          height: lineH,
+          height: MediaQuery.textScalerOf(context).scale(style!.fontSize!) *
+                  style.height! +
+              2,
           child: FittedBox(
             fit: BoxFit.scaleDown,
             alignment: Alignment.centerLeft,
-            child: valueWidget,
+            child: figure,
           ),
         ),
-        if (note != null) ...[
-          const SizedBox(height: Spacing.xxs),
+        if (note != null)
           Text(note!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: context.text.bodySmall?.copyWith(color: labelColor)),
-        ],
+              style: context.text.bodySmall?.copyWith(color: soft)),
       ],
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final col = _content(context, onTile: false);
-    if (onTap == null) return col;
-    return InkWell(
-      borderRadius: BorderRadius.circular(Radii.sm),
-      onTap: onTap,
-      child: col,
     );
   }
 }
 
-/// A row of figures. Tiled (default): each figure is a pastel colour tile.
-/// [bordered] false: plain figures in a row, for use inside a card. Wraps to
-/// two per row on phones with more than three items.
+/// Figures side by side as one connected group; four become two by two where
+/// it is narrow.
 class StatStrip extends StatelessWidget {
   final List<StatBlock> items;
-  final bool bordered;
-  final List<Hue> hues;
-  const StatStrip({
-    super.key,
-    required this.items,
-    this.bordered = true,
-    this.hues = const [Hue.mint, Hue.sky, Hue.peach, Hue.lavender],
-  });
-
-  Hue _hueFor(BuildContext context, StatBlock b, int i) {
-    if (b.hue != null) return b.hue!;
-    final p = context.palette;
-    final v = b.valueColor;
-    if (v != null) {
-      if (v == p.dangerInk) return Hue.rose;
-      if (v == p.successInk) return Hue.mint;
-      if (v == p.warningInk) return Hue.lemon;
-      if (v == p.accentInk) return Hue.peach;
-      if (v == p.infoInk) return Hue.sky;
-    }
-    return hues[i % hues.length];
-  }
+  const StatStrip({super.key, required this.items});
 
   @override
-  Widget build(BuildContext context) {
-    final compact = Breakpoints.isCompact(context);
-    final twoCol = compact && items.length > 3;
-    final p = context.palette;
-
-    Widget cell(StatBlock b, int i) {
-      if (!bordered) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-          child: b,
-        );
-      }
-      final tile = Container(
-        padding: const EdgeInsets.fromLTRB(
-            Spacing.lg, Spacing.md + 2, Spacing.md, Spacing.md + 2),
-        decoration: BoxDecoration(
-          color: p.container(_hueFor(context, b, i)),
-          borderRadius: BorderRadius.circular(Radii.md),
-        ),
-        child: b._content(context, onTile: true),
-      );
-      if (b.onTap == null) return tile;
-      return PressScale(
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(Radii.md),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(onTap: b.onTap, child: tile),
-        ),
-      );
-    }
-
-    const gap = Spacing.sm + 2;
-    Widget row(List<int> idx) => IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              for (var k = 0; k < idx.length; k++) ...[
-                if (k > 0) const SizedBox(width: gap),
-                Expanded(child: cell(items[idx[k]], idx[k])),
-              ],
-            ],
-          ),
-        );
-
-    if (twoCol) {
-      final rows = <Widget>[];
-      for (var i = 0; i < items.length; i += 2) {
-        if (i > 0) rows.add(const SizedBox(height: gap));
-        rows.add(row([i, if (i + 1 < items.length) i + 1]));
-      }
-      return Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context) => LayoutBuilder(builder: (context, c) {
+        final n = items.length;
+        final cols = n > 3 && c.maxWidth < 520 ? 2 : n;
+        final rows = (n / cols).ceil();
+        return Column(
           mainAxisSize: MainAxisSize.min,
-          children: rows);
-    }
-    return row([for (var i = 0; i < items.length; i++) i]);
-  }
+          children: [
+            for (var r = 0; r < rows; r++) ...[
+              if (r > 0) const SizedBox(height: groupGap),
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = r * cols;
+                        i < n && i < (r + 1) * cols;
+                        i++) ...[
+                      if (i > r * cols) const SizedBox(width: groupGap),
+                      Expanded(
+                        child: GroupItem(
+                          onTap: items[i].onTap,
+                          corners: groupCorners(
+                            row: r,
+                            rows: rows,
+                            col: i - r * cols,
+                            cols: r == rows - 1 ? n - r * cols : cols,
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: Spacing.lg, vertical: 14),
+                            child: items[i],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ],
+        );
+      });
 }

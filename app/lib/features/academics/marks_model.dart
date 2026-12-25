@@ -72,10 +72,6 @@ class CourseMarks {
     return s.isEmpty ? c : s;
   }
 
-  double get attendancePct => (totalClass != null && totalClass! > 0)
-      ? ((present ?? 0) / totalClass! * 100)
-      : 0;
-
   factory CourseMarks.fromJson(Map<String, dynamic> j) => CourseMarks(
         course: readString(j['course']),
         trimester: readString(j['trimester']),

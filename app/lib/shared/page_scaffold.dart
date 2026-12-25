@@ -1,189 +1,192 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../core/theme/app_theme.dart';
 import 'app_icons.dart';
-import 'list_row.dart';
 import 'responsive.dart';
+import 'states.dart';
 
-/// Extra bottom space the app shell needs pages to leave free (the floating
-/// navigation bar sits over the content on phones).
-class ShellInsets extends InheritedWidget {
-  final double bottom;
-  const ShellInsets({super.key, required this.bottom, required super.child});
-
-  static double of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<ShellInsets>()?.bottom ?? 0;
-
-  @override
-  bool updateShouldNotify(ShellInsets old) => old.bottom != bottom;
-}
-
-/// The page frame used by every screen.
-///
-/// Pushed pages get a circular back button and a centred title. Top-level tab
-/// pages ([showBack] false) get a large bold title at the left. Content is
-/// centred to a readable width with consistent gutters on a soft canvas, and
-/// the bottom inset (safe area + floating nav) is handled here.
+/// The frame of every page: a title bar, and below it one scrolling column, or
+/// two that scroll on their own when there is a [side].
 class PageScaffold extends StatelessWidget {
   final String title;
-  final Widget? titleWidget;
-  final List<Widget>? actions;
+  final List<Widget> actions;
+
+  /// The views of this page. Beside the title when there is room, else above
+  /// the content.
+  final Widget? tabs;
   final Future<void> Function()? onRefresh;
-  final Widget? body;
-  final List<Widget>? slivers;
-  final Widget? floatingActionButton;
+  final Widget body;
+
+  /// A second column of [sideWidth]. Pass it only where two fit
+  /// ([Breakpoints.isExpanded]).
+  final Widget? side;
+  final double sideWidth;
+
+  /// Puts [side] before [body], as the list of a list-detail page.
+  final bool sideFirst;
   final double maxWidth;
-  final bool? showBack;
   final ScrollController? controller;
-  final double topGap;
 
   const PageScaffold({
     super.key,
     required this.title,
-    this.titleWidget,
-    this.actions,
+    required this.body,
+    this.actions = const [],
+    this.tabs,
     this.onRefresh,
-    this.body,
-    this.slivers,
-    this.floatingActionButton,
+    this.side,
+    this.sideWidth = 360,
+    this.sideFirst = false,
     this.maxWidth = Breakpoints.contentMaxWidth,
-    this.showBack,
     this.controller,
-    this.topGap = Spacing.sm,
-  }) : assert(body != null || slivers != null,
-            'Provide either body or slivers');
+  });
 
   @override
-  Widget build(BuildContext context) {
-    // Centre within the space this page actually gets (beside the sidebar on
-    // desktop), not the whole window.
-    return LayoutBuilder(
-        builder: (context, c) => _build(context, c.maxWidth));
-  }
+  Widget build(BuildContext context) =>
+      LayoutBuilder(builder: (context, c) => _build(context, c.maxWidth));
 
-  Widget _build(BuildContext context, double available) {
+  Widget _build(BuildContext context, double width) {
+    final gutter = Breakpoints.gutter(context);
+    final margin =
+        width > maxWidth + gutter * 2 ? (width - maxWidth) / 2 : gutter;
+    final tabsBelow = tabs != null && !Breakpoints.isExpanded(context);
+    final inner = ModalRoute.of(context)?.canPop ?? false;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final canPop = showBack ?? (ModalRoute.of(context)?.canPop ?? false);
-    final pad = Breakpoints.centeredPadding(context,
-        maxWidth: maxWidth, totalWidth: available);
-    final bottomInset = MediaQuery.paddingOf(context).bottom +
-        ShellInsets.of(context) +
-        Spacing.xxl;
-    final canvas = context.palette.canvas;
 
-    final edgeActions = actions == null
-        ? null
-        : <Widget>[
-            ...actions!,
-            SizedBox(width: (pad.right - Spacing.xs).clamp(Spacing.sm, 999.0)),
-          ];
+    Widget column(Widget child,
+        {double left = 0, double right = 0, bool main = true}) {
+      final scroll = SingleChildScrollView(
+        controller: main ? controller : null,
+        primary: false,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: EdgeInsets.fromLTRB(left, Spacing.sm, right,
+            Spacing.xxl + MediaQuery.paddingOf(context).bottom),
+        child: child,
+      );
+      if (!main || onRefresh == null) return scroll;
+      return RefreshIndicator(onRefresh: onRefresh!, child: scroll);
+    }
 
-    final SliverAppBar appBar;
-    if (canPop) {
-      appBar = SliverAppBar(
-        pinned: true,
-        backgroundColor: canvas,
-        toolbarHeight: 64,
-        systemOverlayStyle: appBarOverlayStyle(isDark),
-        leadingWidth: pad.left + 44,
-        leading: Padding(
-          padding: EdgeInsets.only(left: pad.left),
-          child: Center(
-            child: CircleButton(
-              icon: AppIcons.back,
-              tooltip: 'Back',
-              onPressed: () => Navigator.of(context).maybePop(),
-            ),
-          ),
-        ),
-        centerTitle: true,
-        title: titleWidget ??
-            Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.titleLarge),
-        actions: edgeActions,
+    final Widget content;
+    if (side case final side?) {
+      final first = sideFirst;
+      final sideColumn = SizedBox(
+        width: sideWidth + margin,
+        child: column(side,
+            left: first ? margin : 0, right: first ? 0 : margin, main: false),
+      );
+      final mainColumn = Expanded(
+        child:
+            column(body, left: first ? 0 : margin, right: first ? margin : 0),
+      );
+      const gap = SizedBox(width: Spacing.xl);
+      content = Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: first
+            ? [sideColumn, gap, mainColumn]
+            : [mainColumn, gap, sideColumn],
       );
     } else {
-      appBar = SliverAppBar(
-        pinned: true,
-        backgroundColor: canvas,
-        toolbarHeight: 72,
-        automaticallyImplyLeading: false,
-        systemOverlayStyle: appBarOverlayStyle(isDark),
-        centerTitle: false,
-        titleSpacing: pad.left,
-        title: titleWidget ??
-            Text(title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: context.text.headlineMedium),
-        actions: edgeActions,
+      content = column(
+        tabsBelow ? Stacked(gap: Spacing.lg, children: [tabs!, body]) : body,
+        left: margin,
+        right: margin,
       );
     }
 
-    final content = <Widget>[
-      appBar,
-      if (body != null)
-        SliverPadding(
-          padding: pad.copyWith(top: topGap, bottom: bottomInset),
-          sliver: SliverToBoxAdapter(child: body),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: appBarOverlayStyle(isDark),
+      child: Scaffold(
+        backgroundColor: context.palette.canvas,
+        body: SafeArea(
+          bottom: false,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              SizedBox(
+                height: 64,
+                child: Padding(
+                  // An icon button's glyph, not its target, lines up with the
+                  // content below.
+                  padding: EdgeInsets.only(
+                    left: inner ? margin - Spacing.sm : margin,
+                    right: margin - Spacing.sm,
+                  ),
+                  child: Row(
+                    children: [
+                      if (inner) ...[
+                        IconButton(
+                          icon: const Icon(AppIcons.back),
+                          tooltip: 'Back',
+                          onPressed: () => Navigator.of(context).maybePop(),
+                        ),
+                        const SizedBox(width: Spacing.xs),
+                      ],
+                      Expanded(
+                        child: Semantics(
+                          header: true,
+                          child: Text(title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: inner
+                                  ? context.text.titleLarge
+                                  : context.text.headlineMedium),
+                        ),
+                      ),
+                      if (tabs != null && !tabsBelow) ...[
+                        const SizedBox(width: Spacing.lg),
+                        SizedBox(width: 400, child: tabs),
+                        const SizedBox(width: Spacing.md),
+                      ],
+                      // A mouse can't pull the page down.
+                      if (onRefresh != null && !Breakpoints.isCompact(context))
+                        _RefreshButton(onRefresh!),
+                      ...actions,
+                    ],
+                  ),
+                ),
+              ),
+              if (tabsBelow && side != null)
+                Padding(
+                  padding: EdgeInsets.fromLTRB(margin, 0, margin, Spacing.sm),
+                  child: tabs,
+                ),
+              Expanded(child: content),
+            ],
+          ),
         ),
-      if (slivers != null) ...[
-        SliverToBoxAdapter(child: SizedBox(height: topGap)),
-        for (final s in slivers!) SliverPadding(padding: pad, sliver: s),
-        SliverToBoxAdapter(child: SizedBox(height: bottomInset)),
-      ],
-    ];
-
-    Widget scroll = CustomScrollView(
-      controller: controller,
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: content,
-    );
-    if (onRefresh != null) {
-      scroll = RefreshIndicator(
-        onRefresh: onRefresh!,
-        edgeOffset: 64,
-        child: scroll,
-      );
-    }
-    return Scaffold(
-      backgroundColor: canvas,
-      body: scroll,
-      floatingActionButton: floatingActionButton == null
-          ? null
-          : Padding(
-              padding: EdgeInsets.only(bottom: ShellInsets.of(context)),
-              child: floatingActionButton,
-            ),
+      ),
     );
   }
 }
 
-/// Vertical rhythm helper: children separated by [gap] (default section gap).
-class Stacked extends StatelessWidget {
-  final List<Widget> children;
-  final double gap;
-  final CrossAxisAlignment crossAxisAlignment;
-  const Stacked({
-    super.key,
-    required this.children,
-    this.gap = Spacing.xl + 4,
-    this.crossAxisAlignment = CrossAxisAlignment.stretch,
-  });
+class _RefreshButton extends StatefulWidget {
+  final Future<void> Function() onRefresh;
+  const _RefreshButton(this.onRefresh);
 
   @override
-  Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: crossAxisAlignment,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < children.length; i++) ...[
-          if (i > 0) SizedBox(height: gap),
-          children[i],
-        ],
-      ],
-    );
+  State<_RefreshButton> createState() => _RefreshButtonState();
+}
+
+class _RefreshButtonState extends State<_RefreshButton> {
+  bool _busy = false;
+
+  Future<void> _refresh() async {
+    setState(() => _busy = true);
+    try {
+      await widget.onRefresh();
+    } catch (_) {/* the page shows it */} finally {
+      if (mounted) setState(() => _busy = false);
+    }
   }
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+        tooltip: 'Refresh',
+        onPressed: _busy ? null : _refresh,
+        icon: _busy
+            ? const ExpressiveLoader(size: 24)
+            : const Icon(AppIcons.refresh),
+      );
 }

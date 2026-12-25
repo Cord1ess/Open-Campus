@@ -71,8 +71,8 @@ class OpenCampusApp extends ConsumerWidget {
       themeMode: theme.materialMode,
       // Smoothly cross-animate colors on theme/accent change (instead of a hard
       // snap). Cheap now that the ThemeData itself is memoized.
-      themeAnimationDuration: Motion.fast,
-      themeAnimationCurve: Motion.emphasized,
+      themeAnimationDuration: Motion.effectsTime,
+      themeAnimationCurve: Motion.effects,
       // Allow generous system text scaling (layouts wrap and figures shrink to
       // fit); clamp only the extreme end so dense tables stay usable.
       // MediaQuery.withClampedTextScaling subscribes to the text-scale factor
@@ -128,8 +128,8 @@ class _RootState extends ConsumerState<_Root> {
 
   void _onAuthChanged(AuthState? previous, AuthState next) {
     if (next is AuthSignedIn) return;
-    // Pages pushed on top of the shell would otherwise cover the login screen
-    // and keep showing the previous student's data.
+    // A dialog or sheet over the shell would otherwise stay on top of the login
+    // screen. The pages below it go with the shell.
     if (previous is AuthSignedIn) {
       Navigator.of(context).popUntil((route) => route.isFirst);
     }
@@ -174,9 +174,9 @@ class _RootState extends ConsumerState<_Root> {
     // A short cross-fade between launch stages (splash → login → app) so the
     // hand-off isn't a hard cut; no slide or scale.
     return AnimatedSwitcher(
-      duration: Motion.medium,
-      switchInCurve: Curves.easeOut,
-      switchOutCurve: Curves.easeOut,
+      duration: Motion.effectsTime,
+      switchInCurve: Motion.effects,
+      switchOutCurve: Motion.effects,
       child: KeyedSubtree(key: ValueKey(key), child: child),
     );
   }

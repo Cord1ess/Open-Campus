@@ -4,9 +4,9 @@ import 'package:open_campus/core/domain/grading.dart';
 import 'package:open_campus/core/theme/app_theme.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
-import 'package:open_campus/features/services/gpa_inputs.dart';
-import 'package:open_campus/features/services/target_planner.dart';
-import 'package:open_campus/features/services/tuition_tool_page.dart';
+import 'package:open_campus/features/finance/finance_page.dart';
+import 'package:open_campus/features/plan/gpa_inputs.dart';
+import 'package:open_campus/features/plan/target_planner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -39,14 +39,13 @@ void main() {
         },
       ],
     });
-    await pumpPage(tester, const TuitionToolPage(),
+    await pumpPage(tester, const FinancePage(),
         size: const Size(390, 3000),
         overrides: [
           billProvider.overrideWith((ref) => FixedResource(ref, bill)),
         ]);
-    expect(find.text('Discounts / waivers'), findsOneWidget);
-    expect(find.text('−17,500৳'), findsOneWidget);
-    expect(find.text('−2,500৳'), findsOneWidget);
+    expect(find.text('৳ 17,500'), findsOneWidget);
+    expect(find.textContaining('−৳ 2,500'), findsOneWidget);
     expect(find.textContaining('--'), findsNothing);
     expect(find.textContaining('−-'), findsNothing);
   });

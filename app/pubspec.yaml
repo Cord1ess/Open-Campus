@@ -22,6 +22,9 @@ dependencies:
   shared_preferences: ^2.3.3
   # Browser APIs (Notification) for web — WASM-safe (dart:js_interop based)
   web: ^1.1.0
+  # Google's HCT colour space, from which the theme's tones are derived. Flutter
+  # pins the version.
+  material_color_utilities: any
   # Charts for the data-dense dashboard
   fl_chart: ^0.69.2
   # Open external links (exam-routine Google Sheets, etc.)

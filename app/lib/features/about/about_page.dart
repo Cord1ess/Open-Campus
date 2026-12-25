@@ -10,22 +10,16 @@ class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    return PageScaffold(
-      title: 'Settings',
-      body: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 640),
-          child: const Stacked(
-            children: [
-              Reveal(child: AppearanceSection()),
-              Reveal(index: 1, child: ServerStatusSection()),
-              Reveal(index: 2, child: StorageSection()),
-              Reveal(index: 3, child: AboutSection()),
-            ],
-          ),
+  Widget build(BuildContext context) => const PageScaffold(
+        title: 'Settings',
+        maxWidth: Breakpoints.readingMaxWidth,
+        body: Stacked(
+          children: [
+            Reveal(child: AppearanceSection()),
+            Reveal(index: 1, child: ServerStatusSection()),
+            Reveal(index: 2, child: StorageSection()),
+            Reveal(index: 3, child: AboutSection()),
+          ],
         ),
-      ),
-    );
-  }
+      );
 }
