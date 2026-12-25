@@ -1,0 +1,39 @@
+name: Android build
+
+# Checks that the Android app still compiles. Separate from test.yml so that an
+# Android problem doesn't hold up a web deploy. It builds a
+# debug APK and doesn't publish anything.
+
+on:
+  pull_request:
+    paths: ['app/android/**', 'app/pubspec.*', '.github/workflows/android.yml']
+  push:
+    branches: [main]
+    paths: ['app/android/**', 'app/pubspec.*', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.47.8 # keep in step with test.yml
+          cache: true
+      - name: Build
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build apk --debug
