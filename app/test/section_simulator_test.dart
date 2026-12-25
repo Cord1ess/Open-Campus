@@ -273,6 +273,10 @@ void main() {
       expect(to12h('12:00'), '12:00 PM');
       expect(to12h('23:59'), '11:59 PM');
     });
+    test('accepts already-12h input and normalizes it', () {
+      expect(to12h('9:00 AM'), '9:00 AM');
+      expect(to12h('1:50 PM'), '1:50 PM');
+    });
     test('returns input unchanged when unparseable or out of range', () {
       expect(to12h('nope'), 'nope');
       expect(to12h('24:00'), '24:00'); // out of range → not silently mangled
