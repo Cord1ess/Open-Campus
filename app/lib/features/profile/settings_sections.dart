@@ -340,7 +340,7 @@ class AboutSection extends StatelessWidget {
               ListRow(
                 icon: AppIcons.update,
                 title: 'Check for updates',
-                subtitle: 'You have ${AppInfo.version} ${AppInfo.buildChannel}',
+                subtitle: 'You have version ${AppInfo.version}',
                 external: true,
                 onTap: () => openExternal(context, AppInfo.releasesUrl),
               ),
