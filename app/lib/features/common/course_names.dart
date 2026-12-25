@@ -5,8 +5,8 @@ import '../../core/domain/course_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../dashboard/dashboard_controller.dart';
 
-final _courseLabel = RegExp(
-    r'^\s*([A-Za-z]{2,5})\s*-?\s*(\d{3,4}[A-Za-z]?)\s*[:\-–]?\s*(.*)$');
+final _courseLabel =
+    RegExp(r'^\s*([A-Za-z]{2,5})\s*-?\s*(\d{3,4}[A-Za-z]?)\s*[:\-–]?\s*(.*)$');
 
 final _credits = RegExp(r'\s+\d+\.\d+$');
 
@@ -25,10 +25,18 @@ final _credits = RegExp(r'\s+\d+\.\d+$');
   return (code, rest.isEmpty ? null : rest);
 }
 
+final _sectionSuffix = RegExp(r'\s*\([^()]*\)$');
+
+/// The name alone out of "CSE 2217: Data Structure (A) 3.00", or else the code.
+String courseTitle(String label) {
+  final (code, title) = splitCourseLabel(label);
+  return title?.replaceFirst(_sectionSuffix, '') ?? code;
+}
+
 /// Every course title the app already knows, keyed by normalised code. Merged
-/// from attendance, course history, pre-advising and the section catalogue —
-/// whichever are loaded — so screens whose data only carries a code (the class
-/// routine, bills) can still show the course name.
+/// from the class routine, attendance, course history, pre-advising and the
+/// section catalogue — whichever are loaded — so that what only carries a code,
+/// like a bill, can still show the course name.
 final courseTitlesProvider = Provider<Map<String, String>>((ref) {
   final map = <String, String>{};
   void put(String? code, String? title) {
@@ -38,6 +46,9 @@ final courseTitlesProvider = Provider<Map<String, String>>((ref) {
     map.putIfAbsent(normalizeCourseCode(code), () => t);
   }
 
+  for (final s in ref.watch(homeProvider).dataOrNull?.routine ?? const []) {
+    put(s.courseCode, s.title);
+  }
   for (final c
       in ref.watch(attendanceProvider).dataOrNull?.courses ?? const []) {
     put(c.courseCode, c.title);
@@ -84,15 +95,15 @@ class CourseName extends ConsumerWidget {
     final (cleanCode, inline) = splitCourseLabel(code);
     final name = (title != null && title!.trim().isNotEmpty)
         ? title!.trim()
-        : (ref.watch(courseTitlesProvider.select(
-                (titles) => titles[normalizeCourseCode(cleanCode)])) ??
+        : (ref.watch(courseTitlesProvider
+                .select((titles) => titles[normalizeCourseCode(cleanCode)])) ??
             inline);
     final ts = (titleStyle ?? context.text.titleSmall)
         ?.copyWith(color: color ?? titleStyle?.color);
-    final cs = (codeStyle ?? context.text.bodySmall)?.copyWith(
-        color: color?.withValues(alpha: 0.75) ?? codeStyle?.color);
-    final sub = [cleanCode, if (extra != null && extra!.isNotEmpty) extra!]
-        .join(' · ');
+    final cs = (codeStyle ?? context.text.bodySmall)
+        ?.copyWith(color: color?.withValues(alpha: 0.75) ?? codeStyle?.color);
+    final sub =
+        [cleanCode, if (extra != null && extra!.isNotEmpty) extra!].join(' · ');
     if (name == null) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -101,7 +112,8 @@ class CourseName extends ConsumerWidget {
           Text(cleanCode,
               maxLines: maxLines, overflow: TextOverflow.ellipsis, style: ts),
           if (extra != null && extra!.isNotEmpty)
-            Text(extra!, maxLines: 1, overflow: TextOverflow.ellipsis, style: cs),
+            Text(extra!,
+                maxLines: 2, overflow: TextOverflow.ellipsis, style: cs),
         ],
       );
     }
@@ -109,9 +121,10 @@ class CourseName extends ConsumerWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(name, maxLines: maxLines, overflow: TextOverflow.ellipsis, style: ts),
+        Text(name,
+            maxLines: maxLines, overflow: TextOverflow.ellipsis, style: ts),
         const SizedBox(height: 1),
-        Text(sub, maxLines: 1, overflow: TextOverflow.ellipsis, style: cs),
+        Text(sub, maxLines: 2, overflow: TextOverflow.ellipsis, style: cs),
       ],
     );
   }

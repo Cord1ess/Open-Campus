@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/shell/app_shell.dart';
 import 'package:open_campus/shared/widgets.dart';
@@ -16,6 +17,17 @@ const _sizes = <String, Size>{
   'desktop': Size(1440, 3000),
 };
 
+const _normalText = {'phone', 'desktop'};
+
+/// The texts that end in an ellipsis because there is no room for them.
+Set<String> _cutOff(WidgetTester tester) => {
+      for (final r in tester.allRenderObjects.whereType<RenderParagraph>())
+        if (r.hasSize && r.size.width > 0 && r.didExceedMaxLines)
+          r.text.toPlainText()
+    }
+      // In a month's small cell; the day opens with the whole text.
+      ..remove('1st installment payment deadline');
+
 void main() {
   setUpAll(loadAppFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
@@ -23,10 +35,11 @@ void main() {
   for (final MapEntry(key: name, value: page) in pages.entries) {
     for (final MapEntry(key: sizeName, value: size) in _sizes.entries) {
       testWidgets('$name lays out on a $sizeName', (tester) async {
-        // Large text is what overflows; normal text is checked on a phone.
-        for (final scale in [if (sizeName == 'phone') 1.0, 1.3]) {
+        // Large text is what overflows; normal text also has to be whole.
+        for (final scale in [if (_normalText.contains(sizeName)) 1.0, 1.3]) {
           await pumpPage(tester, page(), size: size, textScale: scale);
           expect(tester.takeException(), isNull, reason: 'text scale $scale');
+          if (scale == 1.0) expect(_cutOff(tester), isEmpty);
         }
       });
     }

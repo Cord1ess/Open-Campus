@@ -137,7 +137,10 @@ class _AllTermsState extends ConsumerState<AllTerms> {
               for (final (i, t) in terms.indexed)
                 Reveal(
                   index: Reveal.firstScreen(i, after: 1),
-                  child: _TermRow(t, open: i == 0),
+                  child: _TermRow(t,
+                      open: i == 0,
+                      // The only GPA so far is the CGPA.
+                      showGpa: cgpaShown || graded.length > 1),
                 ),
             ],
           ),
@@ -247,7 +250,8 @@ class _Degree extends StatelessWidget {
 class _TermRow extends StatelessWidget {
   final _Term term;
   final bool open;
-  const _TermRow(this.term, {required this.open});
+  final bool showGpa;
+  const _TermRow(this.term, {required this.open, required this.showGpa});
 
   static String _credits(double v) =>
       '${v.toStringAsFixed(v % 1 == 0 ? 0 : 1)} credits';
@@ -257,7 +261,7 @@ class _TermRow extends StatelessWidget {
     final t = term;
     final trailing = t.running
         ? const StatusBadge('Running', tone: StatusTone.accent)
-        : t.gpa == null
+        : t.gpa == null || !showGpa
             ? null
             : Text(t.gpa!.toStringAsFixed(2),
                 style: context.text.titleMedium

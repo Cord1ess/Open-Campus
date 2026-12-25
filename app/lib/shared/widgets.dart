@@ -2,14 +2,9 @@
 library;
 
 export '../core/theme/motion.dart'
-    show
-        CountUp,
-        PressScale,
-        PushPage,
-        Reveal,
-        appRoute,
-        reduceMotion;
+    show CountUp, PressScale, PushPage, Reveal, appRoute, reduceMotion;
 export 'app_icons.dart';
+export 'check_mark.dart';
 export 'dates.dart';
 export 'expressive_shape.dart';
 export 'group.dart';

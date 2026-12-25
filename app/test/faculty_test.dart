@@ -29,9 +29,10 @@ void main() {
     expect(find.text('Counselling hours'), findsOneWidget);
     // Four classes, four counselling hours and four meetings on the calendar.
     expect(find.byType(WeekCalendar), findsOneWidget);
-    expect(find.text('CSE 4165 (A)'), findsNWidgets(4));
+    expect(find.text('Web Programming Laboratory'), findsNWidgets(4));
+    expect(find.text('Section A'), findsNWidgets(4));
     // The student has class at that hour, every day.
-    expect(find.text('You have a class'), findsNWidgets(4));
+    expect(find.text('In class'), findsNWidgets(4));
     expect(tester.takeException(), isNull);
   });
 

@@ -29,7 +29,7 @@ void main() {
     await settle(tester);
     expect(find.byType(CoursePage), findsOneWidget);
     expect(find.text('of 38'), findsOneWidget);
-    expect(find.text('you’re 8.25 above'), findsOneWidget);
+    expect(find.text('you +8.25'), findsOneWidget);
     expect(find.text('Mid Term'), findsOneWidget);
     expect(find.text('At this rate'), findsOneWidget);
     expect(find.text('B+'), findsWidgets, reason: '41.5 of 50 so far');

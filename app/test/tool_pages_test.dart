@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_campus/core/domain/grading.dart';
-import 'package:open_campus/core/theme/app_theme.dart';
+import 'package:open_campus/features/academics/advising_model.dart';
+import 'package:open_campus/features/academics/marks_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
 import 'package:open_campus/features/finance/finance_page.dart';
-import 'package:open_campus/features/plan/gpa_inputs.dart';
-import 'package:open_campus/features/plan/target_planner.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -50,51 +48,76 @@ void main() {
     expect(find.textContaining('−-'), findsNothing);
   });
 
-  testWidgets('the target planner follows a CGPA that changes under it',
+  testWidgets('the cost of the next trimester needs nothing filled in',
       (tester) async {
-    Widget planner(double cgpa) => MaterialApp(
-          theme: AppTheme.light(),
-          home: Scaffold(
-            body: SingleChildScrollView(
-              child: TargetPlannerCard(
-                  currentCgpa: cgpa, completedCredits: 90, cgpaShown: true),
-            ),
-          ),
-        );
-    await tester.pumpWidget(planner(3.0));
-    expect(tester.widget<Slider>(find.byType(Slider)).value, 3.25);
-    await tester.pumpWidget(planner(3.5));
-    expect(tester.takeException(), isNull);
-    expect(tester.widget<Slider>(find.byType(Slider)).value, 3.75);
-    // Nothing left to plan for: no slider, no crash.
-    await tester.pumpWidget(planner(4.0));
-    expect(tester.takeException(), isNull);
-    expect(find.byType(Slider), findsNothing);
+    const tall = Size(390, 5000);
+    await pumpPage(tester, pages['tuition']!(), size: tall);
+    // One new course of 3 credits, half waived as this trimester, and the fee.
+    expect(find.text('৳ 14,788'), findsNWidgets(2));
+    expect(find.byType(TextField), findsNothing);
+
+    // Adding the course that was failed before: half price, no waiver.
+    await tester.tap(find.text('Probability and Statistics'));
+    await settle(tester);
+    expect(find.text('৳ 23,075'), findsNWidgets(2));
+    expect(find.text('−৳ 8,288'), findsNWidgets(2));
+
+    await tester.tap(find.text('None'));
+    await settle(tester);
+    expect(find.text('৳ 31,363'), findsNWidgets(2));
   });
 
-  testWidgets('removing a course leaves the grades of the others alone',
+  testWidgets('courses that already run are not next trimester\'s',
       (tester) async {
-    final courses = [
-      for (final grade in [4.0, 3.0, 2.0])
-        PlannedCourse(label: '', credit: 3, gradePoint: grade),
-    ];
-    await tester.pumpWidget(MaterialApp(
-      theme: AppTheme.light(),
-      home: Scaffold(
-        body: SingleChildScrollView(
-          child: StatefulBuilder(
-            builder: (_, setState) => CourseListEditor(
-                courses: courses, onChanged: () => setState(() {})),
-          ),
-        ),
-      ),
-    ));
-    await tester.tap(find.byTooltip('Remove course').first);
-    await tester.pump();
-    final shown = tester
+    await pumpPage(tester, pages['tuition']!(),
+        size: const Size(390, 5000),
+        overrides: [
+          advisingProvider.overrideWith((ref) => FixedResource(
+              ref,
+              AdvisingData.fromJson({
+                'taken': [
+                  {'code': 'CSE 3521', 'title': 'Databases', 'credit': 3},
+                ],
+              }))),
+        ]);
+    expect(find.text('You chose in pre-advising'), findsNothing);
+    expect(find.text('Tap what you’ll take'), findsOneWidget);
+    expect(find.text('Choose your courses'), findsOneWidget);
+  });
+
+  testWidgets('without courses to choose from the credits can be set',
+      (tester) async {
+    await pumpPage(tester, pages['tuition']!(),
+        size: const Size(390, 5000),
+        overrides: [
+          advisingProvider
+              .overrideWith((ref) => FixedResource(ref, const AdvisingData())),
+        ]);
+    expect(find.text('9'), findsOneWidget, reason: 'as many as now');
+    await tester.tap(find.byTooltip('More credits'));
+    await settle(tester);
+    // 10 × 5,525, half of it waived, and 6,500.
+    expect(find.text('৳ 34,125'), findsNWidgets(2));
+  });
+
+  testWidgets('the GPA planner starts from the marks so far', (tester) async {
+    await pumpPage(tester, pages['gpa']!(),
+        size: const Size(390, 5000),
+        overrides: [
+          markCourseProvider.overrideWith((ref, key) async => CourseMarks(
+                  course: key.course,
+                  components: const [
+                    MarkComponent(name: 'Mid', obtained: 24, max: 30)
+                  ])),
+        ]);
+    expect(find.textContaining('80% so far'), findsWidgets);
+    final grades = tester
         .stateList<FormFieldState<double?>>(
             find.byType(DropdownButtonFormField<double?>))
         .map((s) => s.value);
-    expect(shown, [3.0, 2.0]);
+    expect(grades, contains(3.0));
+    expect(find.text('Retakes that help most'), findsOneWidget);
+    expect(find.textContaining('costs ৳ 8,288'), findsNWidgets(2));
+    expect(find.text('Show your CGPA to see what it takes.'), findsOneWidget);
   });
 }

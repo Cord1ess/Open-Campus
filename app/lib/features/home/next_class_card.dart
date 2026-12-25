@@ -30,7 +30,8 @@ class NextClassCard extends ConsumerWidget {
     final text = context.text;
     final home = ref.watch(homeProvider).dataOrNull;
     final now = ref.watch(minuteProvider);
-    final lead = home == null ? null : ClassNow.of(home.routine, now);
+    final lead =
+        home == null ? null : ClassNow.of(ref.watch(routineProvider), now);
     final term = home?.currentTerm;
 
     final Widget content;
@@ -73,10 +74,11 @@ class NextClassCard extends ConsumerWidget {
           const SizedBox(height: Spacing.md),
           CourseName(
             code: session.courseCode,
+            title: session.title,
             color: ink,
             titleStyle: text.headlineSmall,
             codeStyle: text.bodyMedium,
-            extra: sessionSection(session),
+            extra: sessionPlace(session),
           ),
           const SizedBox(height: Spacing.md),
           Text(

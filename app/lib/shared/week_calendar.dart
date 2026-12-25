@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 
@@ -27,18 +28,6 @@ String clockRange(int start, int end) {
   return '${same ? from.substring(0, from.length - 3) : from} – $to';
 }
 
-enum WeekEventStyle {
-  /// A filled block.
-  block,
-
-  /// A thin strip at the side of the day, behind which other events stay
-  /// readable: something that is on, but not for you.
-  strip,
-
-  /// Words on the empty column, for a gap between events.
-  gap,
-}
-
 /// Something that happens at the same time every week.
 class WeekEvent {
   /// The same event keeps its id, and so moves instead of blinking.
@@ -51,9 +40,11 @@ class WeekEvent {
   final int start;
   final int end;
   final String title;
-  final String? subtitle;
+
+  /// Short facts below the title, the most important first: the section, the
+  /// room.
+  final List<String> details;
   final ToneColors? colors;
-  final WeekEventStyle style;
   final VoidCallback? onTap;
 
   /// Overlaps with something it must not overlap with.
@@ -65,24 +56,23 @@ class WeekEvent {
     required this.start,
     required this.end,
     required this.title,
-    this.subtitle,
+    this.details = const [],
     this.colors,
-    this.style = WeekEventStyle.block,
     this.onTap,
     this.clash = false,
   });
 }
 
-/// A week of [events]: a column for each day, hours from top to bottom.
-class WeekCalendar extends StatelessWidget {
+const _dayGap = 4.0;
+
+/// A week of [events]: a column for each day, hours from top to bottom. A day is
+/// never narrower than its words need; where they don't all fit, the days
+/// scroll sideways beside the hours, starting with today.
+class WeekCalendar extends StatefulWidget {
   final List<WeekEvent> events;
 
   /// The current time. Marks today and the hour; null shows a week in general.
   final DateTime? now;
-
-  /// Shows this day alone, below the names of all days.
-  final int? focusDay;
-  final ValueChanged<int>? onDayTap;
 
   /// What a day is about as a whole, e.g. a holiday.
   final Map<int, String> dayNotes;
@@ -95,163 +85,109 @@ class WeekCalendar extends StatelessWidget {
     super.key,
     required this.events,
     this.now,
-    this.focusDay,
-    this.onDayTap,
     this.dayNotes = const {},
-    this.hourHeight = 56,
+    this.hourHeight = 72,
     this.minDays = 5,
   });
 
-  static const _dayGap = 4.0;
+  @override
+  State<WeekCalendar> createState() => _WeekCalendarState();
+}
 
-  List<int> get _weekDays {
-    final today = now == null ? -1 : weekIndex(now!);
+class _WeekCalendarState extends State<WeekCalendar> {
+  static const _minDayWidth = 116.0;
+
+  /// Beside another event at the same time.
+  static const _minLaneWidth = 100.0;
+
+  ScrollController? _scroll;
+
+  @override
+  void dispose() {
+    _scroll?.dispose();
+    super.dispose();
+  }
+
+  List<int> get _days {
+    final today = widget.now == null ? -1 : weekIndex(widget.now!);
     return [
       for (var d = 0; d < 7; d++)
-        if (d < minDays ||
-            d == today ||
-            d == focusDay ||
-            events.any((e) => e.day == d))
+        if (d < widget.minDays ||
+            (d == today && widget.minDays > 0) ||
+            widget.events.any((e) => e.day == d))
           d,
     ];
   }
 
   @override
   Widget build(BuildContext context) {
-    final weekDays = _weekDays;
-    final days = focusDay == null ? weekDays : [focusDay!];
-    final shown = [
-      for (final e in events)
-        if (days.contains(e.day) && e.end > e.start) e,
+    final days = _days;
+    if (days.isEmpty) return const SizedBox();
+    final now = widget.now;
+    final events = [
+      for (final e in widget.events)
+        if (e.end > e.start) e,
     ];
-    final timed = shown.where((e) => e.style != WeekEventStyle.gap);
-    final from = timed.isEmpty
+    final from = events.isEmpty
         ? 8 * 60
-        : timed.map((e) => e.start).reduce(math.min) ~/ 60 * 60;
-    final to = timed.isEmpty
+        : events.map((e) => e.start).reduce(math.min) ~/ 60 * 60;
+    final to = events.isEmpty
         ? 16 * 60
-        : math.max(from + 4 * 60,
-            (timed.map((e) => e.end).reduce(math.max) + 59) ~/ 60 * 60);
-    final notes = days.any(dayNotes.containsKey);
+        : (events.map((e) => e.end).reduce(math.max) + 59) ~/ 60 * 60;
     final large = MediaQuery.textScalerOf(context).scale(10) / 10;
+    final hour = widget.hourHeight * large.clamp(1.0, 1.6);
+    double top(int minutes) => (minutes - from) / 60 * hour;
 
     return LayoutBuilder(builder: (context, c) {
-      final gutter = (c.maxWidth < 480 ? 38.0 : 52.0) * math.min(large, 1.3);
-      final colW = (c.maxWidth - gutter + _dayGap) / days.length - _dayGap;
-      double left(int column) => gutter + column * (colW + _dayGap);
-      double top(int minutes) => (minutes - from) / 60 * hourHeight;
-      final height = top(to);
-      final today = now == null ? null : weekIndex(now!);
-      final minute = now == null ? -1 : now!.hour * 60 + now!.minute;
-      final nowLine = days.contains(today) && minute >= from && minute <= to
-          ? (left(days.indexOf(today!)), top(minute))
-          : null;
+      final gutter = (c.maxWidth < 480 ? 40.0 : 52.0) * math.min(large, 1.3);
+      final room = c.maxWidth - gutter;
+      final placed = [
+        for (final day in days)
+          _lanes([
+            for (final e in events)
+              if (e.day == day) e
+          ])
+      ];
+      final widths = _widths([
+        for (final day in placed)
+          math.max(_minDayWidth,
+                  _minLaneWidth * day.fold(1, (n, p) => math.max(n, p.of))) *
+              large.clamp(1.0, 1.3)
+      ], room);
+      final lefts = [0.0];
+      for (final w in widths) {
+        lefts.add(lefts.last + w + _dayGap);
+      }
+      final width = lefts.last - _dayGap;
+      final today = now == null ? -1 : days.indexOf(weekIndex(now));
+      final scroll = _scroll ??= ScrollController(
+          initialScrollOffset: lefts[math.max(0, today)]
+              .clamp(0, math.max(0, width - room))
+              .toDouble());
 
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
+      return Row(
+        // The hours stand beside the grid, whatever is above it.
+        crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          Padding(
-            padding: EdgeInsets.only(left: gutter),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (final (i, day) in weekDays.indexed) ...[
-                  if (i > 0) const SizedBox(width: _dayGap),
-                  Expanded(
-                    child: _DayHeader(
-                      day: day,
-                      date: switch (now) {
-                        final n? =>
-                          DateTime(n.year, n.month, n.day + day - weekIndex(n)),
-                        null => null,
-                      },
-                      today: day == today,
-                      selected: day == focusDay,
-                      onTap: onDayTap == null ? null : () => onDayTap!(day),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-          if (notes)
-            Padding(
-              padding: EdgeInsets.only(left: gutter, bottom: _dayGap),
-              child: Row(
-                children: [
-                  for (final (i, day) in days.indexed) ...[
-                    if (i > 0) const SizedBox(width: _dayGap),
-                    Expanded(child: _DayNote(dayNotes[day])),
-                  ],
-                ],
-              ),
-            ),
           SizedBox(
-            height: height + Spacing.sm,
-            child: Stack(
-              clipBehavior: Clip.none,
-              children: [
-                for (final (i, day) in days.indexed)
-                  AnimatedPositioned(
-                    key: ValueKey('day $day'),
-                    duration: _time(context),
-                    curve: Motion.settle,
-                    left: left(i),
-                    top: 0,
-                    width: colW,
-                    height: height,
-                    child: _DayColumn(
-                      hours: (to - from) ~/ 60,
-                      today: day == today,
-                    ),
-                  ),
-                for (var t = from; t <= to; t += 60)
-                  Positioned(
-                    left: 0,
-                    width: gutter - Spacing.sm,
-                    // Beside the line it names; the first and last stay inside.
-                    top: top(t) - (t == from ? 0 : 8),
-                    child: ExcludeSemantics(
-                      child: Text(clockLabel(t, short: true),
-                          textAlign: TextAlign.right,
-                          maxLines: 1,
-                          softWrap: false,
-                          style: context.text.labelSmall?.copyWith(
-                              color: context.scheme.onSurfaceVariant)),
-                    ),
-                  ),
-                // Behind the events, which would be hard to read through it.
-                if (nowLine != null)
-                  Positioned(
-                    left: nowLine.$1,
-                    top: nowLine.$2 - 1,
-                    width: colW - 4,
-                    height: 2,
-                    child: ColoredBox(color: context.scheme.onSurface),
-                  ),
-                for (final (i, day) in days.indexed)
-                  for (final p in _lanes([
-                    for (final e in shown)
-                      if (e.day == day) e
-                  ]))
-                    AnimatedPositioned(
-                      key: ValueKey(p.event.id),
-                      duration: _time(context),
-                      curve: Motion.settle,
-                      left: left(i) + 2 + p.offset * (colW - 4),
-                      top: top(p.event.start) + 1,
-                      width: math.max(p.width * (colW - 4) - p.gap, 3),
-                      height: math.max(
-                          top(p.event.end) - top(p.event.start) - 2, 8),
-                      child: _Appear(child: _Block(p.event)),
-                    ),
-                if (nowLine != null)
-                  Positioned(
-                      left: nowLine.$1 - 4,
-                      top: nowLine.$2 - 5,
-                      child: StatusDot(context.scheme.onSurface, size: 10)),
-              ],
+            width: gutter,
+            height: top(to) + Spacing.sm,
+            child: _Hours(from: from, to: to, hourHeight: hour),
+          ),
+          Expanded(
+            child: ScrollConfiguration(
+              behavior: const _DragWithAnything(),
+              child: SingleChildScrollView(
+                controller: scroll,
+                scrollDirection: Axis.horizontal,
+                physics: width <= room + 0.5
+                    ? const NeverScrollableScrollPhysics()
+                    : const ClampingScrollPhysics(),
+                child: SizedBox(
+                  width: math.max(width, room),
+                  child: _grid(days, placed, widths, lefts, from, to, top),
+                ),
+              ),
             ),
           ),
         ],
@@ -259,37 +195,124 @@ class WeekCalendar extends StatelessWidget {
     });
   }
 
+  /// The days share [room] equally, except for those that need more.
+  static List<double> _widths(List<double> needed, double room) {
+    final free = room - _dayGap * (needed.length - 1);
+    final equal = free / needed.length;
+    final wide = needed.where((w) => w > equal);
+    final rest = needed.length - wide.length;
+    final share =
+        rest == 0 ? 0.0 : (free - wide.fold(0.0, (a, b) => a + b)) / rest;
+    return [for (final w in needed) w > equal ? w : math.max(w, share)];
+  }
+
+  Widget _grid(List<int> days, List<List<_Placed>> placed, List<double> widths,
+      List<double> lefts, int from, int to, double Function(int minutes) top) {
+    final now = widget.now;
+    final today = now == null ? null : weekIndex(now);
+    final minute = now == null ? -1 : now.hour * 60 + now.minute;
+    final height = top(to);
+    final nowIn = days.contains(today) && minute >= from && minute <= to
+        ? days.indexOf(today!)
+        : null;
+
+    Widget row(Widget Function(int day) cell) => Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            for (final (i, day) in days.indexed) ...[
+              if (i > 0) const SizedBox(width: _dayGap),
+              SizedBox(width: widths[i], child: cell(day)),
+            ],
+          ],
+        );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        row((day) => _DayHeader(
+              day: day,
+              date: now == null
+                  ? null
+                  : DateTime(
+                      now.year, now.month, now.day + day - weekIndex(now)),
+              today: day == today,
+            )),
+        if (days.any(widget.dayNotes.containsKey))
+          Padding(
+            padding: const EdgeInsets.only(bottom: _dayGap),
+            child: row((day) => _DayNote(widget.dayNotes[day])),
+          ),
+        SizedBox(
+          height: height + Spacing.sm,
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              for (final (i, day) in days.indexed)
+                AnimatedPositioned(
+                  key: ValueKey('day $day'),
+                  duration: _time(context),
+                  curve: Motion.settle,
+                  left: lefts[i],
+                  top: 0,
+                  width: widths[i],
+                  height: height,
+                  child:
+                      _DayColumn(hours: (to - from) ~/ 60, today: day == today),
+                ),
+              // During an event the dot at its side is enough.
+              if (nowIn != null &&
+                  !placed[nowIn].any(
+                      (p) => p.event.start <= minute && p.event.end >= minute))
+                Positioned(
+                  left: lefts[nowIn],
+                  top: top(minute) - 1,
+                  width: widths[nowIn],
+                  height: 2,
+                  child: ColoredBox(color: context.scheme.onSurface),
+                ),
+              for (var i = 0; i < days.length; i++)
+                for (final p in placed[i])
+                  AnimatedPositioned(
+                    key: ValueKey(p.event.id),
+                    duration: _time(context),
+                    curve: Motion.settle,
+                    left: lefts[i] + 2 + p.lane * (widths[i] - 4) / p.of,
+                    top: top(p.event.start) + 1,
+                    width: (widths[i] - 4) / p.of - (p.lane < p.of - 1 ? 2 : 0),
+                    height:
+                        math.max(top(p.event.end) - top(p.event.start) - 2, 8),
+                    child: _Appear(child: _Block(p.event)),
+                  ),
+              if (nowIn != null)
+                Positioned(
+                    left: lefts[nowIn] - 4,
+                    top: top(minute) - 5,
+                    child: StatusDot(context.scheme.onSurface, size: 10)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   static Duration _time(BuildContext context) =>
       reduceMotion(context) ? Duration.zero : Motion.spatialTime;
 
-  /// Places a day's events next to each other where they overlap. Strips and
-  /// gaps take no room from the blocks.
+  /// Places a day's events next to each other where they overlap.
   static List<_Placed> _lanes(List<WeekEvent> events) {
+    final sorted = [...events]..sort((a, b) => a.start.compareTo(b.start));
     final placed = <_Placed>[];
-    final strips = events.where((e) => e.style == WeekEventStyle.strip);
-    for (final e in events) {
-      switch (e.style) {
-        case WeekEventStyle.strip:
-          placed.add(_Placed(e, 0, 0, 0));
-        case WeekEventStyle.gap:
-          placed.add(_Placed(e, 0, 1, 0));
-        case WeekEventStyle.block:
-      }
-    }
-    final blocks = [
-      for (final e in events)
-        if (e.style == WeekEventStyle.block) e
-    ]..sort((a, b) => a.start.compareTo(b.start));
-    for (var i = 0; i < blocks.length;) {
-      // A run of blocks that each overlap an earlier one.
-      var end = blocks[i].end;
+    for (var i = 0; i < sorted.length;) {
+      // A run of events that each overlap an earlier one.
+      var end = sorted[i].end;
       var j = i + 1;
-      while (j < blocks.length && blocks[j].start < end) {
-        end = math.max(end, blocks[j++].end);
+      while (j < sorted.length && sorted[j].start < end) {
+        end = math.max(end, sorted[j++].end);
       }
       final ends = <int>[];
       final lanes = <int>[];
-      for (final e in blocks.sublist(i, j)) {
+      for (final e in sorted.sublist(i, j)) {
         var lane = ends.indexWhere((end) => end <= e.start);
         if (lane < 0) {
           lane = ends.length;
@@ -299,13 +322,7 @@ class WeekCalendar extends StatelessWidget {
         lanes.add(lane);
       }
       for (var k = i; k < j; k++) {
-        final e = blocks[k];
-        final inset = strips.any((s) => s.start < e.end && e.start < s.end);
-        // Room for the strip at the left edge.
-        final from = inset ? 0.1 : 0.0;
-        final width = (1 - from) / ends.length;
-        placed.add(_Placed(e, from + lanes[k - i] * width, width,
-            lanes[k - i] < ends.length - 1 ? 2 : 0));
+        placed.add((event: sorted[k], lane: lanes[k - i], of: ends.length));
       }
       i = j;
     }
@@ -313,29 +330,58 @@ class WeekCalendar extends StatelessWidget {
   }
 }
 
-class _Placed {
-  final WeekEvent event;
+/// An event in one of the lanes that share the width of its day.
+typedef _Placed = ({WeekEvent event, int lane, int of});
 
-  /// Share of the column.
-  final double offset;
-  final double width;
-  final double gap;
-  const _Placed(this.event, this.offset, this.width, this.gap);
+/// Lets a mouse drag the days too; most have no wheel for going sideways.
+class _DragWithAnything extends MaterialScrollBehavior {
+  const _DragWithAnything();
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => PointerDeviceKind.values.toSet();
+
+  @override
+  Widget buildScrollbar(
+          BuildContext context, Widget child, ScrollableDetails details) =>
+      child;
+}
+
+/// The hours at the side, each beside the line it names.
+class _Hours extends StatelessWidget {
+  final int from;
+  final int to;
+  final double hourHeight;
+  const _Hours(
+      {required this.from, required this.to, required this.hourHeight});
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            for (var t = from; t <= to; t += 60)
+              Positioned(
+                left: 0,
+                right: Spacing.sm,
+                top: (t - from) / 60 * hourHeight - (t == from ? 0 : 8),
+                child: Text(clockLabel(t, short: true),
+                    textAlign: TextAlign.right,
+                    maxLines: 1,
+                    softWrap: false,
+                    style: context.text.labelSmall
+                        ?.copyWith(color: context.scheme.onSurfaceVariant)),
+              ),
+          ],
+        ),
+      );
 }
 
 class _DayHeader extends StatelessWidget {
   final int day;
   final DateTime? date;
   final bool today;
-  final bool selected;
-  final VoidCallback? onTap;
-  const _DayHeader({
-    required this.day,
-    required this.date,
-    required this.today,
-    required this.selected,
-    this.onTap,
-  });
+  const _DayHeader(
+      {required this.day, required this.date, required this.today});
 
   @override
   Widget build(BuildContext context) {
@@ -343,55 +389,35 @@ class _DayHeader extends StatelessWidget {
     final name = _dayNames[day];
     return Semantics(
       header: true,
-      button: onTap != null,
-      selected: selected,
-      onTap: onTap,
       label: '$name${date == null ? '' : ' ${date!.day}'}'
           '${today ? ', today' : ''}',
       excludeSemantics: true,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(Radii.md),
-        child: AnimatedContainer(
-          duration: Motion.effectsTime,
-          curve: Motion.effects,
-          margin: const EdgeInsets.only(bottom: Spacing.xs),
-          padding: const EdgeInsets.symmetric(vertical: Spacing.xs),
-          decoration: BoxDecoration(
-            color: selected
-                ? scheme.secondaryContainer
-                : scheme.secondaryContainer.withValues(alpha: 0),
-            borderRadius: BorderRadius.circular(Radii.md),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(shortDay(name),
-                    style: context.text.labelMedium?.copyWith(
-                        color:
-                            today ? scheme.onSurface : scheme.onSurfaceVariant,
-                        fontWeight: today ? FontWeight.w700 : null)),
-              ),
-              if (date != null)
-                Container(
-                  width: 36,
-                  height: 36,
-                  alignment: Alignment.center,
-                  decoration: today
-                      ? ShapeDecoration(
-                          color: scheme.primary, shape: const CookieBorder())
-                      : null,
-                  child: FittedBox(
-                    child: Text('${date!.day}',
-                        style: context.text.titleMedium?.copyWith(
-                            color: today ? scheme.onPrimary : null,
-                            fontFeatures: tabularFigures)),
-                  ),
+      child: Padding(
+        padding: const EdgeInsets.only(bottom: Spacing.sm),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(shortDay(name),
+                style: context.text.labelMedium?.copyWith(
+                    color: today ? scheme.onSurface : scheme.onSurfaceVariant,
+                    fontWeight: today ? FontWeight.w700 : null)),
+            if (date != null)
+              Container(
+                width: 36,
+                height: 36,
+                alignment: Alignment.center,
+                decoration: today
+                    ? ShapeDecoration(
+                        color: scheme.primary, shape: const CookieBorder())
+                    : null,
+                child: FittedBox(
+                  child: Text('${date!.day}',
+                      style: context.text.titleMedium?.copyWith(
+                          color: today ? scheme.onPrimary : null,
+                          fontFeatures: tabularFigures)),
                 ),
-            ],
-          ),
+              ),
+          ],
         ),
       ),
     );
@@ -504,133 +530,100 @@ class _Appear extends StatelessWidget {
   }
 }
 
-/// An event. It shows as much as fits: the title first, then the time, then the
-/// rest.
+/// An event: its title in full, then as many of its details as there is room for
+/// in whole lines, and the time last, which its place already tells.
 class _Block extends StatelessWidget {
   final WeekEvent event;
   const _Block(this.event);
 
   @override
   Widget build(BuildContext context) {
-    final scheme = context.scheme;
     final range = clockRange(event.start, event.end);
-    final label = [
-      event.title,
-      event.subtitle,
-      '${_dayNames[event.day]} $range',
-      if (event.clash) 'clashes',
-    ].nonNulls.join(', ');
-
-    switch (event.style) {
-      case WeekEventStyle.gap:
-        return ExcludeSemantics(
-          child: Center(
-            child: Text(event.title,
-                textAlign: TextAlign.center,
-                maxLines: 3,
-                overflow: TextOverflow.clip,
-                style: context.text.labelSmall
-                    ?.copyWith(color: scheme.onSurfaceVariant)),
-          ),
-        );
-      case WeekEventStyle.strip:
-        return OverflowBox(
-          alignment: Alignment.centerLeft,
-          minWidth: 5,
-          maxWidth: 5,
-          child: Tooltip(
-            message: '${event.title}\n$range',
-            child: Semantics(
-              label: label,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: event.colors?.ink ?? scheme.outline,
-                  borderRadius: BorderRadius.circular(3),
-                ),
-                child: const SizedBox.expand(),
-              ),
-            ),
-          ),
-        );
-      case WeekEventStyle.block:
-    }
-
+    // The hours beside the calendar say whether it is morning.
+    final brief = range.replaceAll(RegExp(' [AP]M'), '');
     final colors = event.colors ?? context.palette.tone(StatusTone.neutral);
     final ink = colors.onContainer;
+    final title = context.text.labelMedium!
+        .copyWith(color: ink, fontWeight: FontWeight.w600, height: 1.2);
+    final small = context.text.labelSmall!
+        .copyWith(color: ink.withValues(alpha: 0.85), height: 1.25);
+    final scaler = MediaQuery.textScalerOf(context);
+    double line(TextStyle s) => scaler.scale(s.fontSize!) * s.height!;
+
+    final whole = [event.title, ...event.details, range].join('\n');
     return Semantics(
       button: event.onTap != null,
-      label: label,
+      label: [
+        event.title,
+        ...event.details,
+        '${_dayNames[event.day]} $range',
+        if (event.clash) 'clashes',
+      ].join(', '),
       excludeSemantics: true,
       onTap: event.onTap,
-      child: Material(
-        color: colors.container,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(Radii.sm),
-          side: event.clash
-              ? BorderSide(color: scheme.error, width: 2)
-              : BorderSide.none,
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: event.onTap,
-          child: LayoutBuilder(builder: (context, c) {
-            final narrow = c.maxWidth < 72;
-            final title = context.text.labelMedium!.copyWith(
-                color: ink,
-                fontWeight: FontWeight.w600,
-                fontSize: narrow ? 11 : null,
-                height: 1.2);
-            final small = context.text.labelSmall!
-                .copyWith(color: ink.withValues(alpha: 0.85), height: 1.25);
-            final scale = MediaQuery.textScalerOf(context);
-            double line(TextStyle s) => scale.scale(s.fontSize!) * s.height!;
-            final pad = c.maxHeight < 30
-                ? const EdgeInsets.symmetric(horizontal: 6)
-                : EdgeInsets.symmetric(horizontal: narrow ? 5 : 8, vertical: 5);
+      child: Tooltip(
+        message: whole,
+        waitDuration: const Duration(milliseconds: 500),
+        child: Material(
+          color: colors.container,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(Radii.sm),
+            side: event.clash
+                ? BorderSide(color: context.scheme.error, width: 2)
+                : BorderSide.none,
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            onTap: event.onTap,
+            child: LayoutBuilder(builder: (context, c) {
+              final short = c.maxHeight < line(title) + 10;
+              final pad = EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: short ? 0 : math.min(6, c.maxHeight * 0.08));
+              final room = c.maxHeight - pad.vertical;
 
-            var room = c.maxHeight - pad.vertical - line(title);
-            final time = !narrow && room >= line(small);
-            if (time) room -= line(small);
-            final titleLines =
-                1 + math.max(0, room ~/ line(title)).clamp(0, narrow ? 3 : 1);
-            room -= (titleLines - 1) * line(title);
-            final sub = event.subtitle != null && room >= line(small);
-            return Padding(
-              padding: pad,
-              child: ClipRect(
-                child: OverflowBox(
-                  alignment: c.maxHeight < 30
-                      ? Alignment.centerLeft
-                      : Alignment.topLeft,
-                  maxHeight: double.infinity,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(event.title,
-                          maxLines: titleLines,
-                          overflow: narrow
-                              ? TextOverflow.clip
-                              : TextOverflow.ellipsis,
-                          style: title),
-                      if (time)
-                        Text(range,
-                            maxLines: 1,
-                            softWrap: false,
-                            overflow: TextOverflow.fade,
-                            style:
-                                small.copyWith(fontFeatures: tabularFigures)),
-                      if (sub)
-                        Text(event.subtitle!,
-                            maxLines: math.max(1, room ~/ line(small)),
+              final painter = TextPainter(
+                  text: TextSpan(text: event.title, style: title),
+                  textDirection: TextDirection.ltr,
+                  textScaler: scaler)
+                ..layout(maxWidth: math.max(0, c.maxWidth - pad.horizontal));
+              final wanted = painter.computeLineMetrics().length;
+              painter.dispose();
+
+              final lines = wanted.clamp(
+                  1, math.max<int>(1, (room / line(title)).floor()));
+              final left =
+                  ((room - lines * line(title)) / line(small) + 0.05).floor();
+              final details =
+                  [...event.details, brief].take(math.max<int>(0, left));
+
+              return Padding(
+                padding: pad,
+                child: ClipRect(
+                  child: OverflowBox(
+                    alignment: short ? Alignment.centerLeft : Alignment.topLeft,
+                    maxHeight: double.infinity,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(event.title,
+                            maxLines: lines,
                             overflow: TextOverflow.ellipsis,
-                            style: small),
-                    ],
+                            style: title),
+                        for (final d in details)
+                          Text(d,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style:
+                                  small.copyWith(fontFeatures: tabularFigures)),
+                      ],
+                    ),
                   ),
                 ),
-              ),
-            );
-          }),
+              );
+            }),
+          ),
         ),
       ),
     );

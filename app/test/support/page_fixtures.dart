@@ -70,7 +70,7 @@ class FailedResource<T> extends ResourceController<T> {
 
 class _SignedIn extends AuthController {
   _SignedIn(super.ref) {
-    state = const AuthSignedIn('011221234');
+    state = const AuthSignedIn('011221000');
   }
 
   @override
@@ -79,7 +79,7 @@ class _SignedIn extends AuthController {
 
 final _home = HomeSummary.fromJson({
   'name': 'Test Student With A Fairly Long Name',
-  'roll': '011221234',
+  'roll': '011221000',
   'dob': '1 Jan 2003',
   'blood_group': 'O+',
   'phone': '01700000000',
@@ -123,10 +123,19 @@ final _home = HomeSummary.fromJson({
         'day': day,
         'course_code': 'CSE 3521',
         'section': 'B',
+        'title': 'Database Management Systems',
         'start': '11:11 AM',
         'end': '12:30 PM',
       },
     ],
+    {
+      'day': 'Saturday',
+      'course_code': 'CSE 4000A',
+      'section': 'I',
+      'title': 'Final Year Design Project - I',
+      'start': '01:51 PM',
+      'end': '04:20 PM',
+    },
   ],
 });
 
@@ -144,7 +153,7 @@ final _attendance = AttendanceData.fromJson({
   'courses': [
     {
       'course_code': 'CSE 4165',
-      'title': 'Web Programming Laboratory with an unusually long title',
+      'title': 'Web Programming Laboratory',
       'section': 'A',
       'absent': 2,
       'present': 10,
@@ -186,58 +195,65 @@ final _notices = NoticesData.fromJson({
   ],
 });
 
+/// A trimester with a retake at half price, a final project without a waiver and
+/// half of the other tuition waived: 36,888 in all, of which 10,000 is paid.
 final _bill = BillData.fromJson({
   'total_billed': 650000,
   'total_discount': 17500,
   'total_paid': 620000,
-  'balance': 12500,
+  'balance': 26887.5,
   'payment_methods': [
     {'code': 'bk', 'name': 'bKash'},
     {'code': 'vm', 'name': 'Visa / Master'},
   ],
   'items': [
+    {'fee_type': 'Student Payment', 'payment': 10000, 'date': '01-Mar-26'},
     {
-      'fee_type': 'Tuition Fee',
-      'course_code': 'CSE 4165',
-      'credit': 3,
-      'amount': 19500,
-      'trimester': '[261] Spring 2026',
-      'date': '25-Feb-26',
-    },
-    {
-      'fee_type': 'Trimester Fee',
-      'amount': 6500,
-      'trimester': '[261] Spring 2026',
-      'date': '25-Feb-26',
-    },
-    {
-      'fee_type': 'Payment',
-      'payment': 10000,
-      'date': '01-Mar-26',
-      'remark': 'bKash',
-    },
-    {
-      'fee_type': 'Waiver',
-      'discount': 2500,
-      'trimester': '[261] Spring 2026',
+      'fee_type': 'Tuition Waiver',
+      'discount': -11050,
+      'trimester': '2026 Spring',
       'date': '26-Feb-26',
     },
     {
-      'fee_type': 'Tuition Fee',
-      'course_code': 'CSE 3521',
-      'credit': 3,
-      'amount': 19500,
-      'trimester': '[253] Fall 2025',
-      'date': '20-Oct-25',
+      'fee_type': 'Retake Discount',
+      'discount': -8287.5,
+      'trimester': '2026 Spring',
+      'date': '25-Feb-26',
+      'remark': '50% Discount for 1st time Retake',
     },
     {
-      'fee_type': 'Payment',
-      'payment': 26000,
-      'date': '25-Oct-25',
+      'fee_type': 'Trimester Fee/ Semester Fee',
+      'amount': 6500,
+      'trimester': '2026 Spring',
+      'date': '25-Feb-26',
     },
+    for (final (code, credit) in const [
+      ('CSE 4165', 1),
+      ('CSE 3521', 3),
+      ('CSE 4000A', 2),
+      ('MATH 2205', 3),
+    ])
+      {
+        'fee_type': 'Tuition Fee',
+        'course_code': code,
+        'credit': credit,
+        'amount': credit * 5525,
+        'trimester': '2026 Spring',
+        'date': '25-Feb-26',
+      },
+    {
+      'fee_type': 'Tuition Fee',
+      'course_code': 'EEE 2113',
+      'credit': 3,
+      'amount': 16575,
+      'trimester': '2025 Fall',
+      'date': '20-Oct-25',
+    },
+    {'fee_type': 'Student Payment', 'payment': 16575, 'date': '25-Oct-25'},
   ],
 });
 
+/// The graded courses add up to the CGPA, as on UCAM.
 final _history = CourseHistoryData.fromJson({
   'program': 'B.Sc. in Computer Science & Engineering',
   'batch': '221',
@@ -251,37 +267,34 @@ final _history = CourseHistoryData.fromJson({
     {'trimester': '261', 'credit': 12, 'gpa': 3.80, 'cgpa': 3.67},
   ],
   'courses': [
-    {
-      'trimester': '261',
-      'course_code': 'CSE 4165',
-      'course_name': 'Web Programming Laboratory',
-      'credit': 1,
-      'grade': 'A',
-      'point': 4.0,
-    },
-    {
-      'trimester': '261',
-      'course_code': 'CSE 3521',
-      'course_name': 'Database Management Systems',
-      'credit': 3,
-      'is_running': true,
-    },
-    {
-      'trimester': '253',
-      'course_code': 'EEE 2113',
-      'course_name': 'Electrical Circuits',
-      'credit': 3,
-      'grade': 'B+',
-      'point': 3.33,
-    },
-    {
-      'trimester': '253',
-      'course_code': 'MATH 2205',
-      'course_name': 'Probability and Statistics',
-      'credit': 3,
-      'grade': 'F',
-      'point': 0,
-    },
+    for (final (code, name, credit) in const [
+      ('CSE 4165', 'Web Programming Laboratory', 1),
+      ('CSE 3521', 'Database Management Systems', 3),
+      ('CSE 4000A', 'Final Year Design Project - I', 2),
+      ('MATH 2205', 'Probability and Statistics', 3),
+    ])
+      {
+        'trimester': '261',
+        'course_code': code,
+        'course_name': name,
+        'credit': credit,
+        'is_running': true,
+      },
+    for (final (code, name, credit, grade, point) in const [
+      ('EEE 2113', 'Electrical Circuits', 3, 'B+', 3.33),
+      ('MATH 2205', 'Probability and Statistics', 3, 'F', 0),
+      ('PHY 2105', 'Physics', 3, 'C-', 1.67),
+      ('ENG 1013', 'Intensive English II', 3, 'B-', 2.67),
+      ('CSE 1111', 'Structured Programming Language', 3, 'A', 4),
+    ])
+      {
+        'trimester': '253',
+        'course_code': code,
+        'course_name': name,
+        'credit': credit,
+        'grade': grade,
+        'point': point,
+      },
   ],
 });
 
@@ -312,6 +325,13 @@ AcademicCalendarData calendarFixture() {
             'start_date': d(5),
             'date_text': 'In five days',
           },
+          for (final (n, days) in [('2nd', 35), ('3rd', 64)])
+            {
+              'event': '$n installment payment deadline',
+              'day': 'Sun',
+              'start_date': d(days),
+              'date_text': 'Later',
+            },
           {
             'event': 'Mid-term examinations',
             'day': 'Sat-Thu',
@@ -424,6 +444,22 @@ final _details = CourseDetails.fromJson({
   },
 });
 
+/// Rooms and teachers of the running courses.
+final _classTimes = [
+  for (final (course, room, initials) in const [
+    ('CSE 4165', '328', 'EFM'),
+    ('CSE 3521', '404', 'EFM'),
+    ('CSE 4000A', '711', 'ADN'),
+  ])
+    CourseTimes.fromJson({
+      'course': course,
+      'initials': initials,
+      'schedule': [
+        {'day': 'Saturday', 'time': '08:30 AM - 09:50 AM', 'room': room},
+      ],
+    }),
+];
+
 /// Every data provider pinned to the fixtures above.
 List<Override> testOverrides() => [
       authControllerProvider.overrideWith((ref) => _SignedIn(ref)),
@@ -438,6 +474,7 @@ List<Override> testOverrides() => [
           .overrideWith((ref) => FixedResource(ref, calendarFixture())),
       sectionCatalogProvider
           .overrideWith((ref) => FixedResource(ref, _catalog)),
+      classTimesProvider.overrideWith((ref) async => _classTimes),
       advisingProvider.overrideWith((ref) => FixedResource(ref, _advising)),
       avatarProvider.overrideWith((ref) async => null),
       examRoutineProvider.overrideWith((ref) async => ExamRoutineData.fromJson({
@@ -564,11 +601,9 @@ class _InShellState extends ConsumerState<InShell> {
   Widget build(BuildContext context) => const AppShell();
 }
 
-void _addTeachers(WidgetRef ref) =>
-    ref.read(scheduleTeachersProvider.notifier).add([
-      ScheduleTeacher.member(_faculty.teachers.first),
-      ScheduleTeacher.ofCourse(_details.teacher!),
-    ]);
+void _meetTeacher(WidgetRef ref) =>
+    ref.read(scheduleTeacherProvider.notifier).state =
+        ScheduleTeacher.ofCourse(_details.teacher!);
 
 void _planWeek(WidgetRef ref) {
   final planner = ref.read(plannerProvider.notifier);
@@ -582,8 +617,8 @@ void _planWeek(WidgetRef ref) {
 final pages = <String, Widget Function()>{
   'home': () => const AppShell(),
   'week': () => const InShell(ShellTab.schedule),
-  'week with teachers': () =>
-      const InShell(ShellTab.schedule, prepare: _addTeachers),
+  'week with a teacher': () =>
+      const InShell(ShellTab.schedule, prepare: _meetTeacher),
   'dates': () => InShell(ShellTab.schedule,
       prepare: (ref) =>
           ref.read(scheduleViewProvider.notifier).state = ScheduleView.dates),

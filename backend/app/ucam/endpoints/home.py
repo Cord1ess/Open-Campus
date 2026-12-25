@@ -10,7 +10,7 @@ from selectolax.parser import HTMLParser
 
 from app.config import settings
 from app.schemas.student import Advisor, ClassSession, HomeSummary, Term
-from app.ucam.html import MAIN, attr_by_id, number, text_by_id, web_url
+from app.ucam.html import MAIN, attr_by_id, clean, number, text_by_id, web_url
 from app.ucam.http import is_ucam_url, with_tls
 from app.ucam.navigator import record_links
 from app.ucam.session import UcamSession, ucam_request
@@ -101,13 +101,15 @@ def _parse_terms(label: str | None) -> list[Term]:
 
 
 _DAYS = {"Saturday", "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday"}
-_COURSE_RE = re.compile(r"^([A-Z]{2,4}\s*\d{3,4})\s*\(([^)]*)\)$")
+# The letter is on courses in parts: the final-year project is CSE 4000A, B and C.
+_COURSE_RE = re.compile(r"^([A-Z]{2,5}\s*\d{3,4}[A-Z]?)\s*\(([^)]*)\)$")
 _TIME_RE = re.compile(r"^(\d{1,2}:\d{2}\s*[AP]M)\s*-\s*(\d{1,2}:\d{2}\s*[AP]M)$")
 
 
 def _parse_routine(tree: HTMLParser) -> list[ClassSession]:
     """Parse the Class_Schedule table, whose rows are either a day header (a single
-    cell naming a weekday) or a class: 'CSE 3411 (A)' and '08:30 AM-09:50 AM'."""
+    cell naming a weekday) or a class: 'CSE 3411 (A)' and '08:30 AM-09:50 AM', with the
+    course's name as the row's tooltip."""
     table = tree.css_first(f"#{MAIN}Class_Schedule")
     if table is None:
         return []
@@ -127,7 +129,7 @@ def _parse_routine(tree: HTMLParser) -> list[ClassSession]:
         if course and current_day:
             sessions.append(ClassSession(
                 day=current_day, course_code=course, section=section,
-                start=start, end=end,
+                title=clean(row.attributes.get("title")), start=start, end=end,
             ))
     return sessions
 

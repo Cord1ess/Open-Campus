@@ -294,9 +294,8 @@ class _ClassStanding extends StatelessWidget {
           note: above == null
               ? null
               : above.abs() < 0.005
-                  ? 'the same as you'
-                  : 'you’re ${formatMarks(above.abs())} '
-                      '${above > 0 ? 'above' : 'below'}',
+                  ? 'same as you'
+                  : 'you ${above > 0 ? '+' : '−'}${formatMarks(above.abs())}',
         ),
       if (d.highest != null)
         StatBlock(label: 'Best mark', value: formatMarks(d.highest!)),
@@ -492,7 +491,7 @@ class _Times extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final id = courseKey(code);
-    final routine = ref.watch(homeProvider).dataOrNull?.routine ?? const [];
+    final routine = ref.watch(routineProvider);
     final own = [
       for (final s in routine)
         if (courseKey(s.courseCode) == id) s
@@ -501,15 +500,10 @@ class _Times extends ConsumerWidget {
     if (own.isEmpty && (teacher?.counselling.isEmpty ?? true)) {
       return const SizedBox();
     }
-    final rooms = {
-      for (final s in details?.schedule ?? const <WeeklySlot>[])
-        if (s.room != null) s.room!,
-    };
     return Section(
       title: 'Every week',
-      trailing: rooms.isEmpty ? null : Text('Room ${rooms.join(', ')}'),
       child: WeekCalendar(
-        hourHeight: 44,
+        minDays: 0,
         events: [
           for (final e in classEvents(context, ref, own))
             WeekEvent(
@@ -518,13 +512,12 @@ class _Times extends ConsumerWidget {
                 start: e.start,
                 end: e.end,
                 title: 'Class',
+                details: e.details,
                 colors: e.colors),
           if (teacher != null)
             ...meetingEvents(
                 context,
-                meetingTimes(
-                    ScheduleTeacher.ofCourse(teacher),
-                    teacher.counselling,
+                meetingTimes(teacher.counselling,
                     [for (final s in routine) s.weekTime].nonNulls.toList())),
         ],
       ),
@@ -540,8 +533,6 @@ class _Teacher extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final entry = ScheduleTeacher.ofCourse(teacher);
-    final placed =
-        ref.watch(scheduleTeachersProvider).any((t) => t.id == entry.id);
     return RowGroup(
       title: 'Teacher',
       children: [
@@ -568,13 +559,9 @@ class _Teacher extends ConsumerWidget {
           ),
         if (canMeet)
           ListRow(
-            icon: placed ? AppIcons.check : AppIcons.calendar,
-            title: placed
-                ? 'Counselling is on your schedule'
-                : 'Put counselling on my schedule',
-            chevron: false,
-            onTap: () =>
-                ref.read(scheduleTeachersProvider.notifier).toggle(entry),
+            icon: AppIcons.calendar,
+            title: 'Find a time to meet',
+            onTap: () => ref.meetTeacher(entry),
           ),
       ],
     );

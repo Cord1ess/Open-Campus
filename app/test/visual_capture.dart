@@ -80,6 +80,16 @@ List<Override> _showcase() => [
             for (final (code, title, section, _, _, _) in _courses)
               TrimesterOption(value: code, label: '$code: $title ($section)'),
           ]),
+      classTimesProvider.overrideWith((ref) async => [
+            for (final (i, (code, _, _, _, _, _)) in _courses.indexed)
+              CourseTimes.fromJson({
+                'course': code,
+                'initials': 'EFM',
+                'schedule': [
+                  {'day': 'Saturday', 'time': '', 'room': '${304 + i * 105}'},
+                ],
+              }),
+          ]),
       facultyWeekProvider.overrideWith((ref, _) async => FacultyWeek.fromJson({
             'slots': [
               for (final (day, time, kind, title) in const [
@@ -149,11 +159,19 @@ const _courses = [
     '12:31 PM',
     '01:50 PM'
   ),
+  (
+    'CSE 4000A',
+    'Final Year Design Project - I',
+    'I',
+    ['Saturday'],
+    '02:00 PM',
+    '04:30 PM'
+  ),
 ];
 
 final _student = HomeSummary.fromJson({
   'name': 'Test Student',
-  'roll': '011221234',
+  'roll': '011221000',
   'dob': '1 Jan 2003',
   'blood_group': 'O+',
   'phone': '01700000000',
@@ -188,8 +206,8 @@ final _classes = AttendanceData.fromJson({
         'course_code': code,
         'title': title,
         'section': section,
-        'absent': const [1, 0, 5, 2, 3][i],
-        'present': 18 - const [1, 0, 5, 2, 3][i],
+        'absent': const [1, 0, 5, 2, 3, 0][i],
+        'present': 18 - const [1, 0, 5, 2, 3, 0][i],
         'total_held': 18,
       },
   ],

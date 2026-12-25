@@ -4,7 +4,7 @@ import 'package:open_campus/core/cache/local_cache.dart';
 import 'package:open_campus/core/domain/attendance_rules.dart';
 import 'package:open_campus/core/domain/clock.dart';
 import 'package:open_campus/core/domain/course_code.dart';
-import 'package:open_campus/core/domain/installments.dart';
+import 'package:open_campus/core/domain/fees.dart';
 import 'package:open_campus/core/domain/term_code.dart';
 import 'package:open_campus/core/json/json_read.dart';
 import 'package:open_campus/features/academics/marks_model.dart';
@@ -276,7 +276,7 @@ void main() {
 
     test('the admission trimester comes from the student ID', () {
       expect(admissionTerm('0112330123'), 233);
-      expect(admissionTerm('011221234'), 221);
+      expect(admissionTerm('011221000'), 221);
       expect(admissionTerm(' 0112520001 '), 252);
       for (final other in [null, '', '12345', '0112390123', '01123301234']) {
         expect(admissionTerm(other), isNull, reason: '$other');

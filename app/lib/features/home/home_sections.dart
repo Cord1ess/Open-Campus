@@ -8,6 +8,7 @@ import '../courses/course_page.dart';
 import '../courses/courses_page.dart';
 import '../courses/term_courses.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../finance/payment_plan.dart';
 import '../schedule/schedule_state.dart';
 import '../shell/shell_state.dart';
 import 'notices_page.dart';
@@ -19,13 +20,9 @@ class AttentionSection extends ConsumerWidget {
 
   static List<Widget> rows(BuildContext context, WidgetRef ref) {
     final home = ref.watch(homeProvider).dataOrNull;
-    final next = ref
-        .watch(academicCalendarProvider)
-        .dataOrNull
-        ?.defaultCalendar
-        ?.activeInstallment;
-    final today = ref.watch(todayProvider);
-    final days = next == null ? null : daysBetween(today, next.deadline);
+    final plan = ref.watch(paymentPlanProvider);
+    final next = plan?.next;
+    final days = next == null ? null : daysBetween(plan!.today, next.date!);
     final atLimit = [
       for (final c in ref.watch(termCoursesProvider))
         if (c.budget?.freeRemaining == 0) c
@@ -40,12 +37,11 @@ class AttentionSection extends ConsumerWidget {
               color: ink(days != null && days <= 7
                   ? StatusTone.danger
                   : StatusTone.warning)),
-          title: '${bdt(home.dueAmount)} to pay',
-          subtitle: next == null
-              ? null
-              : '${next.ordinalLabel} installment · '
-                  '${days == 0 ? 'last day today' : 'by ${next.deadline.day} '
-                      '${monthShort(next.deadline)}'}',
+          title: next == null
+              ? '${bdt(home.dueAmount)} open on your bill'
+              : 'Pay ${bdt(next.left)} by ${next.date!.day} '
+                  '${monthShort(next.date!)}',
+          subtitle: days == null ? null : relativeDay(days),
           onTap: () => ref.read(shellProvider.notifier).open(ShellTab.finance),
         ),
       if (atLimit.isNotEmpty)

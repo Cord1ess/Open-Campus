@@ -43,22 +43,8 @@ void main() {
     expect(split(hours, [_t(1, '8:00', '14:00')]).free, isEmpty);
   });
 
-  test('breaks lie between the classes of one day', () {
-    expect(
-        breaks([
-          _t(0, '11:11', '12:30'),
-          _t(0, '8:30', '9:50'),
-          _t(0, '12:31', '13:50'), // a minute is no break
-          _t(1, '8:30', '9:50'),
-        ]),
-        [_t(0, '9:50', '11:11')]);
-    // A long class hides the end of a short one inside it.
-    expect(breaks([_t(0, '8:00', '12:00'), _t(0, '9:00', '10:00')]), isEmpty);
-  });
-
   test('counselling hours are cut where the student has class', () {
-    const teacher = ScheduleTeacher(name: 'Dr. Example', initials: 'EX');
-    final times = meetingTimes(teacher, const [
+    final times = meetingTimes(const [
       WeeklySlot(day: 'Sunday', time: '09:50 AM - 12:40 PM', room: '919'),
       WeeklySlot(day: 'Sunday', time: '09:50 AM - 12:40 PM'), // listed twice
     ], [

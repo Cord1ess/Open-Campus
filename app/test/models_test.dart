@@ -307,8 +307,8 @@ void main() {
       final deadlines = cal.installmentDeadlines;
       expect(deadlines.length, 2);
       // Labeled by their parsed ordinal (2nd, 3rd), NOT re-numbered 1st/2nd.
-      expect(deadlines[0].ordinalLabel, '2nd');
-      expect(deadlines[1].ordinalLabel, '3rd');
+      expect(deadlines[0].ordinal, 2);
+      expect(deadlines[1].ordinal, 3);
     });
 
     test('_inferType does not misfire on substring "fee" in "coffee"', () {

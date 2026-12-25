@@ -1,9 +1,7 @@
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:open_campus/features/schedule/schedule_state.dart';
 import 'package:open_campus/features/sections/planner_state.dart';
 import 'package:open_campus/features/sections/section_catalog_model.dart';
 import 'package:open_campus/shared/widgets.dart';
@@ -81,32 +79,41 @@ void main() {
     });
   });
 
-  testWidgets('a teacher\'s hours lie over the student\'s own week',
+  testWidgets('the week says which course, section and room', (tester) async {
+    await pumpPage(tester, pages['week']!(), size: const Size(1440, 2400));
+    final week = tester.widget<WeekCalendar>(find.byType(WeekCalendar)).events;
+    expect(week, hasLength(15));
+    expect({
+      for (final e in week) (e.title, e.details.join(' · ')),
+    }, {
+      ('Web Programming Laboratory', 'Section A · Room 328'),
+      ('Database Management Systems', 'Section B · Room 404'),
+      ('Final Year Design Project - I', 'Section I · Room 711'),
+    });
+  });
+
+  testWidgets('one teacher at a time is compared with the week',
       (tester) async {
-    await pumpPage(tester, pages['week with teachers']!(),
+    await pumpPage(tester, pages['week with a teacher']!(),
         size: const Size(1440, 2400));
-    expect(find.text('Times you can meet'), findsOneWidget);
-    final container =
-        ProviderScope.containerOf(tester.element(find.byType(WeekCalendar)));
-    expect(container.read(scheduleTeachersProvider), hasLength(2));
-    final before =
-        tester.widget<WeekCalendar>(find.byType(WeekCalendar)).events.length;
+    List<WeekEvent> events() =>
+        tester.widget<WeekCalendar>(find.byType(WeekCalendar)).events;
+    Iterable<WeekEvent> meetings() =>
+        events().where((e) => e.title == 'Counselling');
+    // Only hours outside the classes, so that nothing lies over them.
+    expect(meetings(), isNotEmpty);
+    for (final m in meetings()) {
+      for (final e in events()) {
+        expect(e == m || e.day != m.day || e.end <= m.start || e.start >= m.end,
+            isTrue);
+      }
+    }
+    expect(find.text('In class'), findsWidgets);
 
-    // Taking the student's courses off frees up the calendar.
-    container.read(hiddenCoursesProvider.notifier).state = {
-      'CSE4165',
-      'CSE3521'
-    };
+    await tester.tap(find.byIcon(AppIcons.clear).first);
     await settle(tester);
-    expect(tester.widget<WeekCalendar>(find.byType(WeekCalendar)).events.length,
-        lessThan(before));
-
-    container
-        .read(scheduleTeachersProvider.notifier)
-        .remove(container.read(scheduleTeachersProvider).first.id);
-    await settle(tester);
-    expect(container.read(scheduleTeachersProvider), hasLength(1));
-    expect(tester.takeException(), isNull);
+    expect(meetings(), isEmpty);
+    expect(find.text('Meet a teacher'), findsOneWidget);
   });
 
   testWidgets('every class of a planned week stays inside the calendar',
@@ -115,7 +122,8 @@ void main() {
         size: const Size(1440, 1600));
     final calendar = tester.getRect(find.byType(WeekCalendar).first);
     final classes = find.descendant(
-        of: find.byType(WeekCalendar).first, matching: find.text('MATH 2205'));
+        of: find.byType(WeekCalendar).first,
+        matching: find.text('Probability and Statistics'));
     expect(classes, findsNWidgets(2));
     expect(tester.getRect(classes.first).bottom, lessThan(calendar.bottom));
   });

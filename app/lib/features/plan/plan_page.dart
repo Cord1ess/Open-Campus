@@ -62,7 +62,7 @@ class PlanPage extends ConsumerWidget {
         ListRow(
           leading: const ShapeIcon(AppIcons.tuitionTool, size: 44),
           title: 'Tuition estimate',
-          subtitle: 'What a trimester would cost',
+          subtitle: 'What next trimester will cost',
           onTap: () => context.push(const TuitionPage()),
         ),
       ],

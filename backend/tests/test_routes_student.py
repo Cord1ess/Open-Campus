@@ -142,8 +142,14 @@ async def test_home_shape(api):
     assert home["total_billed"] == 455653.0
     assert home["advisor"]["name"] == "Dr. Advisor"
     assert home["routine"][1] == {
-        "day": "Tuesday", "course_code": "CSE 3411", "section": "A",
+        "day": "Tuesday", "course_code": "CSE 3411", "title": None, "section": "A",
         "start": "08:30 AM", "end": "09:50 AM",
+    }
+    # The university assigns this one; its code ends in a letter.
+    assert home["routine"][2] == {
+        "day": "Tuesday", "course_code": "CSE 4000A",
+        "title": "Final Year Design Project - I", "section": "I",
+        "start": "11:11 AM", "end": "01:40 PM",
     }
 
 

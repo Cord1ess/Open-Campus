@@ -39,8 +39,8 @@ class _ResourceViewState<T> extends ConsumerState<ResourceView<T>> {
     void retry() => ref.refreshAll([widget.provider]);
     return switch (ref.watch(widget.provider)) {
       ResLoading<T>() => LoadingState(label: widget.loadingLabel),
-      ResError<T>(:final message) => ErrorState(
-          title: widget.errorTitle, message: message, onRetry: retry),
+      ResError<T>(:final message) =>
+        ErrorState(title: widget.errorTitle, message: message, onRetry: retry),
       ResData<T>(:final loaded, :final staleReason) => Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           mainAxisSize: MainAxisSize.min,
@@ -71,5 +71,6 @@ extension LoadResources on WidgetRef {
 
   /// For pull-to-refresh and retry buttons: always asks the server.
   Future<void> refreshAll(List<ResourceProvider<Object?>> providers) =>
-      Future.wait([for (final p in providers) read(p.notifier).load(force: true)]);
+      Future.wait(
+          [for (final p in providers) read(p.notifier).load(force: true)]);
 }

@@ -6,6 +6,7 @@ import asyncio
 import pytest
 
 from app.ucam.endpoints.marks import (
+    fetch_class_times,
     fetch_course_details,
     fetch_course_options,
     fetch_marks_for_course,
@@ -87,6 +88,31 @@ async def test_only_the_students_own_courses_are_looked_up(walk, ucam, fetch):
         with pytest.raises(UcamUnknownOption):
             await fetch(walk, trimester, course)
     assert ucam.method_payloads == []
+
+
+async def test_rooms_and_teachers_take_one_lookup_per_course(walk, ucam):
+    ucam.courses["261"] = ["11", "12"]
+    first, _ = await fetch_class_times(walk)
+    assert ucam.log == [GET, *[f"POST {MARKS}/GetStudentClassSchedule"] * 2]
+    assert (first.course, first.teacher, first.initials) == (
+        "CSE 11: Course 11", "Dr. Teacher", "DrT")
+    assert [(t.day, t.room) for t in first.schedule] == [("Sunday", "624")]
+
+
+async def test_a_course_without_an_answer_does_not_hide_the_others(walk, ucam, monkeypatch):
+    whole = ucam.marks_method
+    monkeypatch.setattr(ucam, "marks_method", lambda name, sectionId: (
+        "{oops" if sectionId == 11 else whole(name, sectionId)))
+    ucam.courses["261"] = ["11", "12"]
+    assert [t.course for t in await fetch_class_times(walk)] == ["CSE 12: Course 12"]
+    ucam.courses["261"] = ["11"]
+    with pytest.raises(UcamError):
+        await fetch_class_times(walk)
+
+
+async def test_courses_without_a_time_or_teacher(walk, ucam):
+    ucam.course_details["GetStudentClassSchedule"] = None
+    assert all(t.schedule == [] and t.teacher is None for t in await fetch_class_times(walk))
 
 
 async def test_expiry_is_reported(walk, ucam):

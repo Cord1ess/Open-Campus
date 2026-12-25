@@ -136,8 +136,10 @@ class FakeUcam:
                 _attendance(3, "2026-02-08", None, ""),  # not held yet
                 _attendance(None, None, None, ""),
             ],
-            "GetStudentClassSchedule": {"Schedule": [
-                {"DayName": "Sunday", "Time": "08:30 AM - 09:50 AM", "RoomNo": "624"}]},
+            "GetStudentClassSchedule": {
+                "Schedule": [
+                    {"DayName": "Sunday", "Time": "08:30 AM - 09:50 AM", "RoomNo": "624"}],
+                "TeacherInfo": {"TeacherName": "Dr.  Teacher ", "TeacherCode": "DrT"}},
         }
         self.teachers = {"118": {"31": "Dr. Zed  Teacher (DrZT)", "9": "A.B. Teacher (ABT)"}}
         self.weeks: dict[int, list[dict]] = {31: [
@@ -258,6 +260,8 @@ class FakeUcam:
             + '<table id="ctl00_MainContainer_Class_Schedule">'
             + _rows([["Saturday"], ["CSE 3411 (A)", "08:30 AM-09:50 AM"],
                      ["Tuesday"], ["CSE 3411 (A)", "08:30 AM-09:50 AM"]])
+            + '<tr title="Final Year Design Project - I"><td>CSE 4000A (I)</td>'
+              "<td>11:11 AM-01:40 PM</td></tr>"
             + "</table>" + _links([*LEAVES, *self.menu])
             + _links([REGISTRATION_HUB], SCHEDULER_TOKEN)
         )

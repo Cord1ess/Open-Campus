@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/features/academics/calendar_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
@@ -25,26 +26,32 @@ void main() {
   setUpAll(loadAppFonts);
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  for (final (roll, paysAtRegistration) in [
-    ('0112330123', false),
-    ('0112520001', true),
-    (null, true),
-  ]) {
-    testWidgets(
-        'the installment plan of student $roll '
-        '${paysAtRegistration ? 'includes' : 'has no'} registration payment',
-        (tester) async {
-      await pumpPage(tester, const FinancePage(),
-          size: const Size(390, 3000),
-          overrides: [
-            homeProvider.overrideWith((ref) =>
-                FixedResource(ref, HomeSummary.fromJson({'roll': roll}))),
-          ]);
-      expect(find.text('Installments'), findsOneWidget);
-      expect(find.textContaining('The ৳ 20,000 paid at registration counts.'),
-          paysAtRegistration ? findsOneWidget : findsNothing);
-    });
-  }
+  testWidgets('Finance says what to pay next, until when and why',
+      (tester) async {
+    await pumpPage(tester, const FinancePage(), size: const Size(390, 3000));
+    // 40% of the 36,888 is 14,755, of which 10,000 is paid; then 70% and all.
+    expect(find.text('৳ 4,755'), findsNWidgets(2));
+    expect(find.text('In 5 days · ৳ 22,133 more after that'), findsOneWidget);
+    expect(find.text('৳ 11,067'), findsOneWidget);
+    expect(find.text('৳ 11,066'), findsOneWidget);
+    expect(find.text('৳ 26,888'), findsOneWidget);
+    expect(find.text('৳ 5,525 per credit'), findsOneWidget);
+    expect(find.text('9 credits'), findsOneWidget);
+    expect(find.text('−৳ 10,000'), findsOneWidget);
+  });
+
+  testWidgets('without a date for the trimester Finance only says how much',
+      (tester) async {
+    await pumpPage(tester, const FinancePage(),
+        size: const Size(390, 3000),
+        overrides: [
+          academicCalendarProvider.overrideWith((ref) => FixedResource(
+              ref, AcademicCalendarData.fromJson({'calendars': []}))),
+        ]);
+    expect(find.text('To pay'), findsOneWidget);
+    expect(find.text('1st installment'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   test('the sums of a term keep fees, waivers and payments apart', () {
     final sums = BillSums(BillData.fromJson({

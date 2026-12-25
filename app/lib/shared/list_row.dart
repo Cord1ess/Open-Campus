@@ -65,6 +65,7 @@ class Section extends StatelessWidget {
 class Panel extends StatelessWidget {
   final Widget child;
   final VoidCallback? onTap;
+
   /// Makes it the main card of the page.
   final ToneColors? colors;
   final EdgeInsetsGeometry padding;
@@ -190,7 +191,7 @@ class ListRow extends StatelessWidget {
     this.leading,
     required this.title,
     this.subtitle,
-    this.subtitleLines = 1,
+    this.subtitleLines = 3,
     this.value,
     this.valueColor,
     this.trailing,

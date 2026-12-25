@@ -173,8 +173,7 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
     } catch (_) {/* unreadable: it is fetched as usual */}
   }
 
-  Future<void> _show(
-      LocalCache cache, T data, Map<String, dynamic> raw) async {
+  Future<void> _show(LocalCache cache, T data, Map<String, dynamic> raw) async {
     state = ResData(Loaded(data, Freshness.live, DateTime.now()));
     try {
       await cache.put(resource, raw, shared: shared);
@@ -297,11 +296,34 @@ final academicCalendarProvider = StateNotifierProvider<
     ..ensureLoaded();
 });
 
-/// GET for the FutureProviders below: throws an [ApiException] whose message can
-/// be shown as is. Everything but public data belongs to the current session.
+/// Something of the signed-in student that is loaded once per session. It goes
+/// with the session: watching the epoch would not do, since Riverpod hands out the
+/// old value, here another student's, until the new one has arrived.
+AutoDisposeFutureProvider<T> studentFuture<T>(
+        Future<T> Function(Ref ref) load) =>
+    FutureProvider.autoDispose((ref) {
+      _keepForSession(ref);
+      return load(ref);
+    });
+
+/// The same for things that have a key.
+AutoDisposeFutureProviderFamily<T, Key> studentFutureFamily<T, Key>(
+        Future<T> Function(Ref ref, Key key) load) =>
+    FutureProvider.autoDispose.family((ref, key) {
+      _keepForSession(ref);
+      return load(ref, key);
+    });
+
+void _keepForSession(Ref ref) {
+  if (ref.read(tokenProvider) == null) return;
+  final link = ref.keepAlive();
+  ref.listen(sessionEpochProvider, (_, __) => link.close());
+}
+
+/// GET for the providers below: throws an [ApiException] whose message can be
+/// shown as is.
 Future<T> _get<T>(Ref ref, String path, T Function(dynamic json) parse,
     {bool auth = true}) async {
-  if (auth) ref.watch(sessionEpochProvider);
   final result =
       await ref.read(apiClientProvider).getJson(path, parse, auth: auth);
   return result.orThrow;
@@ -311,7 +333,7 @@ List<TrimesterOption> _options(dynamic json) =>
     readList(json as List, TrimesterOption.fromJson);
 
 /// Published exam-routine links (Google Sheets) by program.
-final examRoutineProvider = FutureProvider<ExamRoutineData>((ref) => _get(
+final examRoutineProvider = studentFuture((ref) => _get(
     ref,
     '/student/exam-routine',
     (j) => ExamRoutineData.fromJson(j as Map<String, dynamic>)));
@@ -325,14 +347,11 @@ final uiuNoticesProvider = FutureProvider.family<UiuNoticesData, int>(
 // Marks load in steps — trimesters with the courses of the latest, then each
 // course's marks, then what its own page shows — and stay loaded for the session.
 
-final marksOverviewProvider = FutureProvider<MarksOverview>((ref) => _get(
-    ref,
-    '/student/marks',
+final marksOverviewProvider = studentFuture((ref) => _get(ref, '/student/marks',
     (j) => MarksOverview.fromJson(j as Map<String, dynamic>)));
 
 final markCoursesProvider =
-    FutureProvider.family<List<TrimesterOption>, String>(
-        (ref, trimester) async {
+    studentFutureFamily<List<TrimesterOption>, String>((ref, trimester) async {
   final overview = await ref.watch(marksOverviewProvider.future);
   if (trimester == overview.selected) return overview.courses;
   return _get(
@@ -345,7 +364,7 @@ final markCoursesProvider =
 typedef MarkCourseKey = ({String trimester, String course});
 
 /// One course's marks. Null = none entered yet.
-final markCourseProvider = FutureProvider.family<CourseMarks?, MarkCourseKey>(
+final markCourseProvider = studentFutureFamily<CourseMarks?, MarkCourseKey>(
     (ref, key) => _get(
         ref,
         '/student/marks/course'
@@ -357,15 +376,19 @@ final markCourseProvider = FutureProvider.family<CourseMarks?, MarkCourseKey>(
 
 /// One course's class standing, attendance dates, class times and teacher.
 final courseDetailsProvider =
-    FutureProvider.family<CourseDetails, MarkCourseKey>((ref, key) => _get(
+    studentFutureFamily<CourseDetails, MarkCourseKey>((ref, key) => _get(
         ref,
         '/student/marks/details'
         '?trimester=${Uri.encodeQueryComponent(key.trimester)}'
         '&course=${Uri.encodeQueryComponent(key.course)}',
         (j) => CourseDetails.fromJson(j as Map<String, dynamic>)));
 
+/// The rooms and teachers of this trimester's courses.
+final classTimesProvider = studentFuture((ref) => _get(ref,
+    '/student/class-times', (j) => readList(j as List, CourseTimes.fromJson)));
+
 /// A teacher's classes, counselling hours and rooms, by their id.
-final facultyWeekProvider = FutureProvider.family<FacultyWeek, String>(
+final facultyWeekProvider = studentFutureFamily<FacultyWeek, String>(
     (ref, id) => _get(ref, '/student/faculty/${Uri.encodeComponent(id)}',
         (j) => FacultyWeek.fromJson(j as Map<String, dynamic>)));
 
@@ -374,8 +397,7 @@ final facultyWeekProvider = FutureProvider.family<FacultyWeek, String>(
 ///
 /// Watches only whether a photo exists, so refreshing the home data doesn't
 /// reload the image.
-final avatarProvider = FutureProvider<List<int>?>((ref) async {
-  ref.watch(sessionEpochProvider);
+final avatarProvider = studentFuture<List<int>?>((ref) async {
   final hasPhoto =
       ref.watch(homeProvider.select((s) => s.dataOrNull?.photoUrl != null));
   if (!hasPhoto) return null;

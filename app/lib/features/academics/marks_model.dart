@@ -1,4 +1,5 @@
-// Marks models: GET /student/marks/{trimesters,courses,course,details}.
+// Marks models: GET /student/marks/{trimesters,courses,course,details} and
+// /student/class-times.
 
 import '../../core/json/json_read.dart';
 
@@ -36,8 +37,8 @@ class MarkComponent {
       );
 }
 
-final _courseCode = RegExp(r'^([A-Z]{2,4}\s*\d{3,4})');
-final _courseCodePrefix = RegExp(r'^([A-Z]{2,4}\s*\d{3,4}:\s*)+');
+final _courseCode = RegExp(r'^([A-Z]{2,5}\s*\d{3,4}[A-Z]?)\b');
+final _courseCodePrefix = RegExp(r'^([A-Z]{2,5}\s*\d{3,4}[A-Z]?:\s*)+');
 
 class CourseMarks {
   final String? course;
@@ -111,6 +112,33 @@ class WeeklySlot {
   final String? room;
   const WeeklySlot(
       {required this.day, required this.time, this.note, this.room});
+
+  factory WeeklySlot.fromJson(Map<String, dynamic> j) => WeeklySlot(
+        day: readString(j['day']) ?? '',
+        time: readString(j['time']) ?? '',
+        room: readText(j['room']),
+      );
+}
+
+/// The rooms and the teacher of a course.
+class CourseTimes {
+  /// "CSE 2217: Data Structure (A)".
+  final String course;
+  final List<WeeklySlot> schedule;
+  final String? teacher;
+  final String? initials;
+  const CourseTimes(
+      {required this.course,
+      this.schedule = const [],
+      this.teacher,
+      this.initials});
+
+  factory CourseTimes.fromJson(Map<String, dynamic> j) => CourseTimes(
+        course: readString(j['course']) ?? '',
+        schedule: readList(j['schedule'], WeeklySlot.fromJson),
+        teacher: readText(j['teacher']),
+        initials: readText(j['initials']),
+      );
 }
 
 class CourseTeacher {
@@ -179,13 +207,7 @@ class CourseDetails {
         highest: readDouble(j['highest']),
         classes:
             readList(j['classes'], ClassMeeting.tryParse).nonNulls.toList(),
-        schedule: readList(
-            j['schedule'],
-            (s) => WeeklySlot(
-                  day: readString(s['day']) ?? '',
-                  time: readString(s['time']) ?? '',
-                  room: readText(s['room']),
-                )),
+        schedule: readList(j['schedule'], WeeklySlot.fromJson),
         teacher: readObject(j['teacher'], CourseTeacher.fromJson),
       );
 }

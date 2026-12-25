@@ -11,9 +11,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
 
-/// A student whose CGPA went from 3.52 to 3.58, for which the target planner
-/// suggests 3.83: numbers that are no grade point or axis label.
-final _cgpa = RegExp(r'3\.(52|58|83)\b');
+/// A student whose CGPA went from 3.52 to 3.58, and who needs 3.31 on average for
+/// the goal of 3.50: numbers that are no grade point or axis label.
+final _cgpa = RegExp(r'3\.(52|58|31)\b');
 
 final _data = [
   homeProvider.overrideWith((ref) => FixedResource(
@@ -75,13 +75,42 @@ void main() {
       await pumpPage(tester, page,
           size: const Size(390, 5000), overrides: _data);
       expect(_exposed(tester).where(_cgpa.hasMatch), isEmpty);
-      for (final s in tester.widgetList<Slider>(find.byType(Slider))) {
-        expect((s.min, s.value), (0, 3.5), reason: 'nothing derived from it');
-      }
 
       await tester.tap(find.byIcon(AppIcons.visibility).first);
       await settle(tester);
       expect(_exposed(tester).where(_cgpa.hasMatch), isNotEmpty);
     });
   }
+
+  testWidgets('the first trimester\'s GPA, being the CGPA, hides with it',
+      (tester) async {
+    await pumpPage(tester, pages['all terms']!(),
+        size: const Size(390, 5000),
+        overrides: [
+          resultsProvider.overrideWith((ref) => FixedResource(
+              ref,
+              ResultsData.fromJson({
+                'latest_cgpa': 3.58,
+                'semesters': [
+                  {'year': 2026, 'semester': 'Spring', 'gpa': 3.58},
+                ],
+              }))),
+          courseHistoryProvider.overrideWith((ref) =>
+              FixedResource(ref, CourseHistoryData.fromJson({'cgpa': 3.58}))),
+        ]);
+    expect(_exposed(tester).where(_cgpa.hasMatch), isEmpty);
+    await tester.tap(find.byIcon(AppIcons.visibility).first);
+    await settle(tester);
+    expect(_exposed(tester).where(_cgpa.hasMatch), hasLength(greaterThan(1)));
+  });
+
+  testWidgets('what a retake adds is shown with the CGPA only', (tester) async {
+    await pumpPage(tester, const GpaPage(), size: const Size(390, 5000));
+    final gain = find.textContaining(RegExp(r'^\+0\.\d\d$'));
+    expect(find.text('Retakes that help most'), findsOneWidget);
+    expect(gain, findsNothing);
+    await tester.tap(find.byIcon(AppIcons.visibility).first);
+    await settle(tester);
+    expect(gain, findsWidgets);
+  });
 }

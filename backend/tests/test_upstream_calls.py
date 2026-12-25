@@ -23,6 +23,7 @@ from .fake_ucam import HOME
     ("advising", 1),
     ("marks", 1),
     ("faculty", 4),
+    ("class-times", 4),
     ("marks/details?trimester=261&course=12", 4),
 ])
 async def test_first_call_after_login(api, ucam, path, calls):

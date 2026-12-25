@@ -10,6 +10,12 @@ String? sessionTime(ClassSession s) =>
 String? sessionSection(ClassSession s) =>
     s.section == null ? null : 'Section ${s.section}';
 
+/// "Section A · Room 328", as far as it is known.
+String sessionPlace(ClassSession s) => [
+      if (sessionSection(s) case final section?) section,
+      if (s.room != null) 'Room ${s.room}',
+    ].join(' · ');
+
 /// The classes on [day] ("Monday"), earliest first; those without a readable
 /// time come last.
 List<ClassSession> sessionsOn(List<ClassSession> routine, String day) {

@@ -71,23 +71,6 @@ extension SlotTimes on WeeklySlot {
   return (free: free, taken: taken);
 }
 
-/// The breaks of at least [atLeast] minutes between the classes of each day.
-List<WeekTime> breaks(List<WeekTime> classes, {int atLeast = 30}) {
-  final sorted = [...classes]..sort((a, b) =>
-      a.day != b.day ? a.day.compareTo(b.day) : a.start.compareTo(b.start));
-  final out = <WeekTime>[];
-  int? day;
-  var end = 0;
-  for (final c in sorted) {
-    if (c.day == day && c.start - end >= atLeast) {
-      out.add(WeekTime(c.day, end, c.start));
-    }
-    end = c.day == day && end > c.end ? end : c.end;
-    day = c.day;
-  }
-  return out;
-}
-
 /// "1 h 20 min".
 String durationLabel(int minutes) => [
       if (minutes >= 60) '${minutes ~/ 60} h',

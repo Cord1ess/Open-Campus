@@ -133,7 +133,7 @@ class _Identity extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(name,
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: context.text.headlineSmall?.copyWith(color: ink)),
                 const SizedBox(height: Spacing.xxs),

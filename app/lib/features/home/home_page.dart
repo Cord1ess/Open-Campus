@@ -99,7 +99,7 @@ class _ThisWeek extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final routine = ref.watch(homeProvider).dataOrNull?.routine ?? const [];
+    final routine = ref.watch(routineProvider);
     if (routine.isEmpty) return const SizedBox();
     return Section(
       title: 'This week',
@@ -112,7 +112,6 @@ class _ThisWeek extends ConsumerWidget {
       ),
       child: WeekCalendar(
         now: ref.watch(minuteProvider),
-        hourHeight: 48,
         events: classEvents(context, ref, routine),
       ),
     );

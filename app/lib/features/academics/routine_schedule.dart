@@ -114,7 +114,8 @@ String routineIcs(
       'DTSTART:${icsLocalTime(start)}',
       'DTEND:${icsLocalTime(end)}',
       'RRULE:FREQ=WEEKLY;BYDAY=$day',
-      'SUMMARY:${icsText('${s.courseCode}$section')}',
+      'SUMMARY:${icsText('${s.title ?? s.courseCode}$section')}',
+      if (s.room != null) 'LOCATION:${icsText('Room ${s.room}')}',
       'END:VEVENT',
     ]);
   }

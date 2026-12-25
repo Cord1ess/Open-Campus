@@ -71,6 +71,8 @@ class _AppShellState extends ConsumerState<AppShell>
       resultsProvider,
       attendanceProvider,
       noticesProvider,
+      // For the next payment on Home.
+      billProvider,
     ]) {
       ref.read(resource.notifier).ensureLoaded();
     }

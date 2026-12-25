@@ -321,7 +321,7 @@ class _Account extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(name ?? 'Student',
-                        maxLines: 1,
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: context.text.labelLarge),
                     Text('Profile and settings',

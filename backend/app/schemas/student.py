@@ -88,6 +88,7 @@ class ClassSession(BaseModel):
 
     day: str
     course_code: str
+    title: str | None = None
     section: str | None = None
     start: str | None = None      # e.g. "08:30 AM"
     end: str | None = None        # e.g. "09:50 AM"
@@ -274,6 +275,15 @@ class CourseDetails(BaseModel):
     classes: list[ClassMeeting] = []  # newest first
     schedule: list[ClassTime] = []
     teacher: Teacher | None = None
+
+
+class CourseTimes(BaseModel):
+    """Where a course meets, and with whom."""
+
+    course: str                     # as in MarksOverview: "CSE 2217: ... (A) 3.00"
+    schedule: list[ClassTime] = []
+    teacher: str | None = None
+    initials: str | None = None
 
 
 # --- Faculty timetables ---

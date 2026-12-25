@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/domain/term_code.dart';
 import '../../core/json/json_read.dart';
 
 /// Kind of academic-calendar entry — drives the icon/color. Inferred from the
@@ -223,20 +224,6 @@ class AcademicCalendar {
     }
     return out;
   }
-
-  /// The installment currently being counted down to: the first whose deadline
-  /// hasn't passed. Returns null if there are none, or all have passed.
-  /// As each deadline passes (midnight after it), the next one becomes active
-  /// automatically — 1st → 2nd → 3rd.
-  InstallmentDeadline? get activeInstallment {
-    final n = DateTime.now();
-    final today = DateTime(n.year, n.month, n.day);
-    for (final d in installmentDeadlines) {
-      // Active while the deadline day itself hasn't fully passed.
-      if (!d.deadline.isBefore(today)) return d;
-    }
-    return null;
-  }
 }
 
 /// A single tuition installment deadline, derived from the academic calendar.
@@ -252,14 +239,6 @@ class InstallmentDeadline {
     required this.title,
     required this.dateText,
   });
-
-  /// "1st", "2nd", "3rd", "4th"…
-  String get ordinalLabel {
-    if (ordinal == 1) return '1st';
-    if (ordinal == 2) return '2nd';
-    if (ordinal == 3) return '3rd';
-    return '${ordinal}th';
-  }
 }
 
 class AcademicCalendarData {
@@ -271,14 +250,22 @@ class AcademicCalendarData {
         calendars: readList(j['calendars'], AcademicCalendar.fromJson),
       );
 
+  List<AcademicCalendar> get _undergraduate {
+    final ug = calendars
+        .where((c) => c.program.toLowerCase().contains('undergrad'))
+        .toList();
+    return ug.isEmpty ? calendars : ug;
+  }
+
+  /// The calendar of a trimester ([termCode]).
+  AcademicCalendar? calendarOf(int term) =>
+      _undergraduate.where((c) => termCode(c.term) == term).firstOrNull;
+
   /// The best default calendar: prefer an Undergraduate one whose range covers
   /// today (or the nearest upcoming), else the first Undergraduate, else first.
   AcademicCalendar? get defaultCalendar {
     if (calendars.isEmpty) return null;
-    final ug = calendars
-        .where((c) => c.program.toLowerCase().contains('undergrad'))
-        .toList();
-    final pool = ug.isNotEmpty ? ug : calendars;
+    final pool = _undergraduate;
     // Prefer the first one with an upcoming event (the current/next term).
     for (final c in pool) {
       if (c.nextEvent != null) return c;

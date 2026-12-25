@@ -1,106 +1,114 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/domain/course_code.dart';
 import '../../core/domain/grading.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../academics/course_history_model.dart';
+import '../common/course_colors.dart';
 import '../common/course_names.dart';
+import '../courses/course_standing.dart';
+import '../courses/term_courses.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
-import 'gpa_inputs.dart';
-import 'numeric_input.dart';
-import 'target_planner.dart';
+import '../finance/payment_plan.dart';
+import 'transcript.dart';
 
-/// What the grades of a trimester do to the CGPA, and what a goal takes: for the
-/// student's own courses, or for any numbers.
-class GpaPage extends StatefulWidget {
+/// Where the CGPA is heading: the running courses with the grades their marks
+/// point to, a goal for the degree, and the retakes that would help.
+class GpaPage extends StatelessWidget {
   const GpaPage({super.key});
-
-  @override
-  State<GpaPage> createState() => _GpaPageState();
-}
-
-class _GpaPageState extends State<GpaPage> {
-  bool _own = true;
 
   @override
   Widget build(BuildContext context) => PageScaffold(
         title: 'GPA planner',
-        tabs: SegmentedControl<bool>(
-          value: _own,
-          onChanged: (v) => setState(() => _own = v),
-          options: const [
-            SegmentOption(true, 'My courses'),
-            SegmentOption(false, 'Any numbers'),
-          ],
+        body: ResourceView(
+          provider: courseHistoryProvider,
+          loadingLabel: 'Loading your courses…',
+          errorTitle: 'Couldn’t load your courses',
+          builder: _Planner.new,
         ),
-        body: _own
-            ? ResourceView(
-                provider: courseHistoryProvider,
-                loadingLabel: 'Loading your courses…',
-                errorTitle: 'Couldn’t load your courses',
-                builder: _OwnCourses.new,
-              )
-            : const _AnyNumbers(),
       );
 }
 
-class _OwnCourses extends ConsumerStatefulWidget {
+/// How the marks of a running course look so far; null without marks.
+final _standingProvider =
+    Provider.autoDispose.family<CourseStanding?, String>((ref, code) {
+  final key = ref
+      .watch(marksKeyProvider(
+          (course: courseKey(code), term: ref.watch(currentTermProvider))))
+      .valueOrNull;
+  return key == null
+      ? null
+      : CourseStanding.of(ref.watch(markCourseProvider(key)).valueOrNull);
+});
+
+class _Planner extends ConsumerStatefulWidget {
   final CourseHistoryData history;
-  const _OwnCourses(this.history);
+  const _Planner(this.history);
 
   @override
-  ConsumerState<_OwnCourses> createState() => _OwnCoursesState();
+  ConsumerState<_Planner> createState() => _PlannerState();
 }
 
-class _OwnCoursesState extends ConsumerState<_OwnCourses> {
-  /// The grade expected in each running course, by its place in the list, as a
-  /// code can be blank or occur twice.
-  final _expected = <int, double?>{};
+class _PlannerState extends ConsumerState<_Planner> {
+  /// The grades the student picked, by course code.
+  final _picked = <String, double?>{};
+  late var _transcript = Transcript(widget.history);
+
+  @override
+  void initState() {
+    super.initState();
+    // For what a retake costs.
+    ref.ensureLoaded([billProvider]);
+  }
+
+  @override
+  void didUpdateWidget(_Planner old) {
+    super.didUpdateWidget(old);
+    if (old.history != widget.history) _transcript = Transcript(widget.history);
+  }
 
   @override
   Widget build(BuildContext context) {
-    final cgpa = widget.history.cgpa;
-    final completed = widget.history.completedCredits;
-    if (cgpa == null || completed == null) {
-      return const EmptyState(
-        icon: AppIcons.results,
-        title: 'No CGPA yet',
-        message:
-            'It appears after your first graded trimester. Until then, try '
-            'it out with any numbers.',
-      );
-    }
     // The CGPA stays hidden here too until it's revealed.
     final shown = ref.watch(revealedSecretsProvider
         .select((secrets) => secrets.contains(Secrets.cgpa)));
     final running = [
       for (final c in widget.history.courses)
-        if (c.isRunning) c
+        if (c.isRunning && c.courseCode != null && (c.credit ?? 0) > 0) c
     ];
-    double? grade(int i) =>
-        _expected.containsKey(i) ? _expected[i] : maxGradePoint;
-    final term = weightedGpaWithCredits([
-      for (final (i, c) in running.indexed)
-        if (c.credit case final credit?) (credit: credit, point: grade(i)),
-    ]);
-    final left = running.where((c) => c.credit == null).length;
+    final standings = {
+      for (final c in running)
+        c.courseCode!: ref.watch(_standingProvider(c.courseCode!)),
+    };
+    double? grade(HistoryCourse c) => _picked.containsKey(c.courseCode)
+        ? _picked[c.courseCode]
+        : standings[c.courseCode]?.pace.point;
+    final expected = <CourseGrade>[
+      for (final c in running)
+        if (grade(c) case final point?)
+          (code: c.courseCode!, credits: c.credit!, point: point),
+    ];
+    final now = _transcript.cgpaWith(const []);
+    if (now == null && running.isEmpty) {
+      return const EmptyState(
+        icon: AppIcons.results,
+        title: 'No courses yet',
+        message: 'Your courses appear here once UCAM lists them.',
+      );
+    }
 
     return TwoColumn(
       sideWidth: 400,
       sideOnTop: true,
       side: Reveal(
         child: _Outcome(
-          term: term.gpa,
-          cgpa: projectedCgpa(
-            currentCgpa: cgpa,
-            completedCredits: completed,
-            trimesterGpa: term.gpa ?? 0,
-            trimesterCredits: term.gpa == null ? 0 : term.credits,
-          ),
-          before: cgpa,
-          secret: true,
+          term: weightedGpa(
+              [for (final g in expected) (credits: g.credits, point: g.point)]),
+          cgpa: expected.isEmpty ? null : _transcript.cgpaWith(expected),
+          now: now,
         ),
       ),
       main: Stacked(
@@ -108,176 +116,276 @@ class _OwnCoursesState extends ConsumerState<_OwnCourses> {
           if (running.isNotEmpty)
             Reveal(
               index: 1,
-              child: RowGroup(
-                title: 'Grades you expect',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (final (i, c) in running.indexed)
-                    RowFrame(
-                      trailing: GradeDropdown(
-                        value: grade(i),
-                        onChanged: (v) => setState(() => _expected[i] = v),
-                      ),
-                      child: CourseName(
-                        code: c.courseCode ?? c.courseName ?? 'Course',
-                        title: c.courseName,
-                        extra: c.credit == null
-                            ? null
-                            : '${c.credit!.toStringAsFixed(0)} cr',
-                      ),
-                    ),
+                  RowGroup(
+                    title: 'This trimester',
+                    children: [
+                      for (final c in running)
+                        RowFrame(
+                          trailing: _GradeDropdown(
+                            value: grade(c),
+                            onChanged: (v) =>
+                                setState(() => _picked[c.courseCode!] = v),
+                          ),
+                          child: CourseName(
+                            code: c.courseCode!,
+                            title: c.courseName,
+                            extra: switch (standings[c.courseCode]) {
+                              final s? => '${s.percent.round()}% so far',
+                              null => 'No marks yet',
+                            },
+                          ),
+                        ),
+                    ],
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                        Spacing.xs, Spacing.sm, Spacing.xs, 0),
+                    child: Text(
+                        'Filled in from your marks so far. Change any grade to '
+                        'see what it does.',
+                        style: context.text.bodySmall),
+                  ),
                 ],
               ),
             ),
-          if (left > 0)
-            Text(
-                left == 1
-                    ? 'One course doesn’t count here: UCAM doesn’t give its '
-                        'credits.'
-                    : '$left courses don’t count here: UCAM doesn’t give their '
-                        'credits.',
-                style: context.text.bodySmall),
-          Reveal(
-            index: 2,
-            child: TargetPlannerCard(
-              currentCgpa: cgpa,
-              completedCredits: completed,
-              cgpaShown: shown,
+          if (now != null && _transcript.creditsLeft != null)
+            Reveal(
+              index: 2,
+              child: _Goal(transcript: _transcript, now: shown ? now : null),
             ),
-          ),
-          const Reveal(index: 3, child: _GradeScale()),
+          Reveal(index: 3, child: _Retakes(_transcript)),
+          const Reveal(index: 4, child: _GradeScale()),
         ],
       ),
     );
   }
 }
 
-class _AnyNumbers extends StatefulWidget {
-  const _AnyNumbers();
-
-  @override
-  State<_AnyNumbers> createState() => _AnyNumbersState();
-}
-
-class _AnyNumbersState extends State<_AnyNumbers> {
-  final _cgpa = TextEditingController();
-  final _completed = TextEditingController();
-  final _courses = [
-    for (var i = 1; i <= 3; i++)
-      PlannedCourse(label: 'Course $i', credit: 3, gradePoint: maxGradePoint),
-  ];
-
-  @override
-  void dispose() {
-    _cgpa.dispose();
-    _completed.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    void changed() => setState(() {});
-    final cgpa = clampCgpa(_cgpa.text);
-    final completed = clampNonNeg(_completed.text);
-    final term = weightedGpaWithCredits(
-        [for (final c in _courses) (credit: c.credit, point: c.gradePoint)]);
-    final known = cgpa != null && completed != null;
-
-    return TwoColumn(
-      sideWidth: 400,
-      sideOnTop: true,
-      side: _Outcome(
-        term: term.gpa,
-        before: cgpa,
-        cgpa: known && term.gpa != null
-            ? projectedCgpa(
-                currentCgpa: cgpa,
-                completedCredits: completed,
-                trimesterGpa: term.gpa!,
-                trimesterCredits: term.credits,
-              )
-            : null,
-      ),
-      main: Stacked(
-        children: [
-          Section(
-            title: 'Where you are',
-            child: StandingFields(
-                cgpa: _cgpa, completed: _completed, onChanged: changed),
-          ),
-          Section(
-            title: 'The trimester',
-            child: CourseListEditor(
-              courses: _courses,
-              onChanged: changed,
-              newCourseGrade: maxGradePoint,
-            ),
-          ),
-          if (known)
-            TargetPlannerCard(
-              // A slider that starts at the CGPA follows a new one.
-              key: ValueKey(cgpa),
-              currentCgpa: cgpa,
-              completedCredits: completed,
-              cgpaShown: true,
-            ),
-          const _GradeScale(),
-        ],
-      ),
-    );
-  }
-}
-
-/// What the page is about: the trimester's GPA and the CGPA after it.
+/// What the page is about: the CGPA after this trimester.
 class _Outcome extends StatelessWidget {
   final double? term;
   final double? cgpa;
-  final double? before;
-
-  /// Hides what would tell the student's own CGPA.
-  final bool secret;
-  const _Outcome({
-    required this.term,
-    required this.cgpa,
-    required this.before,
-    this.secret = false,
-  });
+  final double? now;
+  const _Outcome({required this.term, required this.cgpa, required this.now});
 
   @override
-  Widget build(BuildContext context) {
-    return Panel(
-      colors: context.palette.tone(StatusTone.accent),
-      padding: const EdgeInsets.all(Spacing.xl),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          StatBlock(
-            label: 'CGPA after this trimester',
-            value: cgpa?.toStringAsFixed(2) ?? '—',
-            large: true,
-            secretId: secret ? Secrets.cgpa : null,
-          ),
-          const SizedBox(height: Spacing.lg),
-          Row(
+  Widget build(BuildContext context) => Panel(
+        colors: context.palette.tone(StatusTone.accent),
+        padding: const EdgeInsets.all(Spacing.xl),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            StatBlock(
+              label: 'CGPA after this trimester',
+              value: cgpa?.toStringAsFixed(2) ?? '—',
+              large: true,
+              secretId: cgpa == null ? null : Secrets.cgpa,
+              note: cgpa == null ? 'Pick the grades you expect' : null,
+            ),
+            const SizedBox(height: Spacing.lg),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: StatBlock(
+                    label: 'CGPA now',
+                    value: now?.toStringAsFixed(2) ?? '—',
+                    secretId: now == null ? null : Secrets.cgpa,
+                  ),
+                ),
+                const SizedBox(width: Spacing.md),
+                Expanded(
+                  child: StatBlock(
+                    label: 'This trimester',
+                    value: term?.toStringAsFixed(2) ?? '—',
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+}
+
+/// The CGPA to finish with, and the average that takes.
+class _Goal extends StatefulWidget {
+  final Transcript transcript;
+
+  /// The current CGPA, null while it is hidden. The card then says nothing that
+  /// would give it away.
+  final double? now;
+  const _Goal({required this.transcript, required this.now});
+
+  @override
+  State<_Goal> createState() => _GoalState();
+}
+
+class _GoalState extends State<_Goal> {
+  double _goal = 3.5;
+
+  @override
+  Widget build(BuildContext context) => Section(
+        title: 'Your goal',
+        child: Panel(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Expanded(
-                child: StatBlock(
-                  label: 'Trimester GPA',
-                  value: term?.toStringAsFixed(2) ?? '—',
-                ),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text('Graduate with',
+                        style: context.text.bodyMedium
+                            ?.copyWith(color: context.scheme.onSurfaceVariant)),
+                  ),
+                  Text(_goal.toStringAsFixed(2),
+                      style: context.text.headlineSmall
+                          ?.copyWith(fontFeatures: tabularFigures)),
+                ],
               ),
-              Expanded(
-                child: StatBlock(
-                  label: 'CGPA now',
-                  value: before?.toStringAsFixed(2) ?? '—',
-                  secretId: secret ? Secrets.cgpa : null,
-                ),
+              Slider(
+                value: _goal,
+                min: 2,
+                max: maxGradePoint,
+                divisions: 40,
+                label: _goal.toStringAsFixed(2),
+                onChanged: (v) => setState(() => _goal = v),
               ),
+              const SizedBox(height: Spacing.sm),
+              _answer(),
             ],
           ),
-        ],
-      ),
+        ),
+      );
+
+  Widget _answer() {
+    if (widget.now == null) {
+      return const InfoNote(
+          icon: AppIcons.visibility,
+          text: 'Show your CGPA to see what it takes.');
+    }
+    final left = widget.transcript.creditsLeft!.toStringAsFixed(0);
+    final (:needed, :best) = widget.transcript.towards(_goal)!;
+    if (needed > maxGradePoint + 1e-9) {
+      return InfoNote(
+        tone: StatusTone.warning,
+        icon: AppIcons.warning,
+        title: 'Out of reach',
+        text: 'With an A in all $left credits left you’d finish with '
+            '${best.toStringAsFixed(2)}. Retakes can add to that.',
+      );
+    }
+    if (needed <= 2) {
+      return InfoNote(
+        tone: StatusTone.success,
+        icon: AppIcons.success,
+        text: 'A C average over your last $left credits is enough.',
+      );
+    }
+    return InfoNote(
+      tone: StatusTone.success,
+      icon: AppIcons.success,
+      title: 'You need ${needed.toStringAsFixed(2)} on average',
+      text:
+          'About ${nearestGradeAtOrAbove(needed).letter} in each course, over '
+          'the $left credits you have left.',
     );
   }
+}
+
+/// The earlier courses whose retake would lift the CGPA most.
+class _Retakes extends ConsumerWidget {
+  final Transcript transcript;
+  const _Retakes(this.transcript);
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final gains = [
+      for (final c in transcript.counted)
+        if (c.point! < 3 &&
+            !transcript.isRunning(normalizeCourseCode(c.courseCode!)))
+          (course: c, gain: transcript.gainFrom(c)),
+    ]..sort((a, b) => b.gain.compareTo(a.gain));
+    if (gains.isEmpty) return const SizedBox();
+    final perCredit = ref.watch(paymentPlanProvider)?.fees.perCredit;
+    // The hidden CGPA could be worked out from these.
+    final shown = ref.watch(revealedSecretsProvider
+        .select((secrets) => secrets.contains(Secrets.cgpa)));
+    final green = context.palette.tone(StatusTone.success).ink;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RowGroup(
+          title: 'Retakes that help most',
+          trailing: shown ? const Text('with an A') : null,
+          children: [
+            for (final (:course, :gain) in gains.take(4))
+              RowFrame(
+                trailing: shown
+                    ? Text('+${gain.toStringAsFixed(2)}',
+                        style: context.text.titleMedium?.copyWith(
+                            color: green, fontFeatures: tabularFigures))
+                    : null,
+                child: CourseName(
+                  code: course.courseCode!,
+                  title: course.courseName,
+                  extra: [
+                    'You got ${course.grade ?? course.point!.toStringAsFixed(2)}',
+                    if (perCredit != null)
+                      'costs ${bdt(perCredit * course.credit! * _price(course))}',
+                  ].join(' · '),
+                ),
+              ),
+          ],
+        ),
+        Padding(
+          padding:
+              const EdgeInsets.fromLTRB(Spacing.xs, Spacing.sm, Spacing.xs, 0),
+          child: Text(
+              'The new grade replaces the old one. The first retake of a course '
+              'is half price.',
+              style: context.text.bodySmall),
+        ),
+      ],
+    );
+  }
+
+  double _price(HistoryCourse c) =>
+      transcript.attempts(normalizeCourseCode(c.courseCode!)) == 1 ? 0.5 : 1;
+}
+
+class _GradeDropdown extends StatelessWidget {
+  final double? value;
+  final ValueChanged<double?> onChanged;
+  const _GradeDropdown({required this.value, required this.onChanged});
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 116,
+        child: DropdownButtonFormField<double?>(
+          // Follows the marks as they arrive.
+          key: ValueKey(value),
+          initialValue: value,
+          isExpanded: true,
+          decoration: const InputDecoration(
+            isDense: true,
+            contentPadding: EdgeInsets.symmetric(
+                horizontal: Spacing.md, vertical: Spacing.sm),
+          ),
+          items: [
+            const DropdownMenuItem(value: null, child: Text('Grade')),
+            for (final g in uiuGrades)
+              DropdownMenuItem(
+                value: g.point,
+                child: Text('${g.letter}  ${g.point.toStringAsFixed(2)}'),
+              ),
+          ],
+          onChanged: onChanged,
+        ),
+      );
 }
 
 /// UIU's letters, points and marks.

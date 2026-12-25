@@ -158,8 +158,11 @@ List<WeekEvent> _events(BuildContext context, Plan plan) => [
                 day: time.day,
                 start: time.start,
                 end: time.end,
-                title: c.formalCode,
-                subtitle: 'Section ${section.section ?? '?'}',
+                title: c.name ?? c.formalCode,
+                details: [
+                  'Section ${section.section ?? '?'}',
+                  if (section.room != null) 'Room ${section.room}',
+                ],
                 colors: plannedColors(context, plan, c),
                 clash: plan.courses.any((other) =>
                     other != c &&

@@ -188,8 +188,6 @@ class _CourseRow extends ConsumerWidget {
             extra: course.section == null ? null : 'Section ${course.section}',
           ),
           Text(absences,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: context.text.bodySmall?.copyWith(
                 color: calm ? null : context.palette.tone(tone).ink,
                 fontWeight: calm ? null : FontWeight.w600,

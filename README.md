@@ -98,7 +98,7 @@ Open Campus is built to hold **as little as possible, for as short as possible**
 | No database, no student records | The backend is stateless. There is no persistence layer of any kind for user data. |
 | Nothing is written to disk | Pages are read from your own UCAM session. The little the server reuses, such as marks already read, stays in memory with that session and goes when it ends. Only the teachers' timetables, which are the same for every student, are kept in memory for everyone, for a few hours. |
 | You see only your own data | Every request goes through your own UCAM session. The backend never trusts a client-supplied identity, it reads your ID from the authenticated page itself. |
-| On-device cache, cleared on logout | The app keeps your last view on your own device only, so it launches instantly. Logging out wipes it. |
+| On-device cache, cleared on logout | The app keeps your last view on your own device only, so it launches instantly. Logging out wipes it, and in a browser so does closing the tab. |
 | Good-citizen behaviour toward UCAM | Humane request pacing and login rate limiting, so the proxy never floods the university's servers. |
 
 A transparency endpoint (`GET /transparency`) states, in plain language, exactly
@@ -123,14 +123,14 @@ what the server does and does not keep, and the app surfaces it to you in the UI
 
 **Finance**
 
-- What is due, and when each installment (the official UIU 40 / 70 / 100 plan) has to be paid
+- How much to pay by the next date, after what you already paid (UIU's 40 / 70 / 100 % rule), and how the fees add up
 - Full statement, organized by trimester
 
 **Plan**
 
 - Schedule planner: put sections on a calendar, see clashes, or let it suggest weeks around your wishes
-- GPA planner and target CGPA (what you need next trimester to hit a goal)
-- Tuition fee estimator with waivers, scholarships and retake rules
+- GPA planner that starts from your marks so far: the CGPA this trimester leads to, what a goal takes, and the retakes that help most
+- Tuition estimate for the courses you chose in pre-advising, at your own price per credit, with retakes and waivers
 
 **Experience**
 
@@ -203,7 +203,7 @@ apps keep working off cache in the meantime.
 | Design | Material 3 Expressive, custom design tokens (Google Sans Flex, semantic colour palette, shared components) |
 | Backend | Python, FastAPI, httpx, selectolax |
 | Auth | Signed app token (JWT), in-memory UCAM session, no server-side password storage |
-| Storage | None server side. On-device cache via shared_preferences; token in secure storage (Android) or for the browser tab only (web) |
+| Storage | None server side. On Android an on-device cache (shared_preferences) and the token in secure storage; in a browser both last only as long as the tab |
 | Web renderer | WebAssembly (skwasm) with a dart2js / CanvasKit fallback |
 | Hosting | GitHub Pages (web), Docker-portable backend (free tier or a small VPS) |
 | CI/CD | GitHub Actions (test gate, web deploy, backend keep-alive) |

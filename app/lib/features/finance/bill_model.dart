@@ -274,6 +274,19 @@ class BillData {
     return newest;
   }
 
+  /// The fees of each billed trimester, newest first.
+  late final List<TermFees> fees = [
+    for (final term
+        in {for (final i in items) _termOf(i)}.nonNulls.toList()
+          ..sort((a, b) => termCode(b).compareTo(termCode(a))))
+      TermFees(term, [
+        for (final i in items)
+          if (_termOf(i) == term) i
+      ]),
+  ].where((f) => f.total > 0).toList();
+
+  TermFees? get latestFees => fees.firstOrNull;
+
   factory BillData.fromJson(Map<String, dynamic> j) => BillData(
         totalBilled: readDouble(j['total_billed']),
         totalDiscount: readDouble(j['total_discount']),
@@ -307,4 +320,60 @@ class BillSums {
 
   /// Still to be paid; negative when there was more paid than billed.
   double get net => billed - waived - paid;
+}
+
+/// What a trimester costs, from its rows on the bill.
+class TermFees {
+  final String term;
+
+  /// Credits taken, and what one of them costs this student.
+  double credits = 0;
+  double? perCredit;
+
+  double tuition = 0;
+  double trimesterFee = 0;
+
+  /// Fines, admission and the like, which are due at once.
+  double other = 0;
+  double retakeDiscount = 0;
+  double waived = 0;
+
+  /// The credits of each course on the bill, by its code there.
+  final Map<String, double> courses = {};
+
+  TermFees(this.term, List<BillItem> rows) {
+    final prices = <double, int>{};
+    for (final r in rows) {
+      final type = r.feeType?.toLowerCase() ?? '';
+      final amount = r.amount ?? 0;
+      if (r.isPayment) continue;
+      if (type.contains('retake')) {
+        retakeDiscount += r.waiver;
+      } else {
+        waived += r.waiver;
+      }
+      if (r.isAdjustment) continue;
+      if (type.contains('trimester') || type.contains('semester')) {
+        trimesterFee += amount;
+      } else if (r.courseCode != null || type.contains('tuition')) {
+        tuition += amount;
+        final credit = r.credit ?? 0;
+        credits += credit;
+        if (r.courseCode case final code?) courses[code] = credit;
+        if (credit > 0) {
+          final price = amount / credit;
+          prices[price] = (prices[price] ?? 0) + 1;
+        }
+      } else {
+        other += amount;
+      }
+    }
+    if (prices.isNotEmpty) {
+      perCredit =
+          prices.entries.reduce((a, b) => b.value > a.value ? b : a).key;
+    }
+  }
+
+  /// What the instalments are shares of.
+  double get total => tuition + trimesterFee - retakeDiscount - waived;
 }

@@ -69,7 +69,7 @@ typedef CourseInTerm = ({String course, int term});
 /// Where a course ([courseKey]) of a trimester ([termCode], -1 for the latest)
 /// is on UCAM's marks page. Null when it isn't there.
 final marksKeyProvider =
-    FutureProvider.family<MarkCourseKey?, CourseInTerm>((ref, of) async {
+    studentFutureFamily<MarkCourseKey?, CourseInTerm>((ref, of) async {
   final overview = await ref.watch(marksOverviewProvider.future);
   final trimester = of.term < 0
       ? overview.selected

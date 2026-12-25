@@ -22,6 +22,7 @@ from app.schemas.student import (
     Counselling,
     CourseDetails,
     CourseMarks,
+    CourseTimes,
     MarkComponent,
     MarksOverview,
     Option,
@@ -96,6 +97,26 @@ async def fetch_course_details(
         attendance=await _lookup(session, "GetStudentAttendanceData", course),
         schedule=await _lookup(session, "GetStudentClassSchedule", course),
     )
+
+
+async def fetch_class_times(session: UcamSession) -> list[CourseTimes]:
+    """The rooms and teachers of the courses the marks page opens with. A course UCAM
+    has no answer for is left out."""
+    times: list[CourseTimes] = []
+    failure: UcamError | None = None
+    for course in (await fetch_overview(session)).courses:
+        if not course.value.isdecimal():
+            continue
+        try:
+            answer = await _lookup(session, "GetStudentClassSchedule", course.value)
+            times.append(_course_times(course.label, answer))
+        except UcamSessionExpired:
+            raise
+        except UcamError as exc:
+            failure = exc
+    if failure and not times:
+        raise failure
+    return times
 
 
 # --- the dropdowns ----------------------------------------------------------
@@ -263,6 +284,20 @@ def parse_marks(data: object, course: str | None = None) -> CourseMarks | None:
         total_max=round(sum(c.max or 0 for c in components), 2) or None)
 
 
+def _schedule(answer: object) -> list[ClassTime]:
+    rows = answer.get("Schedule") if isinstance(answer, dict) else None
+    return [ClassTime(day=row.day, time=row.time, room=room(row.room))
+            for row in parse_rows(_TimeRow, rows)]
+
+
+def _course_times(course: str, answer: object) -> CourseTimes:
+    info = answer.get("TeacherInfo") if isinstance(answer, dict) else None
+    name = clean(str(info.get("TeacherName") or "")) if isinstance(info, dict) else None
+    return CourseTimes(
+        course=course, schedule=_schedule(answer),
+        teacher=name, initials=clean(str(info.get("TeacherCode") or "")) if name else None)
+
+
 def parse_details(overview: object, attendance: object, schedule: object) -> CourseDetails:
     found = parse_rows(_Overview, [overview] if overview else [])
     about = found[0] if found else None
@@ -275,10 +310,7 @@ def parse_details(overview: object, attendance: object, schedule: object) -> Cou
                 punched_at=_clock(row.punched))
             for row in parse_rows(_AttendanceRow, attendance)
             if row.number is not None and row.date and row.entered],
-        schedule=[
-            ClassTime(day=row.day, time=row.time, room=room(row.room))
-            for row in parse_rows(
-                _TimeRow, schedule.get("Schedule") if isinstance(schedule, dict) else None)],
+        schedule=_schedule(schedule),
     )
     details.classes.sort(key=lambda meeting: meeting.date, reverse=True)
     if about is None:

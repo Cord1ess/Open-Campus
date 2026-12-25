@@ -21,6 +21,7 @@ from app.schemas.student import (
     CourseDetails,
     CourseHistoryResponse,
     CourseMarks,
+    CourseTimes,
     ExamRoutineResponse,
     FacultyList,
     FacultyWeek,
@@ -119,6 +120,13 @@ async def get_mark_details(
 ):
     """One course's rank in the class, attendance dates, class times and teacher."""
     return await marks.fetch_course_details(session, trimester, course)
+
+
+@router.get("/class-times", response_model=list[CourseTimes])
+async def get_class_times(session: CurrentSession):
+    """The rooms and teachers of this trimester's classes, which the routine on the
+    home page doesn't give."""
+    return await marks.fetch_class_times(session)
 
 
 @router.get("/exam-routine", response_model=ExamRoutineResponse)

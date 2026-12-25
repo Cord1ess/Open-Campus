@@ -56,10 +56,7 @@ class StatBlock extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(label,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: context.text.labelMedium?.copyWith(color: soft)),
+        Text(label, style: context.text.labelMedium?.copyWith(color: soft)),
         const SizedBox(height: Spacing.xxs),
         // FittedBox reports the unscaled height of its child to a parent that
         // asks for intrinsic sizes, so the line height is pinned.
@@ -74,10 +71,7 @@ class StatBlock extends StatelessWidget {
           ),
         ),
         if (note != null)
-          Text(note!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: context.text.bodySmall?.copyWith(color: soft)),
+          Text(note!, style: context.text.bodySmall?.copyWith(color: soft)),
       ],
     );
   }

@@ -7,7 +7,6 @@ import '../academics/calendar_model.dart';
 import '../academics/ics_export.dart';
 import '../academics/routine_schedule.dart';
 import '../dashboard/dashboard_controller.dart';
-import '../dashboard/home_model.dart';
 import '../dashboard/resource_view.dart';
 import '../faculty/faculty_page.dart';
 import '../profile/profile_button.dart';
@@ -29,8 +28,13 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
   @override
   void initState() {
     super.initState();
-    // The teachers are for finding the advisor's hours.
+    // The teachers are for telling which of them are the student's own.
     ref.ensureLoaded([homeProvider, facultyProvider]);
+  }
+
+  Future<void> _refreshWeek() async {
+    ref.invalidate(classTimesProvider);
+    await ref.refreshAll([homeProvider]);
   }
 
   Future<void> _export(Future<bool> Function() save) async {
@@ -47,8 +51,7 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
   Widget build(BuildContext context) {
     final view = ref.watch(scheduleViewProvider);
     final wide = Breakpoints.isExpanded(context);
-    final routine =
-        ref.watch(homeProvider).dataOrNull?.routine ?? const <ClassSession>[];
+    final routine = ref.watch(routineProvider);
     final dates = view == ScheduleView.dates ? shownCalendar(ref) : null;
 
     return PageScaffold(
@@ -86,16 +89,14 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
           ),
         const ProfileButton(),
       ],
-      onRefresh: () => ref.refreshAll([
-        if (view == ScheduleView.week)
-          homeProvider
-        else
-          academicCalendarProvider,
-      ]),
+      onRefresh: () => view == ScheduleView.week
+          ? _refreshWeek()
+          : ref.refreshAll([academicCalendarProvider]),
       side: !wide
           ? null
           : switch (view) {
-              ScheduleView.week => const WeekPane(),
+              ScheduleView.week =>
+                const Stacked(children: [MeetTeacher(), ShownCourses()]),
               ScheduleView.dates => const TermDateList(),
               ScheduleView.exams => null,
             },
@@ -121,6 +122,7 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
         loadingLabel: 'Loading your classes…',
         errorTitle: 'Couldn’t load your classes',
         builder: (home) => Stacked(
+          gap: Spacing.lg,
           children: [
             if (home.routine.isEmpty)
               const InfoNote(
@@ -128,8 +130,9 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
                 text: 'UCAM lists no classes for you yet. You can still see '
                     'when teachers have counselling.',
               ),
+            if (!wide) const MeetTeacher(),
             const WeekView(),
-            if (!wide) const WeekPane(),
+            if (!wide) const ShownCourses(),
           ],
         ),
       );

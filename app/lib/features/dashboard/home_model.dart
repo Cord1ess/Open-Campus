@@ -28,18 +28,33 @@ class Advisor {
 class ClassSession {
   final String day;
   final String courseCode;
-  final String? section, start, end;
+  final String? title, section, start, end;
+
+  /// Known a moment later than the rest, see `routineProvider`.
+  final String? room;
   const ClassSession({
     required this.day,
     required this.courseCode,
+    this.title,
     this.section,
     this.start,
     this.end,
+    this.room,
   });
+
+  ClassSession inRoom(String? room) => ClassSession(
+      day: day,
+      courseCode: courseCode,
+      title: title,
+      section: section,
+      start: start,
+      end: end,
+      room: room);
 
   factory ClassSession.fromJson(Map<String, dynamic> j) => ClassSession(
         day: readString(j['day']) ?? '',
         courseCode: readString(j['course_code']) ?? '',
+        title: readText(j['title']),
         section: readString(j['section']),
         start: readString(j['start']),
         end: readString(j['end']),

@@ -1,7 +1,5 @@
 // UIU grading domain — the custom grade scale and GPA/CGPA math. Single source of
-// truth so the calculator, projections, and charts all agree. See memory: uiu-grading-finance-rules.
-
-import 'dart:math' as math;
+// truth so the calculator, projections, and charts all agree.
 
 /// One band of the UIU letter-grade scale.
 class Grade {
@@ -31,28 +29,14 @@ const uiuGrades = <Grade>[
 
 const double maxGradePoint = 4.0;
 
-/// A course the user is planning (credit + an optional target grade point).
-class PlannedCourse {
-  final String label;
-  double credit;
-  double? gradePoint; // null = unknown/blank
-  PlannedCourse({required this.label, required this.credit, this.gradePoint});
-}
-
-/// Weighted GPA + the credit base it was computed over, in ONE pass. Courses
-/// with a null grade point are ignored (they contribute to neither). `gpa` is
-/// null when no graded credits are present. Callers should use `credits` from
-/// here rather than re-summing separately, so the GPA and its credit base can't
-/// diverge.
-({double? gpa, double credits}) weightedGpaWithCredits(
-    Iterable<({double credit, double? point})> courses) {
-  var cr = 0.0, qp = 0.0;
+/// The average grade point of [courses], weighted by credits. Null without any.
+double? weightedGpa(Iterable<({double credits, double point})> courses) {
+  var credits = 0.0, points = 0.0;
   for (final c in courses) {
-    if (c.point == null) continue;
-    cr += c.credit;
-    qp += c.credit * c.point!;
+    credits += c.credits;
+    points += c.credits * c.point;
   }
-  return (gpa: cr == 0 ? null : qp / cr, credits: cr);
+  return credits == 0 ? null : points / credits;
 }
 
 /// Snap a numeric grade point to the nearest valid UIU letter (for display of a
@@ -65,75 +49,4 @@ Grade nearestGradeAtOrAbove(double point) {
     best = g;
   }
   return best;
-}
-
-/// Required-GPA analysis for a SINGLE upcoming trimester (the reference app's
-/// "next trimester" planner): given current standing and how many credits you'll
-/// take next, what trimester GPA do you need to land at [targetCgpa]?
-///   target = (current*completed + needed*next) / (completed + next)
-/// → needed = (target*(completed+next) - current*completed) / next
-class NextTrimesterPlan {
-  final double requiredGpa;
-  final bool achievable; // requiredGpa within (0, 4]
-  final bool alreadyAchieved; // current standing already meets target
-  /// Highest CGPA reachable next trimester (all-A) — used when unachievable.
-  final double maxReachableCgpa;
-  const NextTrimesterPlan({
-    required this.requiredGpa,
-    required this.achievable,
-    required this.alreadyAchieved,
-    required this.maxReachableCgpa,
-  });
-}
-
-NextTrimesterPlan planNextTrimester({
-  required double currentCgpa,
-  required double completedCredits,
-  required double nextCredits,
-  required double targetCgpa,
-}) {
-  final total = completedCredits + nextCredits;
-  final currentPoints = currentCgpa * completedCredits;
-  final maxReachable =
-      nextCredits <= 0 ? currentCgpa : (currentPoints + 4.0 * nextCredits) / total;
-  if (nextCredits <= 0) {
-    return NextTrimesterPlan(
-      requiredGpa: 0,
-      achievable: false,
-      alreadyAchieved: currentCgpa >= targetCgpa - 1e-9,
-      maxReachableCgpa: currentCgpa,
-    );
-  }
-  final required = (targetCgpa * total - currentPoints) / nextCredits;
-  return NextTrimesterPlan(
-    requiredGpa: required,
-    achievable: required > 1e-9 && required <= maxGradePoint + 1e-9,
-    alreadyAchieved: required < 1e-9,
-    maxReachableCgpa: math.min(maxGradePoint, maxReachable),
-  );
-}
-
-/// A human "how hard is this" label for a required GPA (mirrors the reference
-/// app's difficulty tiers).
-String difficultyLabel(double requiredGpa) {
-  if (requiredGpa > maxGradePoint) return 'Impossible';
-  if (requiredGpa >= 3.67) return 'Very hard';
-  if (requiredGpa >= 3.33) return 'Hard';
-  if (requiredGpa >= 3.0) return 'Moderate';
-  if (requiredGpa >= 2.0) return 'Manageable';
-  return 'Comfortable';
-}
-
-/// New CGPA after a trimester of [trimesterGpa] over [trimesterCredits], on top
-/// of the current standing. Used for projection tables.
-double projectedCgpa({
-  required double currentCgpa,
-  required double completedCredits,
-  required double trimesterGpa,
-  required double trimesterCredits,
-}) {
-  final total = completedCredits + trimesterCredits;
-  if (total <= 0) return currentCgpa;
-  return (currentCgpa * completedCredits + trimesterGpa * trimesterCredits) /
-      total;
 }

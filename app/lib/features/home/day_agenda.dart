@@ -10,6 +10,7 @@ import '../common/course_colors.dart';
 import '../common/course_names.dart';
 import '../courses/course_page.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../schedule/schedule_state.dart';
 import '../sections/section_catalog_model.dart';
 
 /// The days of this week, and the classes of the chosen one: today, until the
@@ -26,13 +27,42 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
 
   @override
   Widget build(BuildContext context) {
-    final routine = ref.watch(homeProvider).dataOrNull?.routine;
-    if (routine == null) return const SizedBox();
+    if (ref.watch(homeProvider).dataOrNull == null) return const SizedBox();
+    final routine = ref.watch(routineProvider);
     final today = ref.watch(todayProvider);
     final day = _picked ?? weekIndex(today);
     final sessions = sessionsOn(routine, kWeekDays[day]);
     final saturday =
         DateTime(today.year, today.month, today.day - weekIndex(today));
+
+    final classes = RowGroup(
+      children: [
+        if (sessions.isEmpty)
+          const ListRow(icon: AppIcons.freeDay, title: 'No classes this day'),
+        for (final s in sessions)
+          RowFrame(
+            leading: CourseTile(s.courseCode),
+            onTap: () => context.push(CoursePage(code: s.courseCode)),
+            trailing: Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (clockMinutes(s.start) case final start?)
+                  Text(clockLabel(start),
+                      style: context.text.titleSmall
+                          ?.copyWith(fontFeatures: tabularFigures)),
+                if (ref
+                    .watch(minuteProvider.select((now) => isOngoing(s, now))))
+                  const StatusBadge('Now', tone: StatusTone.accent)
+                else if (clockMinutes(s.end) case final end?)
+                  Text('to ${clockLabel(end)}', style: context.text.bodySmall),
+              ],
+            ),
+            child: CourseName(
+                code: s.courseCode, title: s.title, extra: sessionPlace(s)),
+          ),
+      ],
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -56,50 +86,21 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
           ],
         ),
         const SizedBox(height: Spacing.sm),
-        AnimatedSize(
-          duration: Motion.spatialFastTime,
-          curve: Motion.settle,
-          alignment: Alignment.topCenter,
-          child: AnimatedSwitcher(
-            duration: Motion.effectsTime,
-            layoutBuilder: (current, previous) => Stack(
-                alignment: Alignment.topCenter,
-                children: [if (current != null) current]),
-            child: KeyedSubtree(
-              key: ValueKey(day),
-              child: RowGroup(
-                children: [
-                  if (sessions.isEmpty)
-                    const ListRow(
-                        icon: AppIcons.freeDay, title: 'No classes this day'),
-                  for (final s in sessions)
-                    RowFrame(
-                      leading: CourseTile(s.courseCode),
-                      onTap: () => context.push(CoursePage(code: s.courseCode)),
-                      trailing: Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (clockMinutes(s.start) case final start?)
-                            Text(clockLabel(start),
-                                style: context.text.titleSmall
-                                    ?.copyWith(fontFeatures: tabularFigures)),
-                          if (ref.watch(minuteProvider
-                              .select((now) => isOngoing(s, now))))
-                            const StatusBadge('Now', tone: StatusTone.accent)
-                          else if (clockMinutes(s.end) case final end?)
-                            Text('to ${clockLabel(end)}',
-                                style: context.text.bodySmall),
-                        ],
-                      ),
-                      child: CourseName(
-                          code: s.courseCode, extra: sessionSection(s)),
-                    ),
-                ],
-              ),
+        if (reduceMotion(context))
+          classes
+        else
+          AnimatedSize(
+            duration: Motion.spatialFastTime,
+            curve: Motion.settle,
+            alignment: Alignment.topCenter,
+            child: AnimatedSwitcher(
+              duration: Motion.effectsTime,
+              layoutBuilder: (current, previous) => Stack(
+                  alignment: Alignment.topCenter,
+                  children: [if (current != null) current]),
+              child: KeyedSubtree(key: ValueKey(day), child: classes),
             ),
           ),
-        ),
       ],
     );
   }
