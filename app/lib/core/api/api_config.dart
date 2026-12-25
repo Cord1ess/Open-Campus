@@ -16,6 +16,13 @@ class ApiConfig {
   /// The hosted backend — the default everywhere unless explicitly overridden.
   static const String _hosted = 'https://open-campus-sdsw.onrender.com';
 
+  static const String _site = 'https://cord1ess.github.io/Open-Campus/';
+
+  /// The app's own website, for the public files published with it. On the web
+  /// that is wherever this page came from.
+  static String get siteUrl =>
+      kIsWeb ? Uri.base.resolve('.').toString() : _site;
+
   /// The official UCAM portal (for the About page's "open the real site" link).
   static const String ucamUrl = 'https://ucam.uiu.ac.bd';
 

@@ -37,8 +37,12 @@ comment at its top says how.
 
 ```bash
 flutter build web --wasm --release --no-web-resources-cdn --base-href "/Open-Campus/"
-python ../tools/add_web_csp.py      # add --api https://your-host if you changed it
+python ../tools/finish_web_build.py  # add --api https://your-host if you changed it
 ```
+
+The second command adds the security policy and `sw.js`, a service worker that keeps the
+app's own files (never the server's answers) on the device. A visitor gets a new version
+on the first visit after it was downloaded in the background.
 
 Pushing to `main` does this and publishes the result to GitHub Pages.
 

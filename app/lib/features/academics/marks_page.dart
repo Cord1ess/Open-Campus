@@ -9,8 +9,8 @@ import '../dashboard/dashboard_controller.dart';
 import 'course_marks_page.dart';
 import 'marks_model.dart';
 
-/// Item-wise marks: pick a trimester, then each course loads independently and
-/// fills in as its marks arrive. Each course shows a small marks table.
+/// Item-wise marks, opening on the latest trimester. Each course loads on its own
+/// and fills in as its marks arrive. Each course shows a small marks table.
 class MarksPage extends ConsumerStatefulWidget {
   const MarksPage({super.key});
 
@@ -19,52 +19,63 @@ class MarksPage extends ConsumerStatefulWidget {
 }
 
 class _MarksPageState extends ConsumerState<MarksPage> {
-  String? _trimester;
+  /// What the student picked; until then the latest is shown.
+  String? _picked;
+
+  Future<void> _refresh() async {
+    ref.invalidate(markCourseProvider);
+    ref.invalidate(marksOverviewProvider);
+    try {
+      await ref.read(marksOverviewProvider.future);
+    } catch (_) {/* the page shows it */}
+  }
 
   @override
   Widget build(BuildContext context) {
-    final trimesters = ref.watch(markTrimestersProvider);
+    final overview = ref.watch(marksOverviewProvider);
+    final trimester = _picked ?? overview.valueOrNull?.selected;
 
     return PageScaffold(
       title: 'Course Marks',
+      onRefresh: _refresh,
       body: Stacked(
         children: [
           Reveal(
-            child: trimesters.when(
-              loading: () => const LoadingState(label: 'Loading trimesters…'),
+            child: overview.when(
+              loading: () => const LoadingState(label: 'Finding your courses…'),
               error: (e, _) => ErrorState(
                 title: 'Couldn’t load trimesters',
                 message: '$e',
-                onRetry: () => ref.invalidate(markTrimestersProvider),
+                onRetry: () => ref.invalidate(marksOverviewProvider),
               ),
-              data: (opts) => opts.isEmpty
+              data: (page) => page.trimesters.isEmpty
                   ? const EmptyState(
                       icon: AppIcons.marks, title: 'No trimesters available')
                   : SegmentedControl<String?>(
                       expand: false,
-                      value: _trimester,
+                      value: trimester,
                       options: [
-                        for (final o in opts)
+                        for (final o in page.trimesters)
                           SegmentOption<String?>(
                               o.value, stripTermCode(o.label)),
                       ],
-                      onChanged: (v) => setState(() => _trimester = v),
+                      onChanged: (v) => setState(() => _picked = v),
                     ),
             ),
           ),
-          AnimatedSwitcher(
-            duration: Motion.medium,
-            child: _trimester == null
-                ? const EmptyState(
-                    key: ValueKey('pick'),
-                    icon: AppIcons.marks,
-                    hue: Hue.peach,
-                    title: 'Pick a trimester',
-                    message: 'Choose a trimester above to see its marks.',
-                    compact: true,
-                  )
-                : _MarksList(key: ValueKey(_trimester), trimester: _trimester!),
-          ),
+          if (trimester != null)
+            AnimatedSwitcher(
+              duration: Motion.medium,
+              child: _MarksList(key: ValueKey(trimester), trimester: trimester),
+            )
+          else if (overview.valueOrNull?.trimesters.isNotEmpty ?? false)
+            const EmptyState(
+              icon: AppIcons.marks,
+              hue: Hue.peach,
+              title: 'Pick a trimester',
+              message: 'Choose a trimester above to see its marks.',
+              compact: true,
+            ),
         ],
       ),
     );

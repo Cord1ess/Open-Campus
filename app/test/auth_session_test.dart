@@ -406,8 +406,7 @@ void main() {
   test('a stored token restores the session without a login', () async {
     setStorage(prefs: cachedHome('A'), secure: storedToken('A'));
     final c = await start();
-    expect((c.read(authControllerProvider) as AuthSignedIn).needsBootstrap,
-        isFalse);
+    expect(c.read(authControllerProvider), isA<AuthSignedIn>());
     expect(await homeName(c), 'A');
     expect(backend.logins, 0);
   });
@@ -417,8 +416,7 @@ void main() {
     setStorage(
         prefs: cachedHome('B', age: Duration.zero), secure: storedToken('A'));
     final c = await start();
-    expect((c.read(authControllerProvider) as AuthSignedIn).needsBootstrap,
-        isTrue);
+    expect(c.read(authControllerProvider), isA<AuthSignedIn>());
     expect(await homeName(c), 'A');
   });
 

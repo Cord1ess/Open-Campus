@@ -72,6 +72,7 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
     required this.parse,
     this.freshFor = const Duration(minutes: 15),
     this.shared = false,
+    this.siteFile,
   }) : super(ResLoading<T>()) {
     // What failed because the session was gone reloads once it is back.
     _ref.listen(sessionProvider, (previous, next) {
@@ -95,6 +96,10 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
   /// Public data, the same for every student: needs no session and survives
   /// logout.
   final bool shared;
+
+  /// The same data as a file on the app's website. Tried first: it is there even
+  /// while the server sleeps.
+  final String? siteFile;
 
   static const _retryDelay = Duration(milliseconds: 600);
 
@@ -160,10 +165,7 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
     _failedOnSession = result is ApiSessionExpired;
     switch (result) {
       case ApiOk(data: (final data, final raw)):
-        state = ResData(Loaded(data, Freshness.live, DateTime.now()));
-        try {
-          await cache.put(resource, raw, shared: shared);
-        } catch (_) {/* storage full or blocked: the live data is on screen */}
+        await _show(cache, data, raw);
       case ApiUnauthorized():
         state = ResError<T>('Session ended. Please log in again.',
             unauthorized: true);
@@ -174,11 +176,33 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
     }
   }
 
-  Future<ApiResult<(T, Map<String, dynamic>)>> _fetch(ApiClient api) =>
-      api.getJson(path, (j) {
-        final raw = j as Map<String, dynamic>;
-        return (parse(raw), raw);
-      }, auth: !shared);
+  /// Take over live data that arrived another way.
+  void seed(Map<String, dynamic> raw) {
+    try {
+      _show(_ref.read(localCacheProvider), parse(raw), raw);
+    } catch (_) {/* unreadable: it is fetched as usual */}
+  }
+
+  Future<void> _show(
+      LocalCache cache, T data, Map<String, dynamic> raw) async {
+    state = ResData(Loaded(data, Freshness.live, DateTime.now()));
+    try {
+      await cache.put(resource, raw, shared: shared);
+    } catch (_) {/* storage full or blocked: the live data is on screen */}
+  }
+
+  Future<ApiResult<(T, Map<String, dynamic>)>> _fetch(ApiClient api) async {
+    (T, Map<String, dynamic>) read(dynamic json) {
+      final raw = json as Map<String, dynamic>;
+      return (parse(raw), raw);
+    }
+
+    if (siteFile case final file?) {
+      final result = await api.getSiteJson(file, read);
+      if (result is ApiOk) return result;
+    }
+    return api.getJson(path, read, auth: !shared);
+  }
 
   /// The on-device copy, or null. An unreadable one is removed.
   Future<Loaded<T>?> _readCache(LocalCache cache) async {
@@ -266,7 +290,8 @@ final sectionCatalogProvider = StateNotifierProvider<
       path: '/catalog/sections',
       parse: SectionCatalogData.fromJson,
       freshFor: const Duration(hours: 12),
-      shared: true);
+      shared: true,
+      siteFile: 'data/section_catalog.json');
 });
 
 /// UIU's academic calendar. Loads itself as soon as anything watches it.
@@ -307,19 +332,25 @@ final uiuNoticesProvider = FutureProvider.family<UiuNoticesData, int>(
         (j) => UiuNoticesData.fromJson(j as Map<String, dynamic>),
         auth: false));
 
-// Marks load in steps — trimesters, then the courses of one, then each course's
-// marks, then what its own page shows — and stay loaded for the session.
+// Marks load in steps — trimesters with the courses of the latest, then each
+// course's marks, then what its own page shows — and stay loaded for the session.
 
-final markTrimestersProvider = FutureProvider<List<TrimesterOption>>(
-    (ref) => _get(ref, '/student/marks/trimesters', _options));
+final marksOverviewProvider = FutureProvider<MarksOverview>((ref) => _get(
+    ref,
+    '/student/marks',
+    (j) => MarksOverview.fromJson(j as Map<String, dynamic>)));
 
 final markCoursesProvider =
     FutureProvider.family<List<TrimesterOption>, String>(
-        (ref, trimester) => _get(
-            ref,
-            '/student/marks/courses'
-            '?trimester=${Uri.encodeQueryComponent(trimester)}',
-            _options));
+        (ref, trimester) async {
+  final overview = await ref.watch(marksOverviewProvider.future);
+  if (trimester == overview.selected) return overview.courses;
+  return _get(
+      ref,
+      '/student/marks/courses'
+      '?trimester=${Uri.encodeQueryComponent(trimester)}',
+      _options);
+});
 
 typedef MarkCourseKey = ({String trimester, String course});
 

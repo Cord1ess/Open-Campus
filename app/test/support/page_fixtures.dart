@@ -477,10 +477,13 @@ List<Override> testOverrides() => [
                     },
                 ],
               })),
-      markTrimestersProvider.overrideWith((ref) async => const [
-            TrimesterOption(value: '261', label: '[261] Spring 2026'),
-            TrimesterOption(value: '253', label: '[253] Fall 2025'),
-          ]),
+      marksOverviewProvider.overrideWith((ref) async => const MarksOverview(
+            selected: '261',
+            trimesters: [
+              TrimesterOption(value: '261', label: '[261] Spring 2026'),
+              TrimesterOption(value: '253', label: '[253] Fall 2025'),
+            ],
+          )),
       markCoursesProvider.overrideWith((ref, trimester) async => [
             for (final c in _catalog.courses)
               TrimesterOption(

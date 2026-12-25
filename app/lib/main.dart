@@ -3,13 +3,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/debug/fps_overlay.dart';
+import 'core/providers.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/browser_theme_color.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/academics/calendar_reminders.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/session_expired_overlay.dart';
-import 'features/bootstrap/bootstrap_screen.dart';
 import 'features/auth/login_screen.dart';
 import 'features/common/splash_screen.dart';
 import 'features/onboarding/onboarding_screen.dart';
@@ -105,7 +105,7 @@ class OpenCampusApp extends ConsumerWidget {
 }
 
 /// Orchestrates the launch flow:
-///   splash (while state loads) → onboarding (first run) → login → bootstrap → app.
+///   splash (while state loads) → onboarding (first run) → login → app.
 class _Root extends ConsumerStatefulWidget {
   const _Root();
 
@@ -114,18 +114,20 @@ class _Root extends ConsumerStatefulWidget {
 }
 
 class _RootState extends ConsumerState<_Root> {
-  // True once the post-login bootstrap (data load) has finished for this session.
-  bool _booted = false;
-
   // True once we've shown the login screen at least once. After that, an
   // AuthLoading (a login attempt in flight) keeps showing the login screen
-  // (button reads "Signing in…") instead of flashing the splash spinner — the
-  // ONLY post-login loader the user should see is the bootstrap progress bar.
+  // (button reads "Signing in…") instead of flashing the splash spinner.
   bool _sawLogin = false;
+
+  @override
+  void initState() {
+    super.initState();
+    // Whatever comes first, onboarding included, will need the server next.
+    ref.read(apiClientProvider).warmUp();
+  }
 
   void _onAuthChanged(AuthState? previous, AuthState next) {
     if (next is AuthSignedIn) return;
-    _booted = false;
     // Pages pushed on top of the shell would otherwise cover the login screen
     // and keep showing the previous student's data.
     if (previous is AuthSignedIn) {
@@ -159,12 +161,6 @@ class _RootState extends ConsumerState<_Root> {
         onDone: () => ref.read(onboardingProvider.notifier).complete(),
       );
       key = 'onboarding';
-    } else if (auth is AuthSignedIn && auth.needsBootstrap && !_booted) {
-      child = BootstrapScreen(
-        key: ValueKey('bootstrap-${auth.roll}'),
-        onReady: () => setState(() => _booted = true),
-      );
-      key = 'bootstrap';
     } else if (auth is AuthSignedIn) {
       child = const AppShell();
       key = 'app';

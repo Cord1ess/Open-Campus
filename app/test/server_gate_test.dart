@@ -1,0 +1,150 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:dio/dio.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/core/api/api_client.dart';
+import 'package:open_campus/core/api/server_gate.dart';
+
+/// A host whose server is asleep: it answers for the server, in plain text, until
+/// [wake]. A null status is a dropped connection.
+class _SleepyHost implements HttpClientAdapter {
+  _SleepyHost(this.asleep);
+  List<int?> asleep;
+  final log = <String>[];
+
+  @override
+  Future<ResponseBody> fetch(RequestOptions options,
+      Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    log.add(options.path);
+    if (asleep.isEmpty) {
+      return ResponseBody.fromString(
+          jsonEncode({'token': 't', 'roll': 'r'}), 200,
+          headers: {
+            Headers.contentTypeHeader: [Headers.jsonContentType],
+          });
+    }
+    final status = asleep.removeAt(0);
+    if (status == null) {
+      throw DioException.connectionError(
+          requestOptions: options, reason: 'refused');
+    }
+    return ResponseBody.fromString('Too many requests', status, headers: {
+      Headers.contentTypeHeader: ['text/plain'],
+    });
+  }
+
+  @override
+  void close({bool force = false}) {}
+}
+
+/// Runs [body] with a clock that jumps ahead, so nothing really waits.
+void _test(String name, Future<void> Function() body) =>
+    testWidgets(name, (t) async {
+      var done = false;
+      Object? failure;
+      unawaited(body().catchError((Object e) {
+        failure = e;
+      }).whenComplete(() => done = true));
+      for (var i = 0; i < 200 && !done; i++) {
+        await t.pump(const Duration(seconds: 1));
+      }
+      if (failure != null) throw failure!;
+      expect(done, isTrue);
+      await t.pumpWidget(const SizedBox());
+    });
+
+void main() {
+  group('gate', () {
+    late List<Ping> pings;
+    late DateTime now;
+    late ServerGate gate;
+    var sent = 0;
+
+    setUp(() {
+      sent = 0;
+      now = DateTime(2026);
+      pings = [];
+      gate = ServerGate(() async {
+        sent++;
+        return pings.isEmpty ? Ping.awake : pings.removeAt(0);
+      }, unreachableTries: 2, clock: () => now);
+    });
+
+    _test('one ping wakes the server for everyone', () async {
+      pings = [Ping.asleep, Ping.asleep];
+      final passed =
+          await Future.wait([for (var i = 0; i < 5; i++) gate.pass()]);
+      expectSync(passed, everyElement(isTrue));
+      expectSync(sent, 3);
+      await gate.pass();
+      expectSync(sent, 3);
+    });
+
+    _test('it is asked again after ten quiet minutes, or when lost', () async {
+      await gate.pass();
+      now = now.add(const Duration(minutes: 9));
+      gate.heard();
+      now = now.add(const Duration(minutes: 9));
+      await gate.pass();
+      expectSync(sent, 1);
+      now = now.add(const Duration(minutes: 1));
+      await gate.pass();
+      expectSync(sent, 2);
+      gate.lost();
+      await gate.pass();
+      expectSync(sent, 3);
+    });
+
+    _test('no server at all is reported soon, and tried anew next time',
+        () async {
+      pings = [Ping.unreachable, Ping.unreachable];
+      expectSync(await gate.pass(), isFalse);
+      expectSync(sent, 2);
+      expectSync(await gate.pass(), isTrue);
+    });
+
+    _test('it gives up on a server that never wakes', () async {
+      pings = List.filled(99, Ping.asleep, growable: true);
+      expectSync(await gate.pass(), isFalse);
+      expectSync(sent, 10);
+    });
+  });
+
+  group('client', () {
+    _test('requests wait while the host refuses, then go out once', () async {
+      final host = _SleepyHost([429, 503, 502]);
+      final api = ApiClient(adapter: host, tokenProvider: () => 't');
+      final results = await Future.wait([
+        for (final path in ['/a', '/b', '/c'])
+          api.getJson<Object?>(path, (j) => j),
+      ]);
+      expectSync(results, everyElement(isA<ApiOk>()));
+      expectSync(
+          host.log, [for (var i = 0; i < 4; i++) '/health', '/a', '/b', '/c']);
+    });
+
+    _test('a login refused by the host is neither lost nor a lockout',
+        () async {
+      final host = _SleepyHost([]);
+      final api = ApiClient(adapter: host);
+      await api.warmUp();
+      host.asleep = [429]; // it fell asleep since
+      expectSync(await api.login('A', 'pw'), isA<ApiOk<Login>>());
+      expectSync(
+          host.log, ['/health', '/auth/login', '/health', '/auth/login']);
+    });
+
+    _test('without a connection nothing but pings goes out', () async {
+      final host = _SleepyHost([null, null]);
+      final api = ApiClient(adapter: host);
+      expectSync(
+          await api.login('A', 'pw'),
+          isA<ApiUnavailable<Login>>()
+              .having((r) => r.message, 'message', contains('Cannot reach')));
+      expectSync(host.log, ['/health', '/health']);
+    });
+  });
+}

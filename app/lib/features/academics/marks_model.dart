@@ -194,6 +194,22 @@ class CourseDetails {
       );
 }
 
+/// What the marks page opens with. [courses] are those of [selected], the latest
+/// trimester with a marks view.
+class MarksOverview {
+  final List<TrimesterOption> trimesters;
+  final String? selected;
+  final List<TrimesterOption> courses;
+  const MarksOverview(
+      {this.trimesters = const [], this.selected, this.courses = const []});
+
+  factory MarksOverview.fromJson(Map<String, dynamic> j) => MarksOverview(
+        trimesters: readList(j['trimesters'], TrimesterOption.fromJson),
+        selected: readString(j['selected']),
+        courses: readList(j['courses'], TrimesterOption.fromJson),
+      );
+}
+
 class TrimesterOption {
   final String value;
   final String label;

@@ -23,6 +23,7 @@ class LoginScreen extends ConsumerStatefulWidget {
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _id = TextEditingController();
   final _pw = TextEditingController();
+  final _pwFocus = FocusNode();
   bool _busy = false;
   bool _obscure = true;
   bool _remember = false;
@@ -35,10 +36,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     super.initState();
     _error = widget.message;
     _prefillSaved();
-    // Warm the backend while the user types — a sleeping free-tier server then
-    // has a head start and the actual login isn't waiting on a cold boot.
-    ref.read(apiClientProvider).warmUp();
+    // Everything the server can do for a login before the password is there. Once
+    // more when it is about to be, as what was prepared only lasts a minute.
+    _prepare();
+    _pwFocus.addListener(() {
+      if (_pwFocus.hasFocus) _prepare();
+    });
   }
+
+  void _prepare() => ref.read(apiClientProvider).prepareLogin();
 
   /// If the user previously opted to remember their login (on-device, ≤30 days),
   /// prefill the fields and keep the checkbox ticked.
@@ -58,6 +64,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _slowTimer?.cancel();
     _id.dispose();
     _pw.dispose();
+    _pwFocus.dispose();
     super.dispose();
   }
 
@@ -144,6 +151,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   const SizedBox(height: Spacing.lg),
                   TextField(
                     controller: _pw,
+                    focusNode: _pwFocus,
                     obscureText: _obscure,
                     enabled: !_busy,
                     autofillHints: const [AutofillHints.password],

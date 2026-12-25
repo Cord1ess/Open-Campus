@@ -16,8 +16,9 @@ class _ScriptedAdapter implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
-    final code = statuses[calls.clamp(0, statuses.length - 1)];
-    calls++;
+    final ping = options.path == '/health';
+    final code = ping ? 200 : statuses[calls.clamp(0, statuses.length - 1)];
+    if (!ping) calls++;
     final body = code == 200 ? '{"ok": true}' : '{"detail": "x"}';
     return ResponseBody.fromString(
       body,

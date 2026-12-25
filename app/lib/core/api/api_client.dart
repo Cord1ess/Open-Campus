@@ -1,6 +1,9 @@
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 
 import 'api_config.dart';
+import 'http_adapter.dart';
+import 'server_gate.dart';
 
 /// Result of a data call, distinguishing the states the UI cares about.
 sealed class ApiResult<T> {
@@ -76,6 +79,9 @@ class ServerStatus {
   const ServerStatus(this.state, {this.latencyMs});
 }
 
+/// A successful login. [home] is the home page's data, if it was asked for.
+typedef Login = ({String token, String roll, Map<String, dynamic>? home});
+
 /// Thin wrapper over dio. Adds the bearer token, renews a dead session once per
 /// request, and maps responses to [ApiResult] so screens never see raw HTTP.
 class ApiClient {
@@ -94,17 +100,16 @@ class ApiClient {
         _onUnauthorized = onUnauthorized,
         _dio = Dio(BaseOptions(
           baseUrl: ApiConfig.baseUrl,
-          // A sleeping free-tier backend takes 30-50s to wake, so a cold start
-          // must fit in the timeout.
-          connectTimeout: _coldStartBudget,
-          receiveTimeout: _coldStartBudget,
+          // UCAM can take most of this at busy times, and so does waking up.
+          connectTimeout: _patience,
+          receiveTimeout: _patience,
           // Non-2xx is handled here rather than thrown.
           validateStatus: (_) => true,
         )) {
-    if (adapter != null) _dio.httpClientAdapter = adapter;
+    _dio.httpClientAdapter = adapter ?? platformAdapter();
   }
 
-  static const _coldStartBudget = Duration(seconds: 60);
+  static const _patience = Duration(seconds: 60);
 
   static String? _noToken() => null;
   static int _singleSession() => 0;
@@ -112,6 +117,11 @@ class ApiClient {
       SessionRenewal.impossible;
 
   final Dio _dio;
+
+  // A browser also reports a refusal by the host as "no connection", so there it
+  // takes longer to be sure.
+  late final _gate = ServerGate(_ping, unreachableTries: kIsWeb ? 5 : 2);
+
   final String? Function() _token;
 
   /// Changes whenever the signed-in session changes hands (logout, new login).
@@ -131,73 +141,103 @@ class ApiClient {
         },
       );
 
-  /// Fire-and-forget ping so a sleeping backend starts waking while the user is
-  /// still typing credentials.
-  Future<void> warmUp() async {
+  /// Has a sleeping server wake up before it is needed.
+  Future<void> warmUp() => _gate.pass();
+
+  /// Someone is about to log in: lets the server fetch UCAM's login page already.
+  Future<void> prepareLogin() async {
     try {
-      await _dio.get('/health');
-    } catch (_) {/* best effort */}
+      await _send(() => _dio.post('/auth/prepare'));
+    } catch (_) {/* best effort; the login works without it */}
   }
 
-  /// Runs [request] again once if the first attempt failed the way a waking
-  /// server does (it often drops the first connection).
-  static Future<T> _withColdStartRetry<T>(Future<T> Function() request) async {
+  Future<Ping> _ping() async {
     try {
-      return await request();
+      final r = await _dio.get('/health');
+      return _refusedByHost(r) ? Ping.asleep : Ping.awake;
     } on DioException catch (e) {
-      if (!_isColdStart(e)) rethrow;
-      return request();
+      return _isTimeout(e) ? Ping.asleep : Ping.unreachable;
     }
   }
 
-  static bool _isColdStart(DioException e) => switch (e.type) {
-        DioExceptionType.connectionError ||
-        DioExceptionType.connectionTimeout ||
-        DioExceptionType.receiveTimeout =>
-          true,
-        _ => false,
-      };
+  /// Sends [request] once the server is awake, and once more if it turns out that
+  /// it wasn't. Throws [_Unreachable] without a server.
+  Future<Response<T>> _send<T>(Future<Response<T>> Function() request) async {
+    for (var last = false;; last = true) {
+      if (!await _gate.pass()) throw const _Unreachable();
+      try {
+        final r = await request();
+        if (!_refusedByHost(r)) {
+          _gate.heard();
+          return r;
+        }
+        _gate.lost();
+        if (last) return r;
+      } on DioException catch (e) {
+        if (e.type != DioExceptionType.connectionError) rethrow;
+        _gate.lost();
+        if (last) rethrow;
+      }
+    }
+  }
 
-  /// Pings /health and reports the server status with round-trip latency.
+  /// Whether the host answered in the server's place, as it does while that is
+  /// asleep or restarting. The server's own errors are always JSON.
+  static bool _refusedByHost(Response<dynamic> r) {
+    final code = r.statusCode ?? 0;
+    final type = r.headers.value(Headers.contentTypeHeader) ?? '';
+    return (code == 429 || code > 500) &&
+        !type.startsWith(Headers.jsonContentType);
+  }
+
+  static bool _isTimeout(DioException e) =>
+      e.type == DioExceptionType.connectionTimeout ||
+      e.type == DioExceptionType.receiveTimeout;
+
+  /// Pings the server and reports its status with the round-trip latency.
   Future<ServerStatus> healthCheck() async {
-    final sw = Stopwatch();
-    try {
-      final r = await _withColdStartRetry(() {
-        sw
-          ..reset()
-          ..start();
-        return _dio.get('/health');
-      });
-      final ms = sw.elapsedMilliseconds;
-      // A slow answer usually means it was asleep.
-      final waking = r.statusCode == 200 && ms > 3000;
-      return ServerStatus(waking ? ServerState.waking : ServerState.online,
-          latencyMs: ms);
-    } on DioException catch (e) {
-      return ServerStatus(
-          _isColdStart(e) ? ServerState.waking : ServerState.offline);
-    } catch (_) {
-      return const ServerStatus(ServerState.offline);
+    final sw = Stopwatch()..start();
+    final found = await _ping();
+    final ms = sw.elapsedMilliseconds;
+    switch (found) {
+      case Ping.awake:
+        _gate.heard();
+        // A slow answer usually means it was asleep.
+        return ServerStatus(ms > 3000 ? ServerState.waking : ServerState.online,
+            latencyMs: ms);
+      case Ping.asleep:
+        return const ServerStatus(ServerState.waking);
+      case Ping.unreachable:
+        return const ServerStatus(ServerState.offline);
     }
   }
 
-  /// POST /auth/login — returns the token on success.
-  Future<ApiResult<({String token, String roll})>> login(
-      String studentId, String password) async {
+  /// With [preload] the answer includes the home page's data, and the server
+  /// starts reading the rest of the dashboard.
+  Future<ApiResult<Login>> login(String studentId, String password,
+      {bool preload = false}) async {
     try {
-      final r = await _withColdStartRetry(() => _dio.post('/auth/login',
-          data: {'student_id': studentId, 'password': password}));
+      final r = await _send(() => _dio.post('/auth/login', data: {
+            'student_id': studentId,
+            'password': password,
+            if (preload) 'preload': true,
+          }));
       if (r.statusCode == 401) return const ApiUnauthorized();
       if (r.statusCode != 200) {
         return _unavailable(r, fallback: 'Login failed.');
       }
-      final d = r.data;
-      if (d is Map && d['token'] is String && d['roll'] is String) {
-        return ApiOk((token: d['token'] as String, roll: d['roll'] as String));
+      if (r.data
+          case {'token': final String token, 'roll': final String roll}) {
+        final home = (r.data as Map)['home'];
+        return ApiOk((
+          token: token,
+          roll: roll,
+          home: home is Map<String, dynamic> ? home : null
+        ));
       }
       return const ApiUnavailable('Unexpected response from the server.');
-    } on DioException catch (e) {
-      return _networkFailure(e);
+    } catch (e) {
+      return _failure(e);
     }
   }
 
@@ -216,15 +256,28 @@ class ApiClient {
   Future<ApiResult<T>> getJson<T>(String path, T Function(dynamic json) parse,
       {bool auth = true}) async {
     final result = await _get<dynamic>(path, auth: auth);
-    if (result case ApiOk(:final data)) {
-      try {
-        return ApiOk(parse(data));
-      } catch (_) {
-        return const ApiUnavailable(
-            'The server sent a reply the app couldn’t read.');
-      }
-    }
+    if (result case ApiOk(:final data)) return _parse(data, parse);
     return _recast(result);
+  }
+
+  /// GET of a public file on the app's own website, which never sleeps.
+  Future<ApiResult<T>> getSiteJson<T>(
+      String file, T Function(dynamic json) parse) async {
+    try {
+      final r = await _dio.get<dynamic>('${ApiConfig.siteUrl}$file');
+      return r.statusCode == 200 ? _parse(r.data, parse) : _unavailable(r);
+    } catch (e) {
+      return _failure(e);
+    }
+  }
+
+  static ApiResult<T> _parse<T>(dynamic data, T Function(dynamic) parse) {
+    try {
+      return ApiOk(parse(data));
+    } catch (_) {
+      return const ApiUnavailable(
+          'The server sent a reply the app couldn’t read.');
+    }
   }
 
   /// Authenticated GET returning raw bytes (the avatar proxy). Null when there
@@ -263,8 +316,8 @@ class ApiClient {
         // go straight to waiting for one.
         final r = signedOut
             ? null
-            : await _dio.get<D>(path,
-                options: _bearer(token, responseType: responseType));
+            : await _send(() => _dio.get<D>(path,
+                options: _bearer(token, responseType: responseType)));
         if (handedOver()) return const ApiUnauthorized();
 
         final code = r?.statusCode ?? 401;
@@ -304,10 +357,8 @@ class ApiClient {
         _onUnauthorized?.call();
         return const ApiUnauthorized();
       }
-    } on DioException catch (e) {
-      return _networkFailure(e);
-    } catch (_) {
-      return const ApiUnavailable('Something went wrong. Please try again.');
+    } catch (e) {
+      return _failure(e);
     }
   }
 
@@ -327,17 +378,20 @@ class ApiClient {
     );
   }
 
-  static ApiUnavailable<T> _networkFailure<T>(DioException e) =>
-      switch (e.type) {
-        DioExceptionType.connectionTimeout ||
-        DioExceptionType.receiveTimeout =>
-          const ApiUnavailable(
-              'The server is waking up — this can take up to a minute on the '
-              'free tier. Please try again in a moment.'),
-        DioExceptionType.connectionError => const ApiUnavailable(
-            'Cannot reach the Open Campus server. Check your connection and '
-            'try again.',
-            retryable: true),
-        _ => const ApiUnavailable('Network error. Please try again.'),
+  static ApiUnavailable<T> _failure<T>(Object e) => switch (e) {
+        DioException() when _isTimeout(e) => const ApiUnavailable(
+            'The university portal is taking too long to answer. Please try '
+            'again in a moment.'),
+        _Unreachable() ||
+        DioException(type: DioExceptionType.connectionError) =>
+          const ApiUnavailable('Cannot reach the Open Campus server. Check '
+              'your connection and try again.'),
+        DioException() =>
+          const ApiUnavailable('Network error. Please try again.'),
+        _ => const ApiUnavailable('Something went wrong. Please try again.'),
       };
+}
+
+class _Unreachable implements Exception {
+  const _Unreachable();
 }

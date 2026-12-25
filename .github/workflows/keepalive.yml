@@ -1,38 +1,48 @@
 name: Keep backend warm
 
-# The backend runs on Render's free plan, which spins the instance down after
-# ~15 min idle — the next request then pays a 30-50s cold start, which is the
-# single biggest source of post-login slowness. This pings /health on a schedule
-# so the instance stays awake during the hours students actually use the app.
+# The backend runs on Render's free plan, which puts it to sleep after 15 minutes
+# without a request; the next one then waits about 20 seconds. The app copes with
+# that, but a server that is awake is better.
 #
-# GitHub cron is UTC and best-effort (can lag a few minutes under load); a 10-min
-# cadence keeps comfortably under Render's idle window even with jitter. Costs
-# nothing and needs no secrets.
+# GitHub starts scheduled runs late and skips most of them: a run every 10 minutes
+# was asked for, and one typically came every 51. So each run keeps the server awake
+# for about 40 minutes: three rounds, 12 minutes apart, and Render's own 15 after the
+# last. Longer runs would close the remaining gaps, but occupy GitHub's machines for
+# nothing. An uptime monitor that calls /health every 10 minutes does better still.
+#
+# It needs no secrets. 18 hours a day is about 560 of Render's 750 free hours a month.
 
 on:
   schedule:
-    # Every 10 minutes, 01:00-18:00 UTC ≈ 07:00-24:00 Bangladesh time (UTC+6) —
-    # the active window. Skipping the dead overnight hours avoids needless pings.
-    - cron: '*/10 1-18 * * *'
+    # 07:00-01:00 in Bangladesh (UTC+6), when students use the app. Not on the hour,
+    # when GitHub is busiest.
+    - cron: '7,22,37,52 1-18 * * *'
   workflow_dispatch:
 
-# Don't pile up runs if one is slow.
+# A new run waits for the current one; of several that wait only the last is kept.
 concurrency:
   group: keepalive
-  cancel-in-progress: true
+  cancel-in-progress: false
 
-# It only pings a public URL, so it needs no access to the repository.
+# It only reads public addresses, so it needs no access to the repository.
 permissions: {}
 
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 35
+    env:
+      API: https://open-campus-sdsw.onrender.com
     steps:
-      - name: Ping /health
+      - name: Keep it awake
         run: |
-          # --max-time guards against the cold-start wakeup hanging the job; a
-          # failed ping is non-fatal (the next tick retries), so never fail the run.
-          curl -fsS --max-time 60 https://open-campus-sdsw.onrender.com/health \
-            && echo "Backend is awake." \
-            || echo "Ping failed (will retry next tick) — non-fatal."
+          # Also has it fetch the calendar and the notices again when its copies have
+          # expired, so that no student waits for UIU's website.
+          get() { curl -fsS -o /dev/null --max-time 90 --retry 3 --retry-delay 15 --retry-all-errors "$API$1"; }
+          for round in 1 2 3; do
+            get /health && get /calendar/academic && get /calendar/notices/uiu \
+              && echo "$(date -u +%H:%M) awake" || echo "::warning::no answer in round $round"
+            hour=$(date -u +%-H)
+            if [ "$round" = 3 ] || [ "$hour" -ge 19 ] || [ "$hour" -lt 1 ]; then break; fi
+            sleep 720
+          done

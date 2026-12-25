@@ -224,7 +224,7 @@ Open-Campus/
 │   │   ├── ucam/         UCAM login + page/endpoint parsers (the brittle coupling)
 │   │   └── schemas/      Pydantic response models
 │   └── tests/    offline route, parsing and security tests against a fake portal
-├── tools/        beta_check.py (scan for personal data), add_web_csp.py (web security policy),
+├── tools/        beta_check.py (scan for personal data), finish_web_build.py (web security policy, offline worker),
 │                 deep_capture.py (read-only capture of the portal with your own login)
 └── .github/      CI workflows (test, deploy-web, keepalive)
 ```
@@ -261,10 +261,10 @@ flutter run
 
 # Build the web app
 flutter build web --wasm --release --dart-define=OC_API_BASE=https://<your-host>
-python ../tools/add_web_csp.py --api https://<your-host>
+python ../tools/finish_web_build.py --api https://<your-host>
 
-# Build an Android APK
-flutter build apk --release --dart-define=OC_API_BASE=https://<your-host>
+# Build Android APKs, one per processor type (each about a third of a combined one)
+flutter build apk --release --split-per-abi --dart-define=OC_API_BASE=https://<your-host>
 ```
 
 A release APK needs a signing key described in `app/android/key.properties`; without one

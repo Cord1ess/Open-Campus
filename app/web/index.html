@@ -24,6 +24,36 @@
   <link rel="preload" as="fetch" crossorigin href="assets/assets/fonts/OpenCampusSymbols.ttf">
   <link rel="preload" as="fetch" crossorigin href="assets/fonts/MaterialIcons-Regular.otf">
 
+  <!-- The app and its engine would otherwise be requested one after another, each by
+       the one before. This makes the same choice of engine as flutter.js. -->
+  <link rel="preload" as="script" href="flutter_bootstrap.js" fetchpriority="high">
+  <script>
+    (function () {
+      var chromium = navigator.vendor === 'Google Inc.' || navigator.userAgent.includes('Edg/');
+      var full = window.ImageDecoder && Intl.v8BreakIterator && Intl.Segmenter;
+      var wasmGC = window.WebAssembly && WebAssembly.validate(
+        new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 95, 1, 120, 0]));
+      if (chromium && !wasmGC) return;
+      var engine = chromium ? (full ? 'skwasm' : 'skwasm_heavy') : 'canvaskit';
+      function load(rel, href, as) {
+        var link = document.createElement('link');
+        link.rel = rel;
+        if (as) link.as = as;
+        if (as === 'fetch') link.crossOrigin = '';
+        link.href = href;
+        document.head.append(link);
+      }
+      load('modulepreload', 'canvaskit/' + engine + '.js');
+      load('preload', 'canvaskit/' + engine + '.wasm', 'fetch');
+      if (chromium) {
+        load('modulepreload', 'main.dart.mjs');
+        load('preload', 'main.dart.wasm', 'fetch');
+      } else {
+        load('preload', 'main.dart.js', 'script');
+      }
+    })();
+  </script>
+
   <!-- White status/notification bar during load, matching the always-white boot
        loader below, so the bar reads as one continuous surface. Once Flutter
        boots it drives the bar color itself via AnnotatedRegion. -->

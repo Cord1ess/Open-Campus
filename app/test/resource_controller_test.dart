@@ -156,7 +156,7 @@ void main() {
     final c = await signedIn();
     backend.onRequest = (_) => (502, {'detail': 'UCAM is down'});
     await expectLater(
-        c.read(markTrimestersProvider.future),
+        c.read(marksOverviewProvider.future),
         throwsA(
             isA<ApiException>().having((e) => '$e', 'text', 'UCAM is down')));
   });

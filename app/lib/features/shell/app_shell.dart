@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/providers.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/brand_logo.dart';
 import '../../shared/widgets.dart';
@@ -39,17 +40,36 @@ class AppShell extends ConsumerStatefulWidget {
 class _AppShellState extends ConsumerState<AppShell> {
   int _index = 0;
   final _visited = <int>{0};
+  late final AppLifecycleListener _lifecycle;
 
   @override
   void initState() {
     super.initState();
+    _lifecycle = AppLifecycleListener(onShow: _load);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      ref.read(homeProvider.notifier).ensureLoaded();
-      ref.read(noticesProvider.notifier).ensureLoaded();
-      ref.read(resultsProvider.notifier).ensureLoaded();
-      ref.read(attendanceProvider.notifier).ensureLoaded();
+      if (mounted) _load();
     });
+  }
+
+  @override
+  void dispose() {
+    _lifecycle.dispose();
+    super.dispose();
+  }
+
+  /// On opening the app and on coming back to it: wakes the server for whatever is
+  /// tapped next, and refreshes what has grown old.
+  void _load() {
+    ref.read(apiClientProvider).warmUp();
+    // In the order in which the server reads them after a login.
+    for (final resource in [
+      homeProvider,
+      resultsProvider,
+      attendanceProvider,
+      noticesProvider,
+    ]) {
+      ref.read(resource.notifier).ensureLoaded();
+    }
   }
 
   static const _pages = <Widget>[

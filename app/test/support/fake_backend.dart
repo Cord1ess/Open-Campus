@@ -15,7 +15,7 @@ typedef Reply = (int status, Object? body);
 
 /// An in-memory backend. By default logins succeed with a token named after the
 /// student ("token-A-1", "token-A-2", ...), every token stays valid, and any GET
-/// returns `{"name": <student>}`.
+/// returns `{"name": <student>}`. Pings are answered, but not listed.
 class FakeBackend implements HttpClientAdapter {
   final requests = <RequestOptions>[];
 
@@ -34,13 +34,17 @@ class FakeBackend implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
+    if (options.path == '/health') return _reply(200, {'status': 'ok'});
     requests.add(options);
     final (status, body) =
         await onRequest?.call(options) ?? _defaultReply(options);
-    return ResponseBody.fromString(jsonEncode(body), status, headers: {
-      Headers.contentTypeHeader: [Headers.jsonContentType],
-    });
+    return _reply(status, body);
   }
+
+  static ResponseBody _reply(int status, Object? body) =>
+      ResponseBody.fromString(jsonEncode(body), status, headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      });
 
   Reply _defaultReply(RequestOptions r) {
     if (r.path == '/auth/login') {

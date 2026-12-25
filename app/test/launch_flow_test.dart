@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/core/auth/session_state.dart';
 import 'package:open_campus/features/auth/auth_controller.dart';
 import 'package:open_campus/features/auth/login_screen.dart';
-import 'package:open_campus/features/bootstrap/bootstrap_screen.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/shell/app_shell.dart';
 import 'package:open_campus/main.dart';
+import 'package:open_campus/shared/widgets.dart';
 
 import 'support/fake_backend.dart';
 
@@ -91,17 +91,57 @@ void main() {
     await close(t);
   });
 
-  testWidgets('a hanging UCAM holds the app back for 8 seconds at most',
+  testWidgets('the app opens with the home page that came with the login',
       (t) async {
     setStorage(prefs: onboarded);
-    backend.onRequest =
-        (r) => r.path.startsWith('/student') ? Completer<Reply>().future : null;
+    Object? preload;
+    backend.onRequest = (r) {
+      if (r.path == '/auth/login') {
+        preload = (r.data as Map)['preload'];
+        return (
+          200,
+          {
+            'token': 'token-A-1',
+            'roll': 'A',
+            'home': {'name': 'Student A'}
+          }
+        );
+      }
+      // UCAM hangs from here on.
+      return r.path.startsWith('/student') ? Completer<Reply>().future : null;
+    };
     await launch(t);
+    expect(backend.count('/auth/prepare'), 1);
     unawaited(c.read(authControllerProvider.notifier).login('A', 'pw'));
-    await pumpFor(t, const Duration(seconds: 5));
-    expect(find.byType(BootstrapScreen), findsOneWidget);
-    await pumpFor(t, const Duration(seconds: 5));
+    await pumpFor(t, const Duration(seconds: 1));
     expect(find.byType(AppShell), findsOneWidget);
+    expect(preload, isTrue);
+    final home = c.read(homeProvider) as ResData;
+    expect(c.read(homeProvider).dataOrNull?.name, 'Student A');
+    expect(home.loaded.freshness, Freshness.live);
+    expect(backend.count('/student/home'), 0);
+    await close(t);
+  });
+
+  testWidgets('coming back to the app refreshes only what has grown old',
+      (t) async {
+    setStorage(
+        prefs: {...onboarded, ...cachedHome('A', age: Duration.zero)},
+        secure: {'oc_token': '{"token": "token-A-1", "account": "A"}'});
+    await launch(t);
+    expect(backend.count('/student/home'), 0);
+    expect(backend.count('/student/results'), 1);
+
+    for (final state in [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      t.binding.handleAppLifecycleStateChanged(state);
+    }
+    await pumpFor(t, const Duration(seconds: 1));
+    expect(backend.count('/student/results'), 1, reason: 'still fresh');
     await close(t);
   });
 

@@ -6,6 +6,7 @@ import '../../core/api/api_client.dart';
 import '../../core/auth/session_state.dart';
 import '../../core/providers.dart';
 import '../academics/calendar_reminders.dart';
+import '../dashboard/dashboard_controller.dart';
 
 /// Auth state for the app.
 sealed class AuthState {
@@ -26,12 +27,7 @@ class AuthSignedIn extends AuthState {
   /// Empty after restoring a token of an earlier version, until home loads.
   final String roll;
 
-  /// Whether to hold the shell back until the first data load. True after an
-  /// interactive login or when nothing is cached; false when saved data can be
-  /// shown right away and refreshed behind it.
-  final bool needsBootstrap;
-
-  const AuthSignedIn(this.roll, {this.needsBootstrap = false});
+  const AuthSignedIn(this.roll);
 }
 
 final authControllerProvider =
@@ -76,7 +72,7 @@ class AuthController extends StateNotifier<AuthState> {
 
       if (token != null) {
         _ref.read(tokenProvider.notifier).state = token;
-        state = AuthSignedIn(account ?? '', needsBootstrap: !cached);
+        state = AuthSignedIn(account ?? '');
       } else if (saved == null) {
         // Nobody is signed in or remembered (e.g. the browser tab was closed),
         // so nothing of theirs stays behind either.
@@ -103,12 +99,13 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   Future<void> _loginWithSaved(String studentId, String password) async {
-    final result =
-        await _ref.read(apiClientProvider).login(studentId, password);
+    final result = await _ref
+        .read(apiClientProvider)
+        .login(studentId, password, preload: true);
     switch (result) {
       case ApiOk(:final data):
-        await _begin(studentId, data.token);
-        state = AuthSignedIn(data.roll, needsBootstrap: true);
+        await _begin(studentId, data);
+        state = AuthSignedIn(data.roll);
       case ApiUnavailable(:final message):
         // The saved password may be fine: keep it and let the user retry from
         // the prefilled login screen.
@@ -123,16 +120,17 @@ class AuthController extends StateNotifier<AuthState> {
   Future<String?> login(String studentId, String password,
       {bool remember = false}) async {
     state = const AuthLoading();
-    final result =
-        await _ref.read(apiClientProvider).login(studentId, password);
+    final result = await _ref
+        .read(apiClientProvider)
+        .login(studentId, password, preload: true);
     switch (result) {
       case ApiOk(:final data):
-        await _begin(studentId, data.token);
+        await _begin(studentId, data);
         final credentials = _ref.read(credentialStoreProvider);
         await _quietly(() => remember
             ? credentials.save(studentId, password)
             : credentials.clear());
-        state = AuthSignedIn(data.roll, needsBootstrap: true);
+        state = AuthSignedIn(data.roll);
         return null;
       case ApiUnauthorized():
         state = const AuthSignedOut();
@@ -148,13 +146,16 @@ class AuthController extends StateNotifier<AuthState> {
 
   /// Take over the app for [account]: nothing cached or in memory from another
   /// student survives this.
-  Future<void> _begin(String account, String token) async {
+  Future<void> _begin(String account, Login login) async {
     _ref.read(sessionEpochProvider.notifier).state++;
     await _quietly(() async {
       final replaced = await _ref.read(localCacheProvider).claim(account);
       if (replaced) await _clearReminders();
     });
-    await _useToken(token, account);
+    await _useToken(login.token, account);
+    if (login.home case final home?) {
+      _ref.read(homeProvider.notifier).seed(home);
+    }
     _renewedAt = null;
     _nextRenewal = null;
   }

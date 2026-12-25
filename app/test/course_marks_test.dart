@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/academics/course_marks_page.dart';
 import 'package:open_campus/features/academics/marks_model.dart';
+import 'package:open_campus/features/academics/marks_page.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -50,5 +51,21 @@ void main() {
     ]);
     expect(find.text('Mid Term'), findsOneWidget);
     expect(find.text('Couldn’t load the rest of this course'), findsOneWidget);
+  });
+
+  testWidgets('the marks page opens on the latest trimester', (tester) async {
+    final asked = <String>[];
+    await pumpPage(tester, const MarksPage(), size: tall, overrides: [
+      markCoursesProvider.overrideWith((ref, trimester) async {
+        asked.add(trimester);
+        return const [TrimesterOption(value: '7', label: 'CSE 2217: Data')];
+      }),
+    ]);
+    expect(asked, ['261']);
+    expect(find.text('Mid Term'), findsOneWidget);
+    await tester.tap(find.text('Fall 2025'));
+    await settle(tester);
+    expect(asked, ['261', '253']);
+    expect(tester.takeException(), isNull);
   });
 }

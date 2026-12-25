@@ -35,8 +35,8 @@ class Reveal extends StatefulWidget {
     super.key,
     required this.child,
     this.index = 0,
-    this.stagger = const Duration(milliseconds: 55),
-    this.offset = 18,
+    this.stagger = const Duration(milliseconds: 20),
+    this.offset = 12,
   });
 
   /// The [index] for item [i] of a long list that starts [after] other
@@ -49,7 +49,7 @@ class Reveal extends StatefulWidget {
 
 class _RevealState extends State<Reveal> with SingleTickerProviderStateMixin {
   late final AnimationController _c = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 520));
+      vsync: this, duration: const Duration(milliseconds: 220));
   late final Animation<double> _t =
       CurvedAnimation(parent: _c, curve: Curves.easeOutCubic);
   bool _started = false;
@@ -153,7 +153,7 @@ class CountUp extends StatelessWidget {
     required this.value,
     required this.format,
     this.style,
-    this.duration = const Duration(milliseconds: 900),
+    this.duration = const Duration(milliseconds: 400),
   });
 
   @override
