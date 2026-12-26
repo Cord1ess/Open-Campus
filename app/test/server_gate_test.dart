@@ -91,7 +91,7 @@ void main() {
     });
 
     _test('one ping wakes the server for everyone', () async {
-      pings = [Ping.asleep, Ping.asleep];
+      pings = [Ping.refused, Ping.silent];
       final passed =
           await Future.wait([for (var i = 0; i < 5; i++) gate.pass()]);
       expectSync(passed, everyElement(Ping.awake));
@@ -117,15 +117,15 @@ void main() {
 
     _test('no server at all is reported soon, and tried anew next time',
         () async {
-      pings = [Ping.unreachable, Ping.unreachable];
+      pings = List.filled(3, Ping.unreachable, growable: true);
       expectSync(await gate.pass(), Ping.unreachable);
-      expectSync(sent, 2);
+      expectSync(sent, 3);
       expectSync(await gate.pass(), Ping.awake);
     });
 
     _test('it gives up on a server that never wakes', () async {
-      pings = List.filled(99, Ping.asleep, growable: true);
-      expectSync(await gate.pass(), Ping.asleep);
+      pings = List.filled(99, Ping.refused, growable: true);
+      expectSync(await gate.pass(), Ping.refused);
       expectSync(sent, 6);
     });
 
@@ -135,26 +135,43 @@ void main() {
       final strict = ServerGate(() async {
         final quiet = clock - last;
         last = clock;
-        return quiet >= 60 ? Ping.awake : Ping.asleep;
+        return quiet >= 60 ? Ping.awake : Ping.refused;
       });
       expectSync(await strict.pass(), Ping.awake);
       timer.cancel();
       expectSync(clock, lessThan(90));
     });
 
+    _test('a connection that comes and goes costs seconds, not minutes',
+        () async {
+      var waited = 0;
+      final clock = Timer.periodic(const Duration(seconds: 1), (_) => waited++);
+      pings = [
+        Ping.unreachable, Ping.refused, Ping.silent, Ping.unreachable,
+        Ping.silent //
+      ];
+      expectSync(gate.isWaiting, isFalse);
+      final passed = gate.pass();
+      expectSync(gate.isWaiting, isTrue);
+      expectSync(await passed, Ping.awake);
+      expectSync(gate.isWaiting, isFalse);
+      clock.cancel();
+      expectSync(waited, lessThan(20));
+    });
+
     _test('it gives up on a server that never answers', () async {
       var asked = 0;
       final hanging = ServerGate(() async {
         asked++;
-        await Future<void>.delayed(const Duration(seconds: 60));
-        return Ping.asleep;
+        await Future<void>.delayed(const Duration(seconds: 100));
+        return Ping.silent;
       });
       var waited = 0;
       final clock = Timer.periodic(const Duration(seconds: 1), (_) => waited++);
-      expectSync(await hanging.pass(), Ping.asleep);
+      expectSync(await hanging.pass(), Ping.silent);
       clock.cancel();
       expectSync(waited, inInclusiveRange(299, 301));
-      await Future<void>.delayed(const Duration(seconds: 100));
+      await Future<void>.delayed(const Duration(seconds: 200));
       expectSync(asked, lessThan(5), reason: 'and stops asking');
     });
   });
@@ -194,13 +211,13 @@ void main() {
     });
 
     _test('without a connection nothing but pings goes out', () async {
-      final host = _SleepyHost([null, null]);
+      final host = _SleepyHost([null, null, null]);
       final api = ApiClient(adapter: host);
       expectSync(
           await api.login('A', 'pw'),
           isA<ApiUnavailable<Login>>()
               .having((r) => r.message, 'message', contains('Cannot reach')));
-      expectSync(host.log, ['/health', '/health']);
+      expectSync(host.log, ['/health', '/health', '/health']);
     });
 
     _test('in a browser a refusal is not taken for a lost connection',

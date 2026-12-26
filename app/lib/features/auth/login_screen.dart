@@ -25,7 +25,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _pwFocus = FocusNode();
   bool _busy = false;
   bool _obscure = true;
-  bool _slowHint = false;
+  String? _slowHint;
   Timer? _slowTimer;
   String? _error;
 
@@ -60,12 +60,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     setState(() {
       _busy = true;
       _error = null;
-      _slowHint = false;
+      _slowHint = null;
     });
-    // If login is taking a while, reassure the user it's a cold start, not a hang.
+    // If login is taking a while, say what it is waiting for.
     _slowTimer?.cancel();
-    _slowTimer = Timer(const Duration(seconds: 6), () {
-      if (mounted && _busy) setState(() => _slowHint = true);
+    _slowTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (!mounted || !_busy) return;
+      setState(() => _slowHint = ref.read(apiClientProvider).isWaitingForServer
+          ? 'Still connecting to the Open Campus server. If it was asleep, this can '
+              'take a few minutes. It goes on by itself.'
+          : 'Waiting for UCAM to answer. It can be slow at busy times.');
     });
     final err = await ref
         .read(authControllerProvider.notifier)
@@ -76,7 +80,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     if (mounted) {
       setState(() {
         _busy = false;
-        _slowHint = false;
+        _slowHint = null;
         _error = err;
       });
     }
@@ -190,14 +194,12 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     duration: Motion.spatialFastTime,
                     curve: Motion.settle,
                     alignment: Alignment.topCenter,
-                    child: !_slowHint
+                    child: _slowHint == null
                         ? const SizedBox(width: double.infinity)
                         : Padding(
                             padding: const EdgeInsets.only(top: Spacing.md),
                             child: Text(
-                              'The server may have to wake up first. That usually '
-                              'takes under a minute, sometimes a few. It goes on '
-                              'by itself.',
+                              _slowHint!,
                               textAlign: TextAlign.center,
                               style: context.text.bodySmall,
                             ),

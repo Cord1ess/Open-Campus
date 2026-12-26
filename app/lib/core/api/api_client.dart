@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:dio/dio.dart';
 import 'package:flutter/foundation.dart';
 
@@ -99,6 +101,10 @@ class ApiClient {
 
   static const _patience = Duration(seconds: 60);
 
+  /// Waking takes the server about 20 seconds. A ping that takes longer than this is
+  /// more likely stuck on a connection that has changed.
+  static const _pingPatience = Duration(seconds: 30);
+
   static String? _noToken() => null;
   static int _singleSession() => 0;
 
@@ -125,6 +131,9 @@ class ApiClient {
         },
       );
 
+  /// Whether requests are waiting for the server to be reached or to wake up.
+  bool get isWaitingForServer => _gate.isWaiting;
+
   /// Has a sleeping server wake up before it is needed.
   Future<void> warmUp() => _gate.pass();
 
@@ -137,12 +146,13 @@ class ApiClient {
 
   Future<Ping> _ping() async {
     try {
-      final r = await _dio.get('/health');
-      return _refusedByHost(r) ? Ping.asleep : Ping.awake;
+      final r = await _dio.get<dynamic>('/health').timeout(_pingPatience);
+      return _refusedByHost(r) ? Ping.refused : Ping.awake;
+    } on TimeoutException {
+      return Ping.silent;
     } on DioException catch (e) {
-      return _isTimeout(e) || await _isOnline()
-          ? Ping.asleep
-          : Ping.unreachable;
+      if (_isTimeout(e)) return Ping.silent;
+      return await _isOnline() ? Ping.refused : Ping.unreachable;
     }
   }
 
@@ -152,10 +162,13 @@ class ApiClient {
     if (!_inBrowser) return false;
     try {
       final r = await _dio.get<dynamic>('${ApiConfig.siteUrl}version.json',
-          queryParameters: {'t': DateTime.now().millisecondsSinceEpoch},
-          options: Options(receiveTimeout: const Duration(seconds: 10)));
+          queryParameters: {
+            't': DateTime.now().millisecondsSinceEpoch
+          }).timeout(const Duration(seconds: 10));
       return r.statusCode == 200;
     } on DioException {
+      return false;
+    } on TimeoutException {
       return false;
     }
   }
@@ -209,7 +222,7 @@ class ApiClient {
         // A slow answer usually means it was asleep.
         return ServerStatus(ms > 3000 ? ServerState.waking : ServerState.online,
             latencyMs: ms);
-      case Ping.asleep:
+      case Ping.refused || Ping.silent:
         return const ServerStatus(ServerState.waking);
       case Ping.unreachable:
         return const ServerStatus(ServerState.offline);
@@ -359,8 +372,10 @@ class ApiClient {
         DioException() when _isTimeout(e) => const ApiUnavailable(
             'The university portal is taking too long to answer. Please try '
             'again in a moment.'),
-        Ping.asleep => const ApiUnavailable('The Open Campus server is still '
-            'waking up. Please try again in a minute.'),
+        Ping.refused ||
+        Ping.silent =>
+          const ApiUnavailable('The Open Campus server is still '
+              'waking up. Please try again in a minute.'),
         Ping.unreachable ||
         DioException(type: DioExceptionType.connectionError) =>
           const ApiUnavailable('Cannot reach the Open Campus server. Check '
