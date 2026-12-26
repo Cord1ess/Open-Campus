@@ -54,6 +54,13 @@ class Settings(BaseSettings):
     # Replaced by trusted_proxy_hops; only read so startup can warn that it is ignored.
     trust_forwarded_for: str | None = None
 
+    # --- Hosting ---
+    # Set by Render. With it, the server keeps itself awake; see core/keep_awake.py.
+    # Turn that off if other free services of the same account need the hours.
+    render_external_url: str | None = Field(
+        default=None, validation_alias="RENDER_EXTERNAL_URL")
+    keep_awake: bool = True
+
     # --- App ---
     # CORS: empty by default. A native Flutter app doesn't need CORS; only set
     # origins for a browser/web build, and never combine "*" with credentials.

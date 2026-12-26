@@ -1,8 +1,8 @@
 """Open Campus backend — FastAPI app entrypoint.
 
 Mounts the routers, error handlers and middleware; exposes /health and /disclaimer.
-Runs a background sweeper that evicts expired UCAM sessions, and closes all sessions
-on shutdown. Stateless: no database.
+Runs a background sweeper that evicts expired UCAM sessions, keeps itself awake on
+Render, and closes all sessions on shutdown. Stateless: no database.
 """
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ from app.api import (
 )
 from app.auth import session_store
 from app.config import settings
+from app.core import keep_awake
 from app.core.middleware import (
     BodyLimitMiddleware,
     SecurityHeadersMiddleware,
@@ -59,13 +60,16 @@ async def lifespan(app: FastAPI):
     if not (settings.debug or settings.trusted_proxy_hops):
         log.warning("OC_TRUSTED_PROXY_HOPS is 0: per-address limits are off or shared by "
                     "everyone (README.md, \"Client addresses\")")
-    sweeper = asyncio.create_task(session_store.run_sweeper())
+    tasks = [asyncio.create_task(session_store.run_sweeper())]
+    if settings.render_external_url and settings.keep_awake:
+        tasks.append(asyncio.create_task(keep_awake.run(settings.render_external_url)))
     try:
         yield
     finally:
-        sweeper.cancel()
-        with suppress(asyncio.CancelledError):
-            await sweeper
+        for task in tasks:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
         await session_store.close_all()
         await discard_prepared()
         await close_public_client()

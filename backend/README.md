@@ -32,6 +32,7 @@ served otherwise.
 | `OC_TRUSTED_PROXY_HOPS` | no | `0` | Trusted proxies in front of the server; see [Client addresses](#client-addresses). |
 | `OC_MAX_SESSIONS_PER_STUDENT` | no | `4` | Beyond this a student's oldest session is dropped. |
 | `OC_MAX_SESSIONS` | no | `500` | The same limit across all students. |
+| `OC_KEEP_AWAKE` | no | `true` | On Render, calls its own address so as not to fall asleep. |
 | `OC_CORS_ORIGINS` | web only | `[]` | JSON list of allowed web origins. Never `"*"`. |
 
 The app refuses to start in non-debug mode with the placeholder secret or a
@@ -113,7 +114,7 @@ app/
   main.py            app wiring: routers, error handlers, middleware, lifespan
   api/               routes; errors.py maps UCAM failures to 404/409/502
   auth/              JWT <-> live session store, rate limiting, login_guard.py
-  core/              TTL cache for public data; middleware.py: body limit,
+  core/              TTL cache for public data; keep_awake.py; middleware.py: body limit,
                      security headers, compression
   schemas/           response models (a contract with the Flutter app's models)
   ucam/
@@ -172,11 +173,12 @@ After deploy, confirm `https://<your-service>.onrender.com/health` returns
 `{"status":"ok","version":"…"}`. That URL is what the app is built against
 (`--dart-define=OC_API_BASE=…`).
 
-> Free-tier services sleep when idle; the first request after a sleep is slow.
-> The app wakes it as soon as it opens, holds its other requests until it answers, and
-> shows the last view from the device meanwhile. The "Keep backend warm" workflow helps,
-> but GitHub skips most scheduled runs; an uptime monitor calling `/health` every 10
-> minutes is more dependable.
+> Free-tier services sleep after 15 minutes without a request, and Render may then refuse
+> to wake them for minutes. So on Render the server calls its own public address every 10
+> minutes. Running all month takes 744 of the 750 free hours an account has; if other
+> free services share them, set `OC_KEEP_AWAKE=false`. For when it was stopped anyway,
+> there are the "Keep backend warm" workflow and the app itself, which wakes the server as
+> soon as it opens and holds its other requests until it answers.
 
 Runs as a single process (sessions + rate-limit are in-memory). For multiple
 instances, move `session_store` and `rate_limit` to Redis.

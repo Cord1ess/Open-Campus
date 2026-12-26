@@ -60,7 +60,7 @@ In your browser's menu, "Add to Home screen" or "Install" makes it open like an 
 
 **On Android:** there is no ready-made download yet. You can [build it yourself](#run-it-yourself).
 
-The server sleeps when nobody uses it, so the first sign-in of the day can take up to a minute.
+If the server had to restart, the first sign-in can take a minute or two.
 
 ## What's new in 2.0
 
