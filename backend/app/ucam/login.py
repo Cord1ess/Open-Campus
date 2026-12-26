@@ -93,9 +93,10 @@ def _parse_async_redirect(text: str) -> str | None:
 
 def _is_form_answer(text: str) -> bool:
     """Whether an async postback was answered as such, e.g. with the form and its
-    message for wrong credentials. A maintenance page isn't, and neither is
-    '0|error|500|...|': the password may have been right."""
-    record = re.match(r"\s*\d+\|(\w+)\|", text)
+    message for wrong credentials ('1|#||4|5091|updatePanel|upMain|...'). A
+    maintenance page isn't, and neither is '0|error|500|...|': the password may have
+    been right."""
+    record = re.match(r"\s*\d+\|[^|<]+\|", text)
     return record is not None and "|error|" not in text
 
 

@@ -235,7 +235,7 @@ class FakeUcam:
             return self._page(LOGIN_PAGE)
         form = parse_qs(request.content.decode())
         if form["logMain$Password"] == ["wrong"]:
-            return httpx.Response(200, text="9|updatePanel|upMain|bad login|")
+            return httpx.Response(200, text="1|#||4|9|updatePanel|upMain|bad login|")
         self.dead = False
         return httpx.Response(
             200,
