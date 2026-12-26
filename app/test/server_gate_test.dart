@@ -177,6 +177,10 @@ void main() {
   });
 
   group('client', () {
+    test('a ping is not what ad blockers stop', () {
+      expect(ApiClient.pingPath, isNot(contains('health')));
+    });
+
     _test('requests wait while the host refuses, then go out once', () async {
       final host = _SleepyHost([429, 503, 502]);
       final api = ApiClient(adapter: host, tokenProvider: () => 't');
@@ -185,8 +189,8 @@ void main() {
           api.getJson<Object?>(path, (j) => j),
       ]);
       expectSync(results, everyElement(isA<ApiOk>()));
-      expectSync(
-          host.log, [for (var i = 0; i < 4; i++) '/health', '/a', '/b', '/c']);
+      expectSync(host.log,
+          [for (var i = 0; i < 4; i++) ApiClient.pingPath, '/a', '/b', '/c']);
     });
 
     _test('a login refused by the host is neither lost nor a lockout',
@@ -196,8 +200,12 @@ void main() {
       await api.warmUp();
       host.asleep = [429]; // it fell asleep since
       expectSync(await api.login('A', 'pw'), isA<ApiOk<Login>>());
-      expectSync(
-          host.log, ['/health', '/auth/login', '/health', '/auth/login']);
+      expectSync(host.log, [
+        ApiClient.pingPath,
+        '/auth/login',
+        ApiClient.pingPath,
+        '/auth/login'
+      ]);
     });
 
     _test('a kept connection that died is replaced', () async {
@@ -207,7 +215,8 @@ void main() {
       host.dead = true;
       expectSync(await api.getJson<Object?>('/a', (j) => j, auth: false),
           isA<ApiOk>());
-      expectSync(host.log, ['/health', '/a', '/health', '/a']);
+      expectSync(
+          host.log, [ApiClient.pingPath, '/a', ApiClient.pingPath, '/a']);
     });
 
     _test('without a connection nothing but pings goes out', () async {
@@ -217,7 +226,8 @@ void main() {
           await api.login('A', 'pw'),
           isA<ApiUnavailable<Login>>()
               .having((r) => r.message, 'message', contains('Cannot reach')));
-      expectSync(host.log, ['/health', '/health', '/health']);
+      expectSync(host.log,
+          [ApiClient.pingPath, ApiClient.pingPath, ApiClient.pingPath]);
     });
 
     _test('in a browser a refusal is not taken for a lost connection',
@@ -227,7 +237,7 @@ void main() {
           _SleepyHost(List.filled(3, null, growable: true), websiteUp: true);
       final api = ApiClient(adapter: host, inBrowser: true);
       expectSync(await api.login('A', 'pw'), isA<ApiOk<Login>>());
-      expectSync(host.log.where((p) => p == '/health'), hasLength(4));
+      expectSync(host.log.where((p) => p == ApiClient.pingPath), hasLength(4));
 
       host.asleep = List.filled(99, null, growable: true);
       final asleep = ApiClient(adapter: host, inBrowser: true);

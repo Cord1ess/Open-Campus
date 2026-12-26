@@ -120,4 +120,5 @@ async def health() -> dict:
 
 @app.get("/disclaimer", tags=["meta"])
 async def disclaimer() -> dict:
+    # Also what the app calls to see whether the server is awake.
     return {"disclaimer": DISCLAIMER}

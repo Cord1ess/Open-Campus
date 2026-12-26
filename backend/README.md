@@ -96,7 +96,7 @@ uv pip compile requirements-dev.in --universal --python-version 3.12 --generate-
 | GET | `/calendar/notices/uiu?page=` | UIU's public notice board (pages 1–500, cached 15 min, no login). |
 | GET | `/catalog/sections` | Shared section catalog (static file, gzip + ETag, no login). |
 | GET | `/transparency` | What the server does / doesn't store. |
-| GET | `/health`, `/disclaimer` | Meta. |
+| GET | `/health`, `/disclaimer` | Meta. The app calls `/disclaimer` to see whether the server is awake, since ad blockers stop `/health` on Render's addresses. |
 
 All student data is live. Data routes return **409** when the UCAM session has
 expired, so the app shows a gentle "tap to re-login" prompt instead of a hard logout,

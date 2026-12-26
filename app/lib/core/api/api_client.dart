@@ -105,6 +105,10 @@ class ApiClient {
   /// more likely stuck on a connection that has changed.
   static const _pingPatience = Duration(seconds: 30);
 
+  /// What a ping asks for: small and public. Not /health: ad blockers stop that on
+  /// every site hosted by Render (EasyPrivacy has the rule `||onrender.com/health`).
+  static const pingPath = '/disclaimer';
+
   static String? _noToken() => null;
   static int _singleSession() => 0;
 
@@ -146,7 +150,7 @@ class ApiClient {
 
   Future<Ping> _ping() async {
     try {
-      final r = await _dio.get<dynamic>('/health').timeout(_pingPatience);
+      final r = await _dio.get<dynamic>(pingPath).timeout(_pingPatience);
       return _refusedByHost(r) ? Ping.refused : Ping.awake;
     } on TimeoutException {
       return Ping.silent;

@@ -34,7 +34,9 @@ class FakeBackend implements HttpClientAdapter {
   @override
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
-    if (options.path == '/health') return _reply(200, {'status': 'ok'});
+    if (options.path == ApiClient.pingPath) {
+      return _reply(200, {'status': 'ok'});
+    }
     requests.add(options);
     final (status, body) =
         await onRequest?.call(options) ?? _defaultReply(options);
