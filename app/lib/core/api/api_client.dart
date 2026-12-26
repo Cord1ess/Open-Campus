@@ -80,7 +80,9 @@ class ApiClient {
     void Function()? onUnauthorized,
     // Injectable transport for tests. Null in production.
     HttpClientAdapter? adapter,
-  })  : _token = tokenProvider ?? _noToken,
+    bool inBrowser = kIsWeb,
+  })  : _inBrowser = inBrowser,
+        _token = tokenProvider ?? _noToken,
         _sessionId = sessionId ?? _singleSession,
         _onSessionExpired = onSessionExpired,
         _onUnauthorized = onUnauthorized,
@@ -102,9 +104,8 @@ class ApiClient {
 
   final Dio _dio;
 
-  // A browser also reports a refusal by the host as "no connection", so there it
-  // takes longer to be sure.
-  late final _gate = ServerGate(_ping, unreachableTries: kIsWeb ? 5 : 2);
+  final bool _inBrowser;
+  late final _gate = ServerGate(_ping);
 
   final String? Function() _token;
 
@@ -139,15 +140,32 @@ class ApiClient {
       final r = await _dio.get('/health');
       return _refusedByHost(r) ? Ping.asleep : Ping.awake;
     } on DioException catch (e) {
-      return _isTimeout(e) ? Ping.asleep : Ping.unreachable;
+      return _isTimeout(e) || await _isOnline()
+          ? Ping.asleep
+          : Ping.unreachable;
+    }
+  }
+
+  /// A browser doesn't tell a refusal by the host from having no connection, but
+  /// without one the app's own website can't be reached either.
+  Future<bool> _isOnline() async {
+    if (!_inBrowser) return false;
+    try {
+      final r = await _dio.get<dynamic>('${ApiConfig.siteUrl}version.json',
+          queryParameters: {'t': DateTime.now().millisecondsSinceEpoch},
+          options: Options(receiveTimeout: const Duration(seconds: 10)));
+      return r.statusCode == 200;
+    } on DioException {
+      return false;
     }
   }
 
   /// Sends [request] once the server is awake, and once more if it turns out that
-  /// it wasn't. Throws [_Unreachable] without a server.
+  /// it wasn't. Throws the [Ping] that found no server.
   Future<Response<T>> _send<T>(Future<Response<T>> Function() request) async {
     for (var last = false;; last = true) {
-      if (!await _gate.pass()) throw const _Unreachable();
+      final found = await _gate.pass();
+      if (found != Ping.awake) throw found;
       try {
         final r = await request();
         if (!_refusedByHost(r)) {
@@ -341,7 +359,9 @@ class ApiClient {
         DioException() when _isTimeout(e) => const ApiUnavailable(
             'The university portal is taking too long to answer. Please try '
             'again in a moment.'),
-        _Unreachable() ||
+        Ping.asleep => const ApiUnavailable('The Open Campus server is still '
+            'waking up. Please try again in a minute.'),
+        Ping.unreachable ||
         DioException(type: DioExceptionType.connectionError) =>
           const ApiUnavailable('Cannot reach the Open Campus server. Check '
               'your connection and try again.'),
@@ -349,8 +369,4 @@ class ApiClient {
           const ApiUnavailable('Network error. Please try again.'),
         _ => const ApiUnavailable('Something went wrong. Please try again.'),
       };
-}
-
-class _Unreachable implements Exception {
-  const _Unreachable();
 }

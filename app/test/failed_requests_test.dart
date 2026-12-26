@@ -6,6 +6,7 @@ import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/home/home_page.dart';
 import 'package:open_campus/features/plan/advising_page.dart';
+import 'package:open_campus/shared/now.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'support/page_fixtures.dart';
@@ -64,6 +65,9 @@ void main() {
     await pumpPage(tester, const HomePage(),
         size: const Size(390, 3000),
         overrides: [
+          // Early, when no class is on: that would be "Now" too.
+          clockProvider.overrideWithValue(() =>
+              DateUtils.dateOnly(DateTime.now()).add(const Duration(hours: 3))),
           academicCalendarProvider
               .overrideWith((ref) => FixedResource(ref, calendar)),
         ]);

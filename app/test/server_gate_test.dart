@@ -12,7 +12,10 @@ import 'package:open_campus/core/api/server_gate.dart';
 /// A host whose server is asleep: it answers for the server, in plain text, until
 /// [wake]. A null status is a dropped connection.
 class _SleepyHost implements HttpClientAdapter {
-  _SleepyHost(this.asleep);
+  _SleepyHost(this.asleep, {this.websiteUp = false});
+
+  /// Whether the website, which is on another host, can be reached.
+  bool websiteUp;
   List<int?> asleep;
   final log = <String>[];
 
@@ -23,6 +26,11 @@ class _SleepyHost implements HttpClientAdapter {
   Future<ResponseBody> fetch(RequestOptions options,
       Stream<Uint8List>? requestStream, Future<void>? cancelFuture) async {
     log.add(options.path);
+    if (options.path.endsWith('version.json') && websiteUp) {
+      return ResponseBody.fromString('{}', 200, headers: {
+        Headers.contentTypeHeader: [Headers.jsonContentType],
+      });
+    }
     if (dead) {
       dead = false;
       throw const HttpException('Connection closed before full header was '
@@ -57,7 +65,7 @@ void _test(String name, Future<void> Function() body) =>
       unawaited(body().catchError((Object e) {
         failure = e;
       }).whenComplete(() => done = true));
-      for (var i = 0; i < 200 && !done; i++) {
+      for (var i = 0; i < 600 && !done; i++) {
         await t.pump(const Duration(seconds: 1));
       }
       if (failure != null) throw failure!;
@@ -79,14 +87,14 @@ void main() {
       gate = ServerGate(() async {
         sent++;
         return pings.isEmpty ? Ping.awake : pings.removeAt(0);
-      }, unreachableTries: 2, clock: () => now);
+      }, clock: () => now);
     });
 
     _test('one ping wakes the server for everyone', () async {
       pings = [Ping.asleep, Ping.asleep];
       final passed =
           await Future.wait([for (var i = 0; i < 5; i++) gate.pass()]);
-      expectSync(passed, everyElement(isTrue));
+      expectSync(passed, everyElement(Ping.awake));
       expectSync(sent, 3);
       await gate.pass();
       expectSync(sent, 3);
@@ -110,15 +118,28 @@ void main() {
     _test('no server at all is reported soon, and tried anew next time',
         () async {
       pings = [Ping.unreachable, Ping.unreachable];
-      expectSync(await gate.pass(), isFalse);
+      expectSync(await gate.pass(), Ping.unreachable);
       expectSync(sent, 2);
-      expectSync(await gate.pass(), isTrue);
+      expectSync(await gate.pass(), Ping.awake);
     });
 
     _test('it gives up on a server that never wakes', () async {
       pings = List.filled(99, Ping.asleep, growable: true);
-      expectSync(await gate.pass(), isFalse);
-      expectSync(sent, 10);
+      expectSync(await gate.pass(), Ping.asleep);
+      expectSync(sent, 6);
+    });
+
+    _test('a locked out server gets a minute of silence', () async {
+      var clock = 0, last = 0;
+      final timer = Timer.periodic(const Duration(seconds: 1), (_) => clock++);
+      final strict = ServerGate(() async {
+        final quiet = clock - last;
+        last = clock;
+        return quiet >= 60 ? Ping.awake : Ping.asleep;
+      });
+      expectSync(await strict.pass(), Ping.awake);
+      timer.cancel();
+      expectSync(clock, lessThan(90));
     });
 
     _test('it gives up on a server that never answers', () async {
@@ -127,14 +148,14 @@ void main() {
         asked++;
         await Future<void>.delayed(const Duration(seconds: 60));
         return Ping.asleep;
-      }, unreachableTries: 2);
+      });
       var waited = 0;
       final clock = Timer.periodic(const Duration(seconds: 1), (_) => waited++);
-      expectSync(await hanging.pass(), isFalse);
+      expectSync(await hanging.pass(), Ping.asleep);
       clock.cancel();
-      expectSync(waited, inInclusiveRange(89, 91));
+      expectSync(waited, inInclusiveRange(299, 301));
       await Future<void>.delayed(const Duration(seconds: 100));
-      expectSync(asked, 2, reason: 'and stops asking');
+      expectSync(asked, lessThan(5), reason: 'and stops asking');
     });
   });
 
@@ -180,6 +201,30 @@ void main() {
           isA<ApiUnavailable<Login>>()
               .having((r) => r.message, 'message', contains('Cannot reach')));
       expectSync(host.log, ['/health', '/health']);
+    });
+
+    _test('in a browser a refusal is not taken for a lost connection',
+        () async {
+      // It looks the same; only the app's own website still answers.
+      final host =
+          _SleepyHost(List.filled(3, null, growable: true), websiteUp: true);
+      final api = ApiClient(adapter: host, inBrowser: true);
+      expectSync(await api.login('A', 'pw'), isA<ApiOk<Login>>());
+      expectSync(host.log.where((p) => p == '/health'), hasLength(4));
+
+      host.asleep = List.filled(99, null, growable: true);
+      final asleep = ApiClient(adapter: host, inBrowser: true);
+      expectSync(
+          await asleep.login('A', 'pw'),
+          isA<ApiUnavailable<Login>>()
+              .having((r) => r.message, 'message', contains('waking up')));
+
+      host.websiteUp = false;
+      final offline = ApiClient(adapter: host, inBrowser: true);
+      expectSync(
+          await offline.login('A', 'pw'),
+          isA<ApiUnavailable<Login>>()
+              .having((r) => r.message, 'message', contains('Cannot reach')));
     });
   });
 }

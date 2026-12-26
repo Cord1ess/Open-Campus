@@ -195,8 +195,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         : Padding(
                             padding: const EdgeInsets.only(top: Spacing.md),
                             child: Text(
-                              'Waking up the server — the first sign-in after a '
-                              'while can take up to a minute.',
+                              'The server may have to wake up first. That usually '
+                              'takes under a minute, sometimes a few. It goes on '
+                              'by itself.',
                               textAlign: TextAlign.center,
                               style: context.text.bodySmall,
                             ),
