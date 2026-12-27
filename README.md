@@ -8,11 +8,11 @@
 Classes, marks, fees and GPA for UIU students, on your phone and on the web.
 
 [**Open the app**](https://cord1ess.github.io/Open-Campus/) &nbsp;·&nbsp;
-[What's new in 2.5](#whats-new-in-25) &nbsp;·&nbsp;
+[What's new in 2.6](#whats-new-in-26) &nbsp;·&nbsp;
 [Privacy](#privacy) &nbsp;·&nbsp;
 [Report a problem](https://github.com/Cord1ess/Open-Campus/issues)
 
-[![Version 2.5](https://img.shields.io/badge/version-2.5-F57F20)](#whats-new-in-25)
+[![Version 2.6](https://img.shields.io/badge/version-2.6-F57F20)](#whats-new-in-26)
 [![Tests](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml/badge.svg)](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 
@@ -35,11 +35,11 @@ It is free, open source and made by students. It is **not** an official UIU app.
 
 | | |
 |---|---|
-| **Home** | The class that is on now or next, today's classes, and what needs your attention: a payment, a course running out of absences. |
+| **Home** | The class that is on now or next, today's classes, and what needs your attention: a payment, a course running out of absences. It also lists what changed in UCAM: new absences, results, class times, payments. |
 | **Schedule** | Your week with course name, section and room, the final-year project included. UIU's dates and exams. Pick a teacher to see when their counselling hours fit between your classes. |
-| **Courses** | One page per course: marks so far, the grade they lead to and what each grade still takes, your rank, and every absence with what it costs. |
+| **Courses** | One page per course: marks so far, the grade they lead to and what each grade still takes, your rank, and every absence with what it costs. After the mid-term, **Withdraw or stay** compares passing, failing and leaving: GPA, CGPA and money. |
 | **Finance** | How much to pay, and by when. It follows UIU's 40 / 70 / 100 % dates and takes off what you already paid. |
-| **Plan** | **Next trimester:** pick from the courses on offer and see credits, cost, exam clashes and missing prerequisites (CSE).<br>**GPA planner:** where your CGPA is heading, from low to high, what your goal takes, what retakes add and cost, and up to three plans side by side.<br>**What shaped your CGPA:** what each course, subject, trimester and retake did to it.<br>**Degree map:** what is done, what is open to you next and what waits for other courses, with electives and majors (CSE).<br>**Tuition estimate:** next trimester, or everything until you graduate, at your own price per credit, with retakes and your waiver.<br>**Schedule planner:** try out sections, see clashes, or let it suggest a week. |
+| **Plan** | **Next trimester:** pick from the courses on offer and see credits, cost, exam clashes and missing prerequisites (CSE).<br>**GPA planner:** where your CGPA is heading, from low to high, what your goal takes, what retakes add and cost, and up to three plans side by side.<br>**What shaped your CGPA:** what each course, subject, trimester and retake did to it.<br>**Scholarship:** this trimester against the 3.50 GPA and 9 credits of UIU's merit scholarship, and your past ones.<br>**Degree map:** what is done, what is open to you next and what waits for other courses, with electives and majors (CSE).<br>**Tuition estimate:** next trimester, or everything until you graduate, at your own price per credit, with retakes and your waiver.<br>**Schedule planner:** try out sections, see clashes, or let it suggest a week. |
 
 You don't type your grades or fees in. They come from UCAM.
 
@@ -62,7 +62,19 @@ In your browser's menu, "Add to Home screen" or "Install" makes it open like an 
 
 If the server had to restart, the first sign-in can take a minute or two.
 
-## What's new in 2.5
+## What's new in 2.6
+
+- **What's new on Home:** absences, results, class times, bills and notices that changed since your
+  last visit on a phone, or since you opened the page in a browser.
+- **Scholarship:** how this trimester and the earlier ones stand against UIU's merit scholarship.
+- **Withdraw or stay:** from the mid-term to the last day to withdraw, a running course shows what
+  passing, failing and withdrawing mean for your GPA, your money and the courses after it.
+- **The app's own icon on Android,** also for reminders.
+
+<details>
+<summary><b>What was new in 2.5</b></summary>
+<br>
+
 
 - **Next trimester on one page:** the courses on offer with their cost, exam clashes and missing
   prerequisites. Exam times come from UIU's published routines.
@@ -72,6 +84,8 @@ If the server had to restart, the first sign-in can take a minute or two.
 - **Degree map:** what is done, what is open next and what waits, for all three CSE curricula.
 - **The cost until graduation** at your own price, pace and waiver.
 - **New welcome and sign-in screens** for phones and computers.
+
+</details>
 
 <details>
 <summary><b>What was new in 2.0</b></summary>
