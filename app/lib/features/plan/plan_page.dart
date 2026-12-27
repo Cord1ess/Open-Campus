@@ -11,6 +11,7 @@ import '../sections/planner_page.dart';
 import 'degree_page.dart';
 import 'gpa_page.dart';
 import 'next_term_page.dart';
+import 'scholarship_page.dart';
 import 'shaped_page.dart';
 import 'tuition_page.dart';
 
@@ -86,6 +87,11 @@ class PlanPage extends ConsumerWidget {
                     'What shaped your CGPA',
                     'The trimesters, courses and retakes behind it',
                     const ShapedPage()),
+                tool(
+                    AppIcons.scholarship,
+                    'Scholarship',
+                    'What the merit scholarship asks for, and where you are',
+                    const ScholarshipPage()),
               ]),
             ),
             Reveal(

@@ -29,6 +29,7 @@ import 'package:open_campus/features/courses/courses_page.dart';
 import 'package:open_campus/features/faculty/faculty_page.dart';
 import 'package:open_campus/features/faculty/teacher_page.dart';
 import 'package:open_campus/features/home/notices_page.dart';
+import 'package:open_campus/features/home/whats_new.dart';
 import 'package:open_campus/features/plan/next_term.dart';
 import 'package:open_campus/features/plan/next_term_page.dart';
 import 'package:open_campus/features/plan/compare_page.dart';
@@ -37,8 +38,10 @@ import 'package:open_campus/features/plan/gpa_page.dart';
 import 'package:open_campus/features/plan/gpa_state.dart';
 import 'package:open_campus/features/plan/majors_page.dart';
 import 'package:open_campus/features/plan/retakes_page.dart';
+import 'package:open_campus/features/plan/scholarship_page.dart';
 import 'package:open_campus/features/plan/shaped_page.dart';
 import 'package:open_campus/features/plan/tuition_page.dart';
+import 'package:open_campus/features/plan/withdraw_page.dart';
 import 'package:open_campus/features/schedule/schedule_state.dart';
 import 'package:open_campus/features/sections/planner_page.dart';
 import 'package:open_campus/features/sections/planner_state.dart';
@@ -316,49 +319,68 @@ final _history = CourseHistoryData.fromJson({
 /// courses are those of the pictures.
 final longHistory = () {
   const past = <(String, List<(String, String, double, String)>)>[
-    ('243', [
-      ('ENG 1011', 'English I', 3, 'B+'),
-      ('MATH 1151', 'Fundamental Calculus', 3, 'D'),
-      ('CSE 1110', 'Introduction to Computer Systems', 1, 'A'),
-      ('PHY 2105', 'Physics', 3, 'C-'),
-    ]),
-    ('251', [
-      ('CSE 1111', 'Structured Programming Language', 3, 'B'),
-      ('CSE 1112', 'Structured Programming Language Laboratory', 1, 'A'),
-      ('MATH 1151', 'Fundamental Calculus', 3, 'B+'),
-      ('ENG 1013', 'English II', 3, 'A-'),
-      ('CSE 2213', 'Discrete Mathematics', 3, 'C+'),
-    ]),
-    ('252', [
-      ('CSE 2215', 'Data Structure and Algorithms I', 3, 'A-'),
-      ('CSE 2216', 'Data Structure and Algorithms I Laboratory', 1, 'A'),
-      ('MATH 2183', 'Calculus and Linear Algebra', 3, 'F'),
-    ]),
-    ('253', [
-      ('MATH 2183', 'Calculus and Linear Algebra', 3, 'C'),
-      ('CSE 1325', 'Digital Logic Design', 3, 'B+'),
-      ('CSE 1326', 'Digital Logic Design Laboratory', 1, 'A-'),
-      ('SOC 2101', 'Society, Environment and Engineering Ethics', 3, 'A'),
-    ]),
-    ('261', [
-      ('CSE 1115', 'Object Oriented Programming', 3, 'A'),
-      ('CSE 1116', 'Object Oriented Programming Laboratory', 1, 'A'),
-      ('CSE 2217', 'Data Structure and Algorithms II', 3, 'B'),
-      ('CSE 3313', 'Computer Architecture', 3, 'B-'),
-      ('ECO 4101', 'Economics', 3, 'W'),
-    ]),
-    ('262', [
-      ('CSE 3521', 'Database Management Systems', 3, 'A-'),
-      ('CSE 3522', 'Database Management Systems Laboratory', 1, 'A'),
-      ('BDS 1201', 'History of the Emergence of Bangladesh', 2, 'A'),
-    ]),
+    (
+      '243',
+      [
+        ('ENG 1011', 'English I', 3, 'B+'),
+        ('MATH 1151', 'Fundamental Calculus', 3, 'D'),
+        ('CSE 1110', 'Introduction to Computer Systems', 1, 'A'),
+        ('PHY 2105', 'Physics', 3, 'C-'),
+      ]
+    ),
+    (
+      '251',
+      [
+        ('CSE 1111', 'Structured Programming Language', 3, 'B'),
+        ('CSE 1112', 'Structured Programming Language Laboratory', 1, 'A'),
+        ('MATH 1151', 'Fundamental Calculus', 3, 'B+'),
+        ('ENG 1013', 'English II', 3, 'A-'),
+        ('CSE 2213', 'Discrete Mathematics', 3, 'C+'),
+      ]
+    ),
+    (
+      '252',
+      [
+        ('CSE 2215', 'Data Structure and Algorithms I', 3, 'A-'),
+        ('CSE 2216', 'Data Structure and Algorithms I Laboratory', 1, 'A'),
+        ('MATH 2183', 'Calculus and Linear Algebra', 3, 'F'),
+      ]
+    ),
+    (
+      '253',
+      [
+        ('MATH 2183', 'Calculus and Linear Algebra', 3, 'C'),
+        ('CSE 1325', 'Digital Logic Design', 3, 'B+'),
+        ('CSE 1326', 'Digital Logic Design Laboratory', 1, 'A-'),
+        ('SOC 2101', 'Society, Environment and Engineering Ethics', 3, 'A'),
+      ]
+    ),
+    (
+      '261',
+      [
+        ('CSE 1115', 'Object Oriented Programming', 3, 'A'),
+        ('CSE 1116', 'Object Oriented Programming Laboratory', 1, 'A'),
+        ('CSE 2217', 'Data Structure and Algorithms II', 3, 'B'),
+        ('CSE 3313', 'Computer Architecture', 3, 'B-'),
+        ('ECO 4101', 'Economics', 3, 'W'),
+      ]
+    ),
+    (
+      '262',
+      [
+        ('CSE 3521', 'Database Management Systems', 3, 'A-'),
+        ('CSE 3522', 'Database Management Systems Laboratory', 1, 'A'),
+        ('BDS 1201', 'History of the Emergence of Bangladesh', 2, 'A'),
+      ]
+    ),
   ];
   final point = {for (final g in uiuGrades) g.letter: g.point};
   final latest = <String, (double, double)>{};
   final terms = <Map<String, Object?>>[];
   final courses = <Map<String, Object?>>[];
   double average(Iterable<(double, double)> of) =>
-      of.fold(0.0, (s, c) => s + c.$1 * c.$2) / of.fold(0.0, (s, c) => s + c.$1);
+      of.fold(0.0, (s, c) => s + c.$1 * c.$2) /
+      of.fold(0.0, (s, c) => s + c.$1);
   double round(double v) => (v * 100).round() / 100;
   for (final (term, taken) in past) {
     final graded = [
@@ -453,6 +475,12 @@ AcademicCalendarData calendarFixture(
             'start_date': d(12),
             'end_date': d(18),
             'date_text': 'Mid term week',
+          },
+          {
+            'event': 'Last Day of Course Withdrawal',
+            'day': 'Wed',
+            'start_date': d(36),
+            'date_text': 'After the mid-term',
           },
           {
             'event': 'Eid Holiday',
@@ -793,14 +821,38 @@ void showCgpa(WidgetRef ref) =>
 void pickRetakes(WidgetRef ref) {
   showCgpa(ref);
   ref.read(pickedRetakesProvider.notifier).state = {
-    for (final o in ref.read(retakeOptionsProvider).take(2))
-      o.key: o.realistic,
+    for (final o in ref.read(retakeOptionsProvider).take(2)) o.key: o.realistic,
   };
+}
+
+/// As if this had changed since the last visit.
+void _changes(WidgetRef ref) {
+  final news = ref.read(newsProvider.notifier);
+  for (final changes in const [
+    <News>[],
+    [
+      News(NewsKind.absence, '1 new absence in Database Management Systems',
+          detail: 'You missed 5 of 12 classes', course: 'CSE 3521'),
+      News(NewsKind.result, 'Your result of Fall 2025 is out',
+          detail: 'Under Courses, All terms'),
+      News(NewsKind.classes, 'New class times for Electrical Circuits',
+          detail: 'Sat 08:30 AM, Tue 08:30 AM', course: 'EEE 2113'),
+      News(NewsKind.money, 'Your payment of ৳ 10,000 arrived',
+          detail: '৳ 12,500 open on your bill'),
+      News(NewsKind.notice, '2 new notices',
+          detail: 'Registration for Summer 2026 opens next week · Library '
+              'closed on Friday'),
+      News(NewsKind.notice, 'Exam routine published', detail: 'New notice'),
+    ],
+  ]) {
+    news.saw<List<News>>(changes, (_, now) => now);
+  }
 }
 
 /// Every screen of the app, by a short name.
 final pages = <String, Widget Function()>{
   'home': () => const AppShell(),
+  'home with news': () => const InShell(ShellTab.home, prepare: _changes),
   'week': () => const InShell(ShellTab.schedule),
   'week with a teacher': () =>
       const InShell(ShellTab.schedule, prepare: _meetTeacher),
@@ -829,17 +881,26 @@ final pages = <String, Widget Function()>{
       const InShell(ShellTab.plan, prepare: showCgpa, page: GpaPage()),
   'retakes': () =>
       const InShell(ShellTab.plan, prepare: pickRetakes, page: RetakesPage()),
-  'compare': () => InShell(ShellTab.plan,
-      prepare: (ref) {
+  'compare': () => InShell(ShellTab.plan, prepare: (ref) {
         pickRetakes(ref);
         ref.addPlan();
-      },
-      page: const ComparePage()),
+      }, page: const ComparePage()),
   'shaped': () =>
       const InShell(ShellTab.plan, prepare: showCgpa, page: ShapedPage()),
+  'scholarship': () => const InShell(ShellTab.plan, page: ScholarshipPage()),
+  'withdraw': () => InShell(ShellTab.courses,
+      prepare: showCgpa,
+      page: Consumer(
+          builder: (_, ref, __) => WithdrawPage(
+              code: ref
+                  .watch(courseHistoryProvider)
+                  .dataOrNull!
+                  .courses
+                  .firstWhere((c) => c.isRunning)
+                  .courseCode!))),
   'tuition': () => const InShell(ShellTab.plan, page: TuitionPage()),
-  'until graduation': () => const InShell(ShellTab.plan,
-      page: TuitionPage(untilGraduation: true)),
+  'until graduation': () =>
+      const InShell(ShellTab.plan, page: TuitionPage(untilGraduation: true)),
   'degree': () => const InShell(ShellTab.plan, page: DegreePage()),
   'majors': () => const InShell(ShellTab.plan, page: MajorsPage()),
   'next term': () =>

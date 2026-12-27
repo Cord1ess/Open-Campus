@@ -38,6 +38,8 @@ class AppIcons {
   // Services / tools.
   static const gpaTool = Icons.calculate_outlined;
   static const compare = Icons.compare_arrows;
+  static const withdraw = Icons.call_split;
+  static const scholarship = Icons.workspace_premium_outlined;
   static const shaped = Icons.stacked_line_chart;
   static const degree = Icons.account_tree_outlined;
   static const tuitionTool = Icons.price_check_outlined;

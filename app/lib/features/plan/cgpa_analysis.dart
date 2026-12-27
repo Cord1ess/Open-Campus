@@ -61,7 +61,7 @@ class CgpaAnalysis {
     final repeated = transcript.repeated.toList();
 
     return CgpaAnalysis._(
-      _terms(transcript.history),
+      termsOf(transcript.history),
       [
         for (final c in courses)
           (
@@ -85,7 +85,8 @@ class CgpaAnalysis {
     );
   }
 
-  static List<TermResult> _terms(CourseHistoryData history) {
+  /// Oldest first.
+  static List<TermResult> termsOf(CourseHistoryData history) {
     final taken = <int, double>{};
     for (final c in history.courses) {
       final term = termCode(c.trimester);

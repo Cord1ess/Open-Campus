@@ -13,9 +13,11 @@ import '../common/course_names.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
 import '../faculty/teacher_list.dart';
+import '../plan/withdraw_page.dart';
 import '../schedule/schedule_state.dart';
 import '../schedule/week_math.dart';
 import '../schedule/week_view.dart';
+import 'course_goals.dart';
 import 'course_standing.dart';
 import 'term_courses.dart';
 
@@ -127,12 +129,13 @@ class CourseView extends ConsumerWidget {
                   _Assessments(m),
                   if (d?.grade == null)
                     if (CourseStanding.of(m) case final s? when !s.complete)
-                      _Goals(s),
+                      CourseGoals(s),
                 ] else if (!loading && error == null)
                   const InfoNote(
                       icon: AppIcons.marks,
                       text: 'No marks yet. They appear here as your teacher '
                           'enters them.'),
+                if (running) WithdrawLink(code: code, title: title),
               ]),
             ),
             Reveal(
@@ -346,33 +349,6 @@ class _Assessments extends StatelessWidget {
                   ],
                 ),
               ),
-        ],
-      );
-}
-
-/// What each grade still takes.
-class _Goals extends StatelessWidget {
-  final CourseStanding standing;
-  const _Goals(this.standing);
-
-  @override
-  Widget build(BuildContext context) => RowGroup(
-        title: 'To finish with',
-        trailing: Text('of the ${formatMarks(standing.left)} marks left'),
-        children: [
-          for (final g in standing.goals.take(5))
-            ListRow(
-              leading: SizedBox(
-                width: 28,
-                child: Text(g.grade.letter, style: context.text.titleMedium),
-              ),
-              title: g.needs == 0
-                  ? 'Already yours'
-                  : 'Get ${formatMarks((g.needs * 2).ceil() / 2)}',
-              value: g.needs == 0
-                  ? null
-                  : '${(g.needs / standing.left * 100).ceil()}%',
-            ),
         ],
       );
 }

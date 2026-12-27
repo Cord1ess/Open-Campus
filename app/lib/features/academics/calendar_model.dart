@@ -210,6 +210,27 @@ class AcademicCalendar {
           e.covers(day))
       .firstOrNull;
 
+  static final _withdrawal = RegExp(r'\bwithdraw', caseSensitive: false);
+  static final _midTerm = RegExp(r'\bmid', caseSensitive: false);
+  static final _final = RegExp(r'\bfinal\b', caseSensitive: false);
+
+  /// The time in which leaving a course is a question: from the mid-term exams to
+  /// the last day to withdraw. Without that day it ends with the final exams, and
+  /// [deadline] is null. Null if the calendar has no such dates.
+  ({DateTime from, DateTime until, DateTime? deadline})? get withdrawal {
+    CalendarEvent? exam(RegExp name) => events
+        .where(
+            (e) => e.type == CalendarEventType.exam && name.hasMatch(e.title))
+        .firstOrNull;
+    final last = events.where((e) => _withdrawal.hasMatch(e.title)).lastOrNull;
+    final from = exam(_midTerm)?.date;
+    final deadline = last?.endDate ?? last?.date;
+    final until = deadline ?? exam(_final)?.date;
+    return from == null || until == null
+        ? null
+        : (from: from, until: until, deadline: deadline);
+  }
+
   bool isDayOff(DateTime day) => events.any((e) => e.isDayOff && e.covers(day));
 
   /// The last day it says something about.
