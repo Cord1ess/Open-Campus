@@ -102,7 +102,7 @@ async def _login(anon, who: str) -> dict[str, str]:
 def test_every_route_is_either_public_on_purpose_or_private():
     known = {(m, p) for p, methods in _routes().items() for m in methods}
     assert PUBLIC <= known
-    assert len(PRIVATE) == 18 and all(p.startswith(("/student/", "/auth/me"))
+    assert len(PRIVATE) == 19 and all(p.startswith(("/student/", "/auth/me"))
                                       for _, p in PRIVATE)
 
 

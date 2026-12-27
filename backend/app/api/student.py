@@ -2,8 +2,8 @@
 
 STATELESS: every response is fetched live from the student's own UCAM session and
 nothing is stored. What a login reads ahead waits in that session's memory for seconds
-(see head_start.py). The teachers' timetables, which are the same for everyone, stay in
-memory for a few hours. (The Flutter app may cache the last view on the user's own
+(see head_start.py). The teachers' timetables and the exam routines, which are the same
+for everyone, stay in memory for a few hours. (The Flutter app may cache the last view on the user's own
 device; that's client-side only.) UCAM failures are mapped to 409/502 centrally,
 see errors.py.
 """
@@ -23,6 +23,7 @@ from app.schemas.student import (
     CourseMarks,
     CourseTimes,
     ExamRoutineResponse,
+    ExamSlotsResponse,
     FacultyList,
     FacultyWeek,
     HomeSummary,
@@ -37,6 +38,7 @@ from app.ucam.endpoints import (
     bill,
     course_history,
     exam_routine,
+    exam_slots,
     faculty,
     home,
     marks,
@@ -133,6 +135,12 @@ async def get_class_times(session: CurrentSession):
 async def get_exam_routine(session: CurrentSession):
     """Published exam-routine links (Google Sheets) by program."""
     return await exam_routine.fetch_exam_routine(session)
+
+
+@router.get("/exam-slots", response_model=ExamSlotsResponse)
+async def get_exam_slots(session: CurrentSession):
+    """What those sheets say: the exam day and slot of each course."""
+    return await exam_slots.fetch_exam_slots(session)
 
 
 @router.get("/faculty", response_model=FacultyList)

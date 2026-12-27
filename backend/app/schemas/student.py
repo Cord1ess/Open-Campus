@@ -320,3 +320,34 @@ class ExamRoutineLink(BaseModel):
 
 class ExamRoutineResponse(BaseModel):
     routines: list[ExamRoutineLink] = []
+
+
+# --- Exam slots (what those sheets say) ---
+
+class ExamSlot(BaseModel):
+    day: int                        # exam day 1-7, not a date
+    slot: int                       # 1-3 on that day
+
+
+class ExamCourse(BaseModel):
+    code: str                       # "CSE 4509"
+    slots: list[ExamSlot] = []      # several: it depends on the section
+    only_final: bool = False        # no mid-term exam
+
+
+class ExamTime(BaseModel):
+    start: int                      # minutes since midnight
+    end: int
+
+
+class ExamSheet(ExamRoutineLink):
+    label: str = ""
+    url: str = ""
+    trimester: str | None = None    # "Spring 2027", from the sheet itself
+    times: list[ExamTime] = []      # of slots 1-3, except on a Friday; empty if not given
+    courses: list[ExamCourse] = []  # empty if the sheet couldn't be read for certain
+    read_at: str | None = None      # ISO 8601
+
+
+class ExamSlotsResponse(BaseModel):
+    sheets: list[ExamSheet] = []

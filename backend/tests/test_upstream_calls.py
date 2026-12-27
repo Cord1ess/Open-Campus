@@ -18,6 +18,7 @@ from .fake_ucam import HOME, ROLL
     ("notices", 1),
     ("avatar", 1),
     ("exam-routine", 1),
+    ("exam-slots", 1),
     ("course-history", 1),
     ("bill", 1),
     ("advising", 1),

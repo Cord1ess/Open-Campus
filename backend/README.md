@@ -2,8 +2,8 @@
 
 A **stateless** FastAPI proxy that logs into UCAM on a student's behalf and
 normalizes its responses to clean JSON. It stores nothing — no database, no copy
-of student data; every response is fetched live and forgotten. (Teachers' timetables,
-the same for every student, stay in memory for a few hours.) The UCAM password is used
+of student data; every response is fetched live and forgotten. (Teachers' timetables
+and exam routines, the same for every student, stay in memory for a few hours.) The UCAM password is used
 once at login and never stored.
 
 ## Run locally
@@ -90,6 +90,7 @@ uv pip compile requirements-dev.in --universal --python-version 3.12 --generate-
 | GET | `/student/faculty` | This trimester's teachers (shared between students, 6 h). |
 | GET | `/student/faculty/{id}` | A teacher's week: classes, counselling and office hours with rooms (shared, 1 h). |
 | GET | `/student/exam-routine` | Published exam routine links. |
+| GET | `/student/exam-slots` | The exam day and slot of each course, read from those Google sheets (shared between students, 3 h). A sheet that isn't understood completely has no `courses`. |
 | GET | `/student/notices` | The student's UCAM notices. |
 | GET | `/student/avatar` | Profile photo (proxied with the session). |
 | GET | `/calendar/academic` | UIU's public academic calendar (cached 6 h, no login). |
@@ -105,7 +106,8 @@ is ever reported as an empty 200. An unknown trimester or course is **404**, a r
 body over 16 KB **413**, and a rate limit **429** with `Retry-After`.
 
 Requests to UCAM can only go to its own host over https, on every redirect too, and
-response sizes are capped (`ucam/http.py`).
+response sizes are capped (`ucam/http.py`). The exam routines are read from Google Sheets
+by a client of their own that reaches nothing else and carries nothing of a student.
 
 ## Layout
 

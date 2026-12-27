@@ -9,7 +9,7 @@ from app.auth import login_guard, session_store
 from app.config import settings
 from app.ucam import http as ucam_http
 from app.ucam import login as ucam_login, navigator
-from app.ucam.endpoints import faculty
+from app.ucam.endpoints import exam_slots, faculty
 from app.ucam.login import login
 
 from .fake_ucam import FakeUcam
@@ -35,6 +35,7 @@ def ucam(monkeypatch) -> FakeUcam:
     monkeypatch.setattr(ucam_login, "_prepared", None)
     monkeypatch.setattr(navigator, "_shortcut_failures", 0)
     faculty._cache.clear()
+    exam_slots.clear()
     login_guard.account_limiter._hits.clear()
     login_guard.address_limiter._hits.clear()
     session_store._sessions.clear()

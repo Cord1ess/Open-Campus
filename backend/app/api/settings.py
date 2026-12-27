@@ -23,8 +23,9 @@ _HOW_IT_WORKS = (
     "out clears it. In a browser it saves none of it, and closing the tab or 15 minutes "
     "without using it sign you out. Our server holds your live UCAM session, and a few "
     "things already read with it such as marks, only in memory. That ends when you log "
-    "out, or after about an hour, and is never written to disk. Teachers' timetables are "
-    "the same for every student, so those stay in memory for everyone, for a few hours."
+    "out, or after about an hour, and is never written to disk. Teachers' timetables and "
+    "exam routines are the same for every student, so those stay in memory for everyone, "
+    "for a few hours."
 )
 
 

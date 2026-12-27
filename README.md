@@ -84,6 +84,7 @@ If the server had to restart, the first sign-in can take a minute or two.
 | **Your session** | Kept in the server's memory until you log out, or for about an hour. |
 | **On your device** | On a phone, the last view of your pages, so that the app opens at once. Logging out deletes it. A browser saves none of them; there, closing the tab or 15 minutes without using it also sign you out. |
 | **The server's log** | Says that a page was asked for and whether it worked. No names, IDs, addresses, courses or marks. |
+| **Shared by everyone** | Teachers' timetables and UIU's published exam routines are the same for all, so the server keeps those in memory for a few hours. |
 | **Other students** | Every sign-in has its own separate UCAM session, and the server reads who you are from UCAM, never from the app. |
 
 Signing in means your password passes through our server. If you'd rather not rely on our word,

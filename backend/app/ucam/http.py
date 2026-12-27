@@ -161,6 +161,29 @@ async def _keep_on_uiu(request: httpx.Request) -> None:
         raise BlockedRequest("refusing a request outside UIU")
 
 
+def is_sheets_url(url: httpx.URL) -> bool:
+    return url.scheme == "https" and url.port is None and (
+        url.host == "docs.google.com"
+        or url.host.endswith("-sheets.googleusercontent.com"))
+
+
+async def _keep_on_sheets(request: httpx.Request) -> None:
+    if not is_sheets_url(request.url):
+        raise BlockedRequest("refusing a request outside Google Sheets")
+
+
+def new_sheets_client() -> httpx.AsyncClient:
+    """A client for the exam routines UIU publishes as Google sheets."""
+    return httpx.AsyncClient(
+        verify=_TLS_CONTEXT,
+        timeout=httpx.Timeout(15.0, connect=10.0),
+        follow_redirects=True,
+        max_redirects=3,
+        headers={"User-Agent": settings.user_agent, "Accept": "text/csv"},
+        event_hooks={"request": [_keep_on_sheets]},  # redirects included
+    )
+
+
 _public_client: httpx.AsyncClient | None = None
 
 
