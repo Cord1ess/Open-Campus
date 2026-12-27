@@ -75,3 +75,6 @@ jobs:
       - name: flutter ${{ matrix.check }}
         working-directory: app
         run: flutter ${{ matrix.check }}
+      - name: When a browser tab may keep the session
+        if: matrix.check == 'test'
+        run: node --test app/web_build/boot_test.js

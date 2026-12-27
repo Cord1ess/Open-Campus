@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from app.ucam.endpoints.academic_calendar import (
     _parse_dates,
-    _split_title,
     parse_calendars,
 )
 
