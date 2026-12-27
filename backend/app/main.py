@@ -23,9 +23,10 @@ from app.api import (
 )
 from app.auth import session_store
 from app.config import settings
-from app.core import keep_awake
+from app.core import keep_awake, private_logs
 from app.core.middleware import (
     BodyLimitMiddleware,
+    ErrorAnswerMiddleware,
     SecurityHeadersMiddleware,
     SelectiveGZipMiddleware,
 )
@@ -36,6 +37,7 @@ logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO)
 # httpx logs every request URL at INFO, and UCAM's URLs carry students' nav tokens.
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
+private_logs.install()
 log = logging.getLogger("open_campus")
 
 # The largest request the app sends is a login, well under a kilobyte.
@@ -55,6 +57,7 @@ DISCLAIMER = (
 async def lifespan(app: FastAPI):
     # Fail-closed on unsafe production config (placeholder secret, "*" CORS, etc.).
     settings.require_production_safety()
+    asyncio.get_running_loop().set_exception_handler(private_logs.background_failure)
     if settings.trust_forwarded_for is not None:
         log.warning("OC_TRUST_FORWARDED_FOR is ignored; set OC_TRUSTED_PROXY_HOPS instead")
     if not (settings.debug or settings.trusted_proxy_hops):
@@ -91,6 +94,7 @@ errors.register(app)
 # The last one added runs first.
 app.add_middleware(SelectiveGZipMiddleware, minimum_size=1024, compresslevel=6)
 app.add_middleware(BodyLimitMiddleware, max_bytes=_MAX_REQUEST_BYTES)
+app.add_middleware(ErrorAnswerMiddleware)
 # CORS: a native app needs none. For a web build, allow only the listed origins, and
 # only what the app sends. Auth is a Bearer header, not cookies: no credentials.
 if settings.cors_origins:

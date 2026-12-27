@@ -26,8 +26,9 @@ async def _session_expired(request: Request, exc: UcamSessionExpired) -> JSONRes
 
 
 async def _portal_error(request: Request, exc: UcamError) -> JSONResponse:
-    # The cause goes to the server log only.
-    log.warning("%s: UCAM error: %s", request.url.path, exc)
+    # The cause goes to the server log only, with the route's own path: the real one
+    # may name a teacher.
+    log.warning("%s: UCAM error: %s", request.scope["route"].path, exc)
     return JSONResponse(
         {"detail": "Couldn't reach the university portal. Please try again."},
         status_code=status.HTTP_502_BAD_GATEWAY,

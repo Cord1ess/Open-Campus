@@ -15,14 +15,16 @@ _WE_DO_NOT_STORE = [
     "We do NOT store your UCAM password — it's used once to log in, then discarded.",
     "We do NOT store your grades, attendance, profile, or any UCAM data on our servers.",
     "We do NOT keep a database of students or their records.",
+    "We do NOT write names, IDs, addresses, courses or marks to the server's log.",
 ]
 _HOW_IT_WORKS = (
-    "Everything comes from your own UCAM account. The app keeps your last view on "
-    "your own device so it loads instantly, and refreshes it from UCAM; logging out "
-    "clears it. Our server holds your live UCAM session, and a few things already read "
-    "with it such as marks, only in memory. That ends when you log out, or after about "
-    "an hour, and is never written to disk. Teachers' timetables are the same for every "
-    "student, so those stay in memory for everyone, for a few hours."
+    "Everything comes from your own UCAM account. On a phone, the app keeps your last "
+    "view on your own device so it loads instantly, and refreshes it from UCAM; logging "
+    "out clears it. In a browser it saves none of it, and closing the tab or 15 minutes "
+    "without using it sign you out. Our server holds your live UCAM session, and a few "
+    "things already read with it such as marks, only in memory. That ends when you log "
+    "out, or after about an hour, and is never written to disk. Teachers' timetables are "
+    "the same for every student, so those stay in memory for everyone, for a few hours."
 )
 
 

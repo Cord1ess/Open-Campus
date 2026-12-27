@@ -1,11 +1,17 @@
-"""Pure-ASGI middleware: request size limit, security headers, compression."""
+"""Pure-ASGI middleware: request size limit, answers to unexpected errors, security
+headers, compression."""
 from __future__ import annotations
+
+import logging
 
 from starlette.datastructures import Headers, MutableHeaders
 from starlette.exceptions import HTTPException
 from starlette.middleware.gzip import GZipMiddleware
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
+
+
+log = logging.getLogger("open_campus")
 
 
 class BodyLimitMiddleware:
@@ -39,6 +45,35 @@ class BodyLimitMiddleware:
             return message
 
         await self.app(scope, limited_receive, send)
+
+
+class ErrorAnswerMiddleware:
+    """Answers 500 to whatever nobody handled. It runs inside CORS, so that a browser
+    shows the app the answer; Starlette's own 500 is sent outside of it."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = False
+
+        async def watched_send(message: Message) -> None:
+            nonlocal started
+            started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, watched_send)
+        except Exception:
+            log.exception("unexpected error")
+            if not started:
+                response = JSONResponse(
+                    {"detail": "Something went wrong. Please try again."}, 500)
+                await response(scope, receive, send)
 
 
 class SecurityHeadersMiddleware:

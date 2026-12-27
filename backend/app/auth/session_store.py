@@ -59,7 +59,6 @@ async def create_session(ucam_session: UcamSession) -> str:
     now = int(time.time())
     payload = {
         "sub": session_id,
-        "roll": ucam_session.roll,  # convenience only; not security-bearing
         "exp": now + int(_ttl_seconds()),
         "iat": now,
     }
@@ -120,7 +119,7 @@ async def _close(entries: list[_Entry]) -> None:
         *(e.session.aclose() for e in entries), return_exceptions=True)
     for outcome in outcomes:
         if isinstance(outcome, Exception):
-            log.warning("closing a session failed: %r", outcome)
+            log.warning("closing a session failed: %s", type(outcome).__name__)
 
 
 async def sweep_expired() -> int:

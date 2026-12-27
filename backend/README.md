@@ -114,8 +114,9 @@ app/
   main.py            app wiring: routers, error handlers, middleware, lifespan
   api/               routes; errors.py maps UCAM failures to 404/409/502
   auth/              JWT <-> live session store, rate limiting, login_guard.py
-  core/              TTL cache for public data; keep_awake.py; middleware.py: body limit,
-                     security headers, compression
+  core/              TTL cache for public data; keep_awake.py; private_logs.py: keeps student
+                     data out of the log; middleware.py: body limit, error answers, security
+                     headers, compression
   schemas/           response models (a contract with the Flutter app's models)
   ucam/
     session.py       a student's UCAM session; ucam_request(), the one paced and
