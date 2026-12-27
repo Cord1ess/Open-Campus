@@ -7,6 +7,9 @@
 // not downloaded again. boot.js starts a new version on the next visit, or while
 // the tab is in the background.
 //
+// Other sites under the same address (cord1ess.github.io) could write to this cache, so
+// code is checked again each time it is taken from it.
+//
 // Only the files listed here are touched. The server's answers never are.
 //
 // To take it out of use, publish a sw.js that only calls
@@ -33,11 +36,25 @@ async function download(path) {
   return response;
 }
 
-self.addEventListener('install', (event) => event.waitUntil((async () => {
+async function renew(path) {
+  const response = await download(path);
+  await (await caches.open(CACHE)).put(keyOf(path), response.clone());
+  return response;
+}
+
+const isCode = (path) => /\.(html|js|mjs|wasm)$/.test(path);
+
+async function kept(path) {
   const cache = await caches.open(CACHE);
-  const have = new Set((await cache.keys()).map((request) => request.url));
-  await Promise.all(needed.filter((path) => !have.has(keyOf(path)))
-    .map(async (path) => cache.put(keyOf(path), await download(path))));
+  const response = await cache.match(keyOf(path));
+  if (!response || !isCode(path)) return response;
+  const hash = await crypto.subtle.digest('SHA-256', await response.clone().arrayBuffer());
+  if (`sha256-${btoa(String.fromCharCode(...new Uint8Array(hash)))}` === FILES[path]) return response;
+  await cache.delete(keyOf(path));
+}
+
+self.addEventListener('install', (event) => event.waitUntil((async () => {
+  await Promise.all(needed.map(async (path) => await kept(path) ?? renew(path)));
 })()));
 
 self.addEventListener('activate', (event) => event.waitUntil((async () => {
@@ -56,8 +73,7 @@ self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET' || !url.href.startsWith(registration.scope)) return;
   const path = url.href.slice(registration.scope.length).split(/[?#]/)[0] || 'index.html';
   if (!needed.includes(path)) return;
-  event.respondWith(caches.open(CACHE)
-    .then((cache) => cache.match(keyOf(path)))
-    .then((kept) => kept ?? download(path))
+  event.respondWith(kept(path)
+    .then((response) => response ?? renew(path))
     .catch(() => fetch(event.request)));
 });
