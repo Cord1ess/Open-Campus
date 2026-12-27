@@ -17,7 +17,6 @@ class OnboardingScreen extends StatefulWidget {
 }
 
 typedef _Step = ({
-  StatusTone tone,
   Widget Function(Size size) picture,
   String title,
   String body,
@@ -27,7 +26,6 @@ Widget _day(Size size) => DayPreview(size);
 
 final _steps = <_Step>[
   (
-    tone: StatusTone.accent,
     picture: _day,
     title: 'UCAM, made clear',
     body: 'Open Campus is a cleaner window into your UCAM portal: your '
@@ -35,7 +33,6 @@ final _steps = <_Step>[
         'independent, unofficial app.',
   ),
   (
-    tone: StatusTone.info,
     picture: PathPreview.new,
     title: 'Your data stays yours',
     body: 'You sign in with your own UCAM account. Everything is fetched live '
@@ -43,7 +40,6 @@ final _steps = <_Step>[
         'saved.',
   ),
   (
-    tone: StatusTone.accent,
     picture: WeekPreview.new,
     title: 'Everything in one place',
     body: 'See your week and your teachers’ counselling hours on one '
@@ -90,8 +86,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   Widget build(BuildContext context) {
     final wide = LaunchLayout.isWide(context);
     return LaunchLayout(
-      tone: _steps[_index].tone,
-      step: _index,
       stage: (context, size) => PageView(
         // Stays at the step when the phone is turned.
         key: const PageStorageKey('onboarding'),

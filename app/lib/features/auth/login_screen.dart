@@ -282,7 +282,7 @@ class _Stage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final ink = context.palette.tone(StatusTone.accent).onCard;
+    final ink = context.scheme.onSurface;
     final roomy = size.width >= 480 && size.height >= 420;
     final preview = LayoutBuilder(
         builder: (context, c) => DayPreview(c.biggest, week: true));

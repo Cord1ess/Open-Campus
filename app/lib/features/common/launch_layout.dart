@@ -6,18 +6,13 @@ import '../../core/theme/app_theme.dart';
 import '../../shared/brand_logo.dart';
 import '../../shared/widgets.dart';
 
-/// The frame of the screens before the app itself: a coloured stage that shows
-/// what the app is about, connected to a card with what there is to read or do.
-/// The card is below the stage on a phone, and beside it where it is wide.
+/// The frame of the screens before the app itself: a picture of what the app is
+/// about, on the plain page as in the app, and a card with what there is to read
+/// or do. The card is below the picture on a phone, and beside it where it is wide.
 class LaunchLayout extends StatefulWidget {
-  /// Fills the stage. Told how much room there is; not built when that is too
-  /// little to show anything, such as above an open keyboard. The stage is then
-  /// a strip of colour.
+  /// The picture. Told how much room there is; not built when that is too little
+  /// to show anything, such as above an open keyboard.
   final Widget Function(BuildContext context, Size size) stage;
-  final StatusTone tone;
-
-  /// Turns the shapes behind the stage by one lobe each.
-  final int step;
 
   /// At the end of the bar with the logo.
   final Widget action;
@@ -32,8 +27,6 @@ class LaunchLayout extends StatefulWidget {
     required this.action,
     required this.body,
     this.footer,
-    this.tone = StatusTone.accent,
-    this.step = 0,
   });
 
   /// Stage and card side by side. A phone on its side has room for that too.
@@ -51,7 +44,6 @@ class _LaunchLayoutState extends State<LaunchLayout> {
   /// Turning the phone moves the card without losing what is typed or focused.
   final _card = GlobalKey();
 
-  static const _minShapesHeight = 56.0;
   static const _minPictureHeight = 100.0;
 
   @override
@@ -103,14 +95,12 @@ class _LaunchLayoutState extends State<LaunchLayout> {
             child: bar,
           ),
           Expanded(
-            child: _group(LayoutBuilder(
+            child: LayoutBuilder(
               builder: (context, c) => Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // What the card leaves, which is nothing if it has to scroll.
-                  Expanded(
-                    child: _stage(const EdgeInsets.only(bottom: groupGap)),
-                  ),
+                  Expanded(child: _stage()),
                   ConstrainedBox(
                     constraints: BoxConstraints(maxHeight: c.maxHeight),
                     child: _surface(
@@ -122,17 +112,17 @@ class _LaunchLayoutState extends State<LaunchLayout> {
                   ),
                 ],
               ),
-            )),
+            ),
           ),
         ],
       );
 
   Widget _sideBySide(Size size, Widget bar, Widget content,
           {required bool roomy}) =>
-      _group(Row(
+      Row(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Expanded(child: _stage(const EdgeInsets.only(right: groupGap))),
+          Expanded(child: _stage()),
           SizedBox(
             width: math.min(size.width * 0.44, 600),
             child: _surface(
@@ -160,96 +150,18 @@ class _LaunchLayoutState extends State<LaunchLayout> {
             ),
           ),
         ],
-      ));
-
-  /// The stage and the card as one connected group: wide corners outside,
-  /// tight ones where they meet.
-  Widget _group(Widget child) =>
-      ClipRRect(borderRadius: BorderRadius.circular(Radii.xl), child: child);
-
-  static final _inner = BorderRadius.circular(Radii.xs);
+      );
 
   Widget _surface({required EdgeInsets padding, required Widget child}) =>
       Material(
         color: context.scheme.surface,
-        borderRadius: _inner,
+        borderRadius: BorderRadius.circular(Radii.xl),
+        clipBehavior: Clip.antiAlias,
         child: Padding(padding: padding, child: child),
       );
 
-  Widget _stage(EdgeInsets gap) => LayoutBuilder(builder: (context, c) {
-        if (c.maxHeight <= gap.vertical) return const SizedBox();
-        final size = gap.deflateSize(c.biggest);
-        return Padding(
-          padding: gap,
-          child: AnimatedContainer(
-            duration: Motion.effectsTime,
-            curve: Motion.effects,
-            clipBehavior: Clip.antiAlias,
-            decoration: BoxDecoration(
-                color: context.palette.tone(widget.tone).card,
-                borderRadius: _inner),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                if (size.height >= _minShapesHeight)
-                  _Shapes(size, tone: widget.tone, step: widget.step),
-                if (size.height >= _minPictureHeight)
-                  widget.stage(context, size),
-              ],
-            ),
-          ),
-        );
-      });
-}
-
-/// Cookies half in the picture, turning a little with every step.
-class _Shapes extends StatelessWidget {
-  final Size size;
-  final StatusTone tone;
-  final int step;
-  const _Shapes(this.size, {required this.tone, required this.step});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.scheme;
-    final dark = scheme.brightness == Brightness.dark;
-    final blue =
-        dark ? context.palette.tone(StatusTone.info).container : AppColors.blue;
-    final accent = tone == StatusTone.accent;
-    // The words of the blue stage reach into the corners of a low one.
-    final corners = accent || size.height >= 200;
-    final unit = math.max(size.shortestSide, 160.0);
-
-    Widget cookie(double diameter, Offset center, Color color, int direction) =>
-        Positioned(
-          left: center.dx * size.width - diameter / 2,
-          top: center.dy * size.height - diameter / 2,
-          width: diameter,
-          height: diameter,
-          child: AnimatedRotation(
-            turns: direction * step / 9,
-            duration: Motion.spatialTime,
-            curve: Motion.spatial,
-            child: DecoratedBox(
-              decoration:
-                  ShapeDecoration(color: color, shape: const CookieBorder()),
-            ),
-          ),
-        );
-
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        // Lighter than the stage: darker, orange and grey both turn brown.
-        cookie(unit * 1.25, const Offset(0.9, 0.1),
-            Colors.white.withValues(alpha: dark ? 0.04 : 0.3), 1),
-        if (corners) ...[
-          cookie(unit * 0.4, const Offset(0.05, 0.94),
-              accent ? scheme.primary : blue, -1),
-          cookie(unit * 0.26, const Offset(0.96, 0.9),
-              accent ? blue : scheme.primary, 1),
-        ],
-      ],
-    );
-  }
+  Widget _stage() => LayoutBuilder(
+      builder: (context, c) => c.maxHeight < _minPictureHeight
+          ? const SizedBox()
+          : widget.stage(context, c.biggest));
 }

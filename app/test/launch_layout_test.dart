@@ -231,7 +231,7 @@ void main() {
     semantics.dispose();
   });
 
-  test('words on the stage are readable in every theme', () {
+  test('words on the pictures are readable in every theme', () {
     for (final theme in [
       AppTheme.light(),
       AppTheme.dark(),
@@ -239,22 +239,17 @@ void main() {
     ]) {
       final p = theme.extension<AppPalette>()!;
       final s = theme.colorScheme;
-      for (final tone in [StatusTone.accent, StatusTone.info]) {
-        final c = p.tone(tone);
-        final light = s.brightness == Brightness.light;
-        final lighter = Color.alphaBlend(
-            Colors.white.withValues(alpha: light ? 0.3 : 0.04), c.card);
-        for (final fill in [c.card, lighter]) {
-          expect(contrastRatio(c.onCard, fill), greaterThanOrEqualTo(4.5));
-        }
-      }
+      // The class of today, and the words on the page itself.
+      final c = p.tone(StatusTone.accent);
+      expect(contrastRatio(c.onCard, c.card), greaterThanOrEqualTo(4.5));
+      expect(contrastRatio(s.onSurface, p.canvas), greaterThanOrEqualTo(4.5));
+      expect(contrastRatio(s.onTertiaryContainer, s.tertiaryContainer),
+          greaterThanOrEqualTo(4.5));
       expect(
           contrastRatio(s.onTertiary, s.tertiary), greaterThanOrEqualTo(4.5));
       expect(contrastRatio(s.onSurfaceVariant, s.surface),
           greaterThanOrEqualTo(4.5));
       expect(contrastRatio(s.onSurfaceVariant, p.canvas),
-          greaterThanOrEqualTo(4.5));
-      expect(contrastRatio(s.onSecondaryContainer, s.secondaryContainer),
           greaterThanOrEqualTo(4.5));
     }
   });

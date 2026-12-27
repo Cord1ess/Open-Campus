@@ -52,9 +52,8 @@ class AppPreview extends StatelessWidget {
                                   Text('Example data',
                                       textAlign: TextAlign.center,
                                       style: context.text.labelMedium?.copyWith(
-                                          color: context.palette
-                                              .tone(StatusTone.accent)
-                                              .onCard)),
+                                          color:
+                                              context.scheme.onSurfaceVariant)),
                                 ],
                               )
                             : child,
@@ -128,23 +127,32 @@ class _ClassNow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final text = context.text;
-    final ink = context.palette.tone(StatusTone.accent).ink;
+    final colors = context.palette.tone(StatusTone.accent);
     return Panel(
+      colors: colors,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
             children: [
-              Expanded(child: Text('In class now', style: text.labelLarge)),
-              Text('Ends in 30 min', style: text.labelLarge),
+              Expanded(
+                  child: Text('In class now',
+                      style: text.labelLarge?.copyWith(color: colors.onCard))),
+              Text('Ends in 30 min',
+                  style: text.labelLarge?.copyWith(color: colors.onCard)),
             ],
           ),
           const SizedBox(height: Spacing.sm),
           Text('Data Structures',
-              style: text.headlineSmall?.copyWith(color: ink)),
-          Text('Section A · Room 100', style: text.bodySmall),
+              style: text.headlineSmall?.copyWith(color: colors.onCard)),
+          Text('Section A · Room 100',
+              style: text.bodySmall?.copyWith(color: colors.onCard)),
           const SizedBox(height: Spacing.md),
-          const WavyProgress(label: '', value: 0.62),
+          WavyProgress(
+            label: '',
+            value: 0.62,
+            trackColor: colors.onCard.withValues(alpha: 0.16),
+          ),
         ],
       ),
     );
@@ -293,7 +301,7 @@ class PathPreview extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.scheme;
     final text = context.text;
-    final ink = context.palette.tone(StatusTone.info).onCard;
+    final ink = scheme.onSurface;
     final dark = scheme.brightness == Brightness.dark;
     final down = size.height > size.width * 0.9;
     final stops = [
@@ -306,8 +314,8 @@ class PathPreview extends StatelessWidget {
       ),
       (
         AppIcons.server,
-        dark ? scheme.inverseSurface : scheme.surface,
-        dark ? scheme.onInverseSurface : scheme.onSurface,
+        dark ? scheme.inverseSurface : scheme.tertiaryContainer,
+        dark ? scheme.onInverseSurface : scheme.onTertiaryContainer,
         'Our server',
         'Keeps none of it'
       ),
