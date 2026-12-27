@@ -1,7 +1,38 @@
 # Open Campus app
 
-The Flutter client for Android and the web. See the [main README](../README.md) for
-what the app does and how it fits with the backend.
+The Flutter app for Android and the web. What it does is in the [main README](../README.md); the
+server it talks to is in [backend/README.md](../backend/README.md).
+
+- [What stays on the device](#what-stays-on-the-device)
+- [Set up](#set-up), [run](#run), [check](#check) and [build](#build)
+- [Layout](#layout)
+
+## What stays on the device
+
+| | On a phone | In a browser |
+|---|---|---|
+| **Your password** | Never saved | Never saved |
+| **Your pages** | The last view, so that the app opens at once | In memory only, gone with the tab |
+| **Your session** | In Android's secure storage | In the tab: a reload keeps it, closing the tab ends it |
+| **Left alone** | Nothing happens, but a session ends after about an hour anyway | Signed out after 15 minutes |
+| **Logging out** | Deletes all of the above | Deletes all of the above |
+
+A page shows its saved copy first and then a fresh one. If the fresh one can't be had, the saved
+copy stays, with its age.
+
+What may stay after logging out says nothing about you: the theme, that you have seen the welcome
+screens, and UIU's public calendar and section list.
+
+To check it yourself:
+
+| What we say | Where to look |
+|---|---|
+| The password is not saved, and one saved by an old version is deleted. | [`token_storage.dart`](lib/core/auth/token_storage.dart), [`auth_session_test.dart`](test/auth_session_test.dart) |
+| A browser keeps your pages in memory only. | [`key_value_store.dart`](lib/core/cache/key_value_store.dart) |
+| Saved pages belong to one student, and logging out deletes them. | [`local_cache.dart`](lib/core/cache/local_cache.dart), [`auth_session_test.dart`](test/auth_session_test.dart) |
+| A closed tab that is opened again is signed out. | [`boot.js`](web/boot.js) |
+| 15 minutes without use sign you out in a browser. | [`idle_sign_out.dart`](lib/features/auth/idle_sign_out.dart), [`idle_sign_out_test.dart`](test/idle_sign_out_test.dart) |
+| Your data is requested from one server only. | [`api_config.dart`](lib/core/api/api_config.dart) |
 
 ## Set up
 
@@ -57,12 +88,3 @@ assets/fonts/  the bundled fonts and where they come from
 assets/brand/  logo source files (the app draws them from shared/brand_paths.dart)
 web/           the page that loads the app, and its boot screen
 ```
-
-## Where data comes from
-
-A page shows its saved copy from the device first, then fetches a live one through
-the backend. If the live fetch fails, the saved copy stays on screen with its age.
-Logging out removes everything saved for that student from the device. In a browser it
-is kept in memory only. The session is in sessionStorage, so that it survives a reload;
-`web/boot.js` empties that when a closed tab is reopened, and 15 minutes without any use
-log the student out (`features/auth/idle_sign_out.dart`).

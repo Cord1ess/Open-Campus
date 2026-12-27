@@ -116,8 +116,13 @@ If the server had to restart, the first sign-in can take a minute or two.
 | **Shared by everyone** | Teachers' timetables and UIU's published exam routines are the same for all, so the server keeps those in memory for a few hours. |
 | **Other students** | Every sign-in has its own separate UCAM session, and the server reads who you are from UCAM, never from the app. |
 
-Signing in means your password passes through our server. If you'd rather not rely on our word,
-the code is all here, and you can [run the whole thing yourself](#run-it-yourself).
+**You don't have to believe us.** That is why the code is public. Two short tables say where each of
+these promises is kept, and which tests watch over it: one for
+[the server](backend/README.md#check-it-yourself), one for
+[your device](app/README.md#what-stays-on-the-device).
+
+Signing in does mean that your password passes through our server. If you'd rather not have that,
+[run the whole thing yourself](#run-it-yourself).
 
 On a shared computer, log out when you're done.
 
@@ -125,15 +130,14 @@ On a shared computer, log out when you're done.
 
 ```mermaid
 flowchart LR
-    A["<b>App</b><br>Flutter, web and Android"] <-->|"clean JSON"| B["<b>Server</b><br>FastAPI, no database"]
-    B <-->|"your own session"| C["<b>UCAM</b><br>UIU's portal"]
+    A["<b>App</b><br>Flutter, web and Android"] <-->|"your pages"| B["<b>Server</b><br>FastAPI, no database"]
+    B <-->|"your own account"| C["<b>UCAM</b><br>UIU's portal"]
     A --- D[("Last view,<br>on your device")]
 ```
 
-UCAM has no public interface, so the server signs in as you, reads the pages you would open and
-turns them into plain data. It only ever reads: nothing in Open Campus registers, drops or pays
-for anything. All knowledge about UCAM's pages is in one folder,
-[`backend/app/ucam`](backend/app/ucam), so a change on their side is fixed in one place.
+The server signs in with your account and passes on only what you can see there yourself. It only
+ever reads: nothing in Open Campus registers, drops or pays for anything. It writes none of it
+down; the last view is kept by the app, on your own device.
 
 <details>
 <summary><b>Built with</b></summary>
@@ -143,7 +147,7 @@ for anything. All knowledge about UCAM's pages is in one folder,
 |---|---|
 | App | Flutter and Dart, Riverpod, dio, fl_chart |
 | Design | Material 3 Expressive, Google Sans Flex |
-| Server | Python 3.12, FastAPI, httpx, selectolax |
+| Server | Python 3.12, FastAPI |
 | Hosting | GitHub Pages for the app, any Docker host for the server |
 | Checks | GitHub Actions; the app is published only if every test passes |
 
@@ -162,7 +166,8 @@ app/        the Flutter app
 backend/    the server
   app/api/        what the app can ask for
   app/auth/       sessions and sign-in limits
-  app/ucam/       signing in to UCAM and reading its pages
+  app/ucam/       the student's own data
+  app/core/       log privacy, limits, security headers
 ```
 
 </details>
