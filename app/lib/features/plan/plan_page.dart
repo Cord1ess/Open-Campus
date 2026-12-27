@@ -8,6 +8,7 @@ import '../dashboard/home_model.dart';
 import '../faculty/teacher_list.dart';
 import '../profile/profile_button.dart';
 import '../sections/planner_page.dart';
+import 'degree_page.dart';
 import 'gpa_page.dart';
 import 'next_term_page.dart';
 import 'shaped_page.dart';
@@ -89,9 +90,17 @@ class PlanPage extends ConsumerWidget {
             ),
             Reveal(
               index: 3,
-              child: RowGroup(title: 'Money', children: [
-                tool(AppIcons.tuitionTool, 'Tuition estimate',
-                    'What next trimester will cost', const TuitionPage()),
+              child: RowGroup(title: 'Degree and money', children: [
+                tool(
+                    AppIcons.degree,
+                    'Degree map',
+                    'What is done, what is open and what waits',
+                    const DegreePage()),
+                tool(
+                    AppIcons.tuitionTool,
+                    'Tuition estimate',
+                    'Next trimester, and until you graduate',
+                    const TuitionPage()),
               ]),
             ),
           ],

@@ -32,8 +32,10 @@ import 'package:open_campus/features/home/notices_page.dart';
 import 'package:open_campus/features/plan/next_term.dart';
 import 'package:open_campus/features/plan/next_term_page.dart';
 import 'package:open_campus/features/plan/compare_page.dart';
+import 'package:open_campus/features/plan/degree_page.dart';
 import 'package:open_campus/features/plan/gpa_page.dart';
 import 'package:open_campus/features/plan/gpa_state.dart';
+import 'package:open_campus/features/plan/majors_page.dart';
 import 'package:open_campus/features/plan/retakes_page.dart';
 import 'package:open_campus/features/plan/shaped_page.dart';
 import 'package:open_campus/features/plan/tuition_page.dart';
@@ -836,6 +838,10 @@ final pages = <String, Widget Function()>{
   'shaped': () =>
       const InShell(ShellTab.plan, prepare: showCgpa, page: ShapedPage()),
   'tuition': () => const InShell(ShellTab.plan, page: TuitionPage()),
+  'until graduation': () => const InShell(ShellTab.plan,
+      page: TuitionPage(untilGraduation: true)),
+  'degree': () => const InShell(ShellTab.plan, page: DegreePage()),
+  'majors': () => const InShell(ShellTab.plan, page: MajorsPage()),
   'next term': () =>
       const InShell(ShellTab.plan, prepare: _pickCourses, page: NextTermPage()),
   'notices': () => const InShell(ShellTab.home, page: NoticesPage()),

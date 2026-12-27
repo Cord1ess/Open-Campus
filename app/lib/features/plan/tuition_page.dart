@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/domain/fees.dart';
-import '../../core/domain/term_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../common/course_colors.dart';
@@ -14,17 +13,23 @@ import '../finance/fee_sum.dart';
 import '../finance/finance_page.dart';
 import '../finance/payment_plan.dart';
 import 'next_term.dart';
+import 'tuition_parts.dart';
+import 'until_graduation.dart';
 
-/// What the next trimester will cost: the student's own courses and prices, all
-/// from UCAM, so that there is nothing to fill in.
+/// What the next trimester, or the rest of the degree, will cost: the student's own
+/// courses and prices, all from UCAM, so that there is nothing to fill in.
 class TuitionPage extends ConsumerStatefulWidget {
-  const TuitionPage({super.key});
+  /// Opens with the rest of the degree.
+  final bool untilGraduation;
+  const TuitionPage({super.key, this.untilGraduation = false});
 
   @override
   ConsumerState<TuitionPage> createState() => _TuitionPageState();
 }
 
 class _TuitionPageState extends ConsumerState<TuitionPage> {
+  late bool _all = widget.untilGraduation;
+
   @override
   void initState() {
     super.initState();
@@ -36,11 +41,19 @@ class _TuitionPageState extends ConsumerState<TuitionPage> {
         title: 'Tuition estimate',
         onRefresh: () => ref.refreshAll(
             [billProvider, advisingProvider, courseHistoryProvider]),
+        tabs: SegmentedControl<bool>(
+          value: _all,
+          onChanged: (v) => setState(() => _all = v),
+          options: const [
+            SegmentOption(false, 'Next trimester'),
+            SegmentOption(true, 'Until graduation'),
+          ],
+        ),
         body: ResourceView(
           provider: billProvider,
           loadingLabel: 'Loading your fees…',
           errorTitle: 'Couldn’t load your fees',
-          builder: _Estimate.new,
+          builder: (bill) => _all ? UntilGraduation(bill) : _Estimate(bill),
         ),
       );
 }
@@ -119,8 +132,12 @@ class _EstimateState extends ConsumerState<_Estimate> {
               child: RowGroup(
                 title: 'Your credits',
                 children: [
-                  _CreditStepper(credits,
-                      onChanged: (c) => setState(() => _credits = c)),
+                  CreditStepper(
+                    title: 'Credits next trimester',
+                    subtitle: 'The courses show here when pre-advising opens',
+                    value: credits,
+                    onChanged: (c) => setState(() => _credits = c),
+                  ),
                 ],
               ),
             )
@@ -150,43 +167,13 @@ class _EstimateState extends ConsumerState<_Estimate> {
                 ),
               ),
           ],
-          Reveal(
+          const Reveal(
             index: 3,
-            child: Section(
-              title: 'Your waiver',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SegmentedControl<double>(
-                    value: waiver,
-                    onChanged: (v) =>
-                        ref.read(chosenWaiverProvider.notifier).state = v,
-                    options: [
-                      for (final w in waiverShares)
-                        SegmentOption(
-                            w, w == 0 ? 'None' : '${(w * 100).round()}%'),
-                    ],
-                  ),
-                  const SizedBox(height: Spacing.sm),
-                  Text(
-                    'It covers new courses, not retakes, the final project or '
-                    'the trimester fee. UIU decides it again every trimester.',
-                    style: context.text.bodySmall,
-                  ),
-                ],
-              ),
-            ),
+            child: WaiverChoice(),
           ),
           Reveal(
             index: 4,
-            child: Text(
-              fees == null
-                  ? 'With UIU’s usual ${bdt(perCredit)} per credit. Your own '
-                      'price shows after your first bill.'
-                  : '${bdt(perCredit)} per credit and ${bdt(trimesterFee)} '
-                      'trimester fee, from your ${termLabel(fees.term)} bill.',
-              style: context.text.bodySmall,
-            ),
+            child: PriceSource(widget.bill),
           ),
         ],
       ),
@@ -259,34 +246,4 @@ class _Details extends StatelessWidget {
       ],
     );
   }
-}
-
-class _CreditStepper extends StatelessWidget {
-  final double value;
-  final ValueChanged<double> onChanged;
-  const _CreditStepper(this.value, {required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) => ListRow(
-        title: 'Credits next trimester',
-        subtitle: 'The courses show here when pre-advising opens',
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            IconButton(
-              icon: const Icon(AppIcons.remove, size: 18),
-              tooltip: 'Fewer credits',
-              onPressed: value > 1 ? () => onChanged(value - 1) : null,
-            ),
-            Text(credits(value),
-                style: context.text.titleMedium
-                    ?.copyWith(fontFeatures: tabularFigures)),
-            IconButton(
-              icon: const Icon(AppIcons.add, size: 18),
-              tooltip: 'More credits',
-              onPressed: value < 24 ? () => onChanged(value + 1) : null,
-            ),
-          ],
-        ),
-      );
 }

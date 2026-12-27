@@ -184,7 +184,7 @@ final plannedTermProvider = Provider<int?>((ref) {
   ];
   if (next.isNotEmpty) return next.reduce(math.min);
   if (termName(now) == null) return null;
-  return now % 10 == 3 ? now + 8 : now + 1;
+  return termAfter(now);
 });
 
 /// The exams of the trimester being planned.

@@ -18,7 +18,7 @@ class Transcript {
 
   /// Every graded attempt of a course, oldest first.
   final Map<String, List<HistoryCourse>> _graded = {};
-  final Set<String> _running = {};
+  final Map<String, HistoryCourse> _running = {};
   int _newestTerm = -1;
 
   /// Quality points and the credits they are divided by.
@@ -41,7 +41,7 @@ class Transcript {
       final code = normalizeCourseCode(c.courseCode ?? '');
       final term = termCode(c.trimester);
       if (term > _newestTerm) _newestTerm = term;
-      if (c.isRunning) _running.add(code);
+      if (c.isRunning) _running[code] = c;
       if (code.isEmpty || c.isRunning) continue;
       if (_isWithdrawn(c)) {
         (_attempts[code] ??= []).add(term);
@@ -86,7 +86,13 @@ class Transcript {
   double priceShare(String code) => attempts(code) == 1 ? 0.5 : 1;
 
   /// Whether a course, by its normalized code, is taken this trimester.
-  bool isRunning(String code) => _running.contains(code);
+  bool isRunning(String code) => _running.containsKey(code);
+
+  /// A course of this trimester by its normalized code.
+  HistoryCourse? running(String code) => _running[code];
+
+  /// How a course, by its normalized code, went last: graded, or else withdrawn.
+  HistoryCourse? latest(String code) => _counted[code] ?? _withdrawn[code];
 
   /// Whether the latest grade of a course, by its normalized code, is a pass.
   bool hasPassed(String code) => (_counted[code]?.point ?? 0) > 0;
@@ -148,6 +154,19 @@ class Transcript {
   double? get creditsLeft {
     final all = history.degreeRequirement, done = history.completedCredits;
     return all == null || done == null || all <= done ? null : all - done;
+  }
+
+  /// What a degree of [degreeCredits] still takes after this trimester, if it is
+  /// passed. Null if UCAM doesn't say what is completed.
+  double? creditsAfterNow(double degreeCredits) {
+    final done = history.completedCredits;
+    if (done == null) return null;
+    final left = degreeCredits - done;
+    final now = [
+      for (final MapEntry(key: code, value: c) in _running.entries)
+        if (!hasPassed(code)) c.credit ?? 0,
+    ].fold(0.0, (sum, c) => sum + c);
+    return left > now ? left - now : 0;
   }
 
   /// The average over [creditsLeft] that ends in a CGPA of [goal], and the best

@@ -7,6 +7,7 @@
 
 import '../../core/domain/course_code.dart';
 import '../academics/course_history_model.dart';
+import 'course_equivalents.dart';
 import 'transcript.dart';
 
 const _needs = {
@@ -40,8 +41,8 @@ const _needs = {
   'PMG 4101': ['CSE 3411'],
   'CSE 3711': ['CSE 2217'],
   'CSE 4531': ['CSE 3711', 'CSE 4509'],
-  'CSE 4000 B': ['CSE 4000 A'],
-  'CSE 4000 C': ['CSE 4000 A', 'CSE 4000 B'],
+  'CSE 4000B': ['CSE 4000A'],
+  'CSE 4000C': ['CSE 4000A', 'CSE 4000B'],
   'CSE 4125': ['CSE 4531'],
   'CSE 4121': ['CSE 4531'],
   'CSE 4777': ['CSE 4531'],
@@ -59,11 +60,16 @@ const _needs = {
   'CSE 4949': ['CSE 3421'],
 };
 
-const _minimumCredits = {'CSE 4000 A': 85.0, 'CSE 4451': 70.0};
+const _minimumCredits = {'CSE 4000A': 85.0, 'CSE 4451': 70.0};
 
 final _needsByKey = {
   for (final e in _needs.entries) normalizeCourseCode(e.key): e.value,
 };
+
+/// The normalized codes of the courses that come right before [code] (normalized).
+Iterable<String> prerequisitesOf(String code) =>
+    (_needsByKey[code] ?? const <String>[]).map(normalizeCourseCode);
+
 final _creditsByKey = {
   for (final e in _minimumCredits.entries) normalizeCourseCode(e.key): e.value,
 };
@@ -93,7 +99,7 @@ MissingBefore? missingBefore(String code, Transcript transcript) {
   if (!hasPrerequisites(transcript.history)) return null;
   final courses = [
     for (final c in _needsByKey[code] ?? const <String>[])
-      if (!transcript.hasPassed(normalizeCourseCode(c))) c,
+      if (!codesOf(c).any(transcript.hasPassed)) c,
   ];
   final minimum = _creditsByKey[code];
   final done = transcript.history.completedCredits;
@@ -104,7 +110,7 @@ MissingBefore? missingBefore(String code, Transcript transcript) {
     courses,
     {
       for (final c in courses)
-        if (transcript.isRunning(normalizeCourseCode(c))) c,
+        if (codesOf(c).any(transcript.isRunning)) c,
     },
     credits,
   );

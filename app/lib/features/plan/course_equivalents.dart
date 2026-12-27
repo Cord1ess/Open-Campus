@@ -1,0 +1,98 @@
+import '../../core/domain/course_code.dart';
+
+/// Other codes of the same course: those before UIU renumbered its courses, and
+/// what other departments call it. From the equivalence tables of the CSE
+/// curricula.
+const _alsoKnownAs = {
+  'ENG 1011': ['ENG 101'],
+  'ENG 1013': ['ENG 103'],
+  'SOC 2101': ['SOC 101'],
+  'SOC 4101': ['SOC 103'],
+  'ACT 2111': ['ACT 111'],
+  'ECO 4101': ['ECO 213'],
+  'IPE 3401': ['IPE 401'],
+  'PSY 2101': ['PSY 101'],
+  'PMG 4101': ['CSE 469'],
+  'URC 1101': ['URC 1103'],
+  'URC 1103': ['URC 1101'],
+  'TEC 2499': ['GED 4003', 'CSE 499'],
+  'GED 4003': ['TEC 2499', 'CSE 499'],
+  'PHY 2105': ['PHY 105'],
+  'PHY 2106': ['PHY 106'],
+  'MATH 1151': ['MATH 151'],
+  'MATH 2183': ['MATH 183'],
+  'MATH 2201': ['MATH 201'],
+  'MATH 2205': ['STAT 205'],
+  'EEE 2113': ['CSE 113'],
+  'EEE 2123': ['CSE 123'],
+  'EEE 2124': ['CSE 124'],
+  'CSE 1111': ['CSI 121'],
+  'CSE 1112': ['CSI 122'],
+  'CSE 1115': ['CSI 211'],
+  'CSE 1116': ['CSI 212'],
+  'CSE 1325': ['CSE 225'],
+  'CSE 1326': ['CSE 226'],
+  'CSE 2213': ['CSI 219'],
+  'CSE 2215': ['CSI 217'],
+  'CSE 2216': ['CSI 218'],
+  'CSE 2217': ['CSI 227'],
+  'CSE 2218': ['CSI 228'],
+  'CSE 2233': ['CSI 233'],
+  'CSE 3313': ['CSE 313'],
+  'CSE 3411': ['CSI 311'],
+  'CSE 3412': ['CSI 312'],
+  'CSE 3421': ['CSI 321'],
+  'CSE 3422': ['CSI 322'],
+  'CSE 3521': ['CSI 221'],
+  'CSE 3522': ['CSI 222'],
+  'CSE 3711': ['CSE 323'],
+  'CSE 3712': ['CSE 324'],
+  'CSE 3715': ['CSE 315'],
+  'CSE 3811': ['CSE 3841', 'CSI 341'],
+  'CSE 3812': ['CSE 3842', 'CSI 342'],
+  'CSE 4165': ['CSE 465'],
+  'CSE 4181': ['CSE 481'],
+  'CSE 4325': ['CSE 425'],
+  'CSE 4326': ['CSE 426'],
+  'CSE 4327': ['CSE 427', 'EEE 4121'],
+  'CSE 4329': ['CSE 429'],
+  'CSE 4337': ['EEE 4515'],
+  'CSE 4379': ['CSE 479', 'EEE 4513'],
+  'CSE 4399': ['EEE 4519'],
+  'CSE 4451': ['CSE 451'],
+  'CSE 4485': ['CSE 485'],
+  'CSE 4495': ['CSE 495'],
+  'CSE 4509': ['CSI 309'],
+  'CSE 4510': ['CSI 310'],
+  'CSE 4523': ['CSI 423'],
+  'CSE 4547': ['CSI 447'],
+  'CSE 4567': ['CSE 467'],
+  'CSE 4587': ['CSE 487'],
+  'CSE 4611': ['CSI 411'],
+  'CSE 4621': ['CSI 421'],
+  'CSE 4655': ['CSE 455'],
+  'CSE 4759': ['CSE 457', 'CSE 461'],
+  'CSE 4763': ['CSE 4765', 'CSE 463'],
+  'CSE 4765': ['CSE 4763', 'CSE 463'],
+  'CSE 4777': ['CSE 477'],
+  'CSE 4793': ['CSE 473'],
+  'CSE 4821': ['MKT 4313'],
+  'CSE 4853': ['EEE 4523'],
+  'CSE 4883': ['CSE 483'],
+  'CSE 4889': ['CSE 489'],
+  'CSE 4891': ['CSE 491'],
+  'CSE 4893': ['CSE 493'],
+};
+
+final _byKey = {
+  for (final e in _alsoKnownAs.entries)
+    normalizeCourseCode(e.key): [
+      for (final c in e.value) normalizeCourseCode(c),
+    ],
+};
+
+/// The normalized codes a course may be listed under, its own first.
+List<String> codesOf(String course) {
+  final key = normalizeCourseCode(course);
+  return [key, ...?_byKey[key]];
+}

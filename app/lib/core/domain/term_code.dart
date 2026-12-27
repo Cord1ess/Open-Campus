@@ -45,5 +45,11 @@ String? termName(int code) {
       : '$season ${2000 + code ~/ 10}';
 }
 
+/// The trimester [n] after [code]: 271 after 263.
+int termAfter(int code, [int n = 1]) {
+  final count = code ~/ 10 * 3 + code % 10 - 1 + n;
+  return count ~/ 3 * 10 + count % 3 + 1;
+}
+
 /// A trimester by name, however UCAM wrote it.
 String termLabel(String label) => termName(termCode(label)) ?? stripTermCode(label);
