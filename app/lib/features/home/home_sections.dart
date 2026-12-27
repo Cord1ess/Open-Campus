@@ -4,6 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../academics/date_tile.dart';
+import '../common/course_colors.dart';
+import '../common/course_names.dart';
 import '../courses/course_page.dart';
 import '../courses/courses_page.dart';
 import '../courses/term_courses.dart';
@@ -12,6 +14,7 @@ import '../finance/payment_plan.dart';
 import '../schedule/schedule_state.dart';
 import '../shell/shell_state.dart';
 import 'notices_page.dart';
+import 'whats_new.dart';
 
 /// What needs doing: a payment that is due and courses where an absence costs
 /// marks. Nothing at all on most days.
@@ -69,6 +72,80 @@ class AttentionSection extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) =>
       RowGroup(title: 'Needs attention', children: rows(context, ref));
+}
+
+/// What changed in UCAM since the last visit, or since the tab was opened.
+class NewsSection extends ConsumerStatefulWidget {
+  const NewsSection({super.key});
+
+  @override
+  ConsumerState<NewsSection> createState() => _NewsSectionState();
+}
+
+class _NewsSectionState extends ConsumerState<NewsSection> {
+  /// How many are shown at first.
+  static const _few = 4;
+  bool _all = false;
+
+  void _open(News n) {
+    final shell = ref.read(shellProvider.notifier);
+    void courses(CoursesTab tab) {
+      ref.read(coursesTabProvider.notifier).state = tab;
+      shell.open(ShellTab.courses);
+    }
+
+    switch (n.kind) {
+      case NewsKind.absence:
+        context.push(CoursePage(
+            code: n.course!,
+            title: ref.read(courseTitlesProvider)[courseKey(n.course!)]));
+      case NewsKind.grade || NewsKind.result:
+        courses(CoursesTab.all);
+      case NewsKind.classes:
+        ref.read(scheduleViewProvider.notifier).state = ScheduleView.week;
+        shell.open(ShellTab.schedule);
+      case NewsKind.money:
+        shell.open(ShellTab.finance);
+      case NewsKind.notice:
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final news = ref.watch(newsProvider);
+    final more = _all || news.length <= _few + 1 ? 0 : news.length - _few;
+    return RowGroup(
+      title: 'What’s new',
+      trailing: TextButton(
+          onPressed: ref.read(newsProvider.notifier).clear,
+          child: const Text('Got it')),
+      children: [
+        for (final n in news.take(news.length - more))
+          ListRow(
+            leading: Icon(
+                switch (n.kind) {
+                  NewsKind.absence => AppIcons.courses,
+                  NewsKind.grade || NewsKind.result => AppIcons.results,
+                  NewsKind.classes => AppIcons.schedule,
+                  NewsKind.money => AppIcons.pay,
+                  NewsKind.notice => AppIcons.notices,
+                },
+                color: context.palette.tone(StatusTone.accent).ink),
+            title: n.title,
+            subtitle: n.detail,
+            // The notices are further down on this page.
+            onTap: n.kind == NewsKind.notice ? null : () => _open(n),
+          ),
+        if (more > 0)
+          ListRow(
+            icon: AppIcons.expand,
+            title: 'Show $more more',
+            chevron: false,
+            onTap: () => setState(() => _all = true),
+          ),
+      ],
+    );
+  }
 }
 
 /// CGPA (hidden until revealed), attendance and credits.

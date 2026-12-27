@@ -13,6 +13,7 @@ import '../shell/shell_state.dart';
 import 'day_agenda.dart';
 import 'home_sections.dart';
 import 'next_class_card.dart';
+import 'whats_new.dart';
 
 /// Today at a glance: the next class, the day or, with more room, the week, what
 /// needs attention, and what is coming up.
@@ -37,6 +38,7 @@ class HomePage extends ConsumerWidget {
 
     final state = ref.watch(homeProvider);
     final name = state.dataOrNull?.name?.trim().split(' ').first ?? '';
+    final news = ref.watch(newsProvider).isNotEmpty;
     final attention = AttentionSection.rows(context, ref).isNotEmpty;
 
     List<Widget> revealed(List<Widget> sections, [int after = 0]) => [
@@ -61,6 +63,7 @@ class HomePage extends ConsumerWidget {
             children: revealed([
           const FiguresSection(),
           if (attention) const AttentionSection(),
+          if (news) const NewsSection(),
           const UpcomingSection(),
           const NoticesSection(),
         ], 1)),
@@ -72,6 +75,7 @@ class HomePage extends ConsumerWidget {
           const NextClassCard(),
           const DayAgenda(),
           if (attention) const AttentionSection(),
+          if (news) const NewsSection(),
           const FiguresSection(),
           const UpcomingSection(),
           const NoticesSection(),
