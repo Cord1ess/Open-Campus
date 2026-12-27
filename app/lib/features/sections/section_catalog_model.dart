@@ -27,21 +27,6 @@ int weekdayRank(String day) {
   return i < 0 ? 99 : i;
 }
 
-/// Convert a "HH:MM" (24h) or "H:MM AM/PM" (12h) string to a friendly 12-hour
-/// label, e.g. "08:30" -> "8:30 AM", "13:50" -> "1:50 PM", "00:15" -> "12:15 AM".
-/// Returns the input unchanged if it can't be parsed — and uses the exact same
-/// parser as conflict detection, so display and scheduling never disagree.
-String to12h(String hhmm) {
-  final mins = clockMinutes(hhmm);
-  if (mins == null) return hhmm.trim();
-  final h = mins ~/ 60;
-  final m = mins % 60;
-  final period = h < 12 ? 'AM' : 'PM';
-  var h12 = h % 12;
-  if (h12 == 0) h12 = 12;
-  return '$h12:${m.toString().padLeft(2, '0')} $period';
-}
-
 /// A single class meeting: a day plus a [start, end) minute-of-day interval.
 class ScheduleSlot {
   final String day;
@@ -170,8 +155,6 @@ class CatalogCourse {
   }
 }
 
-final _subject = RegExp(r'^[A-Za-z]+');
-
 /// The whole catalog, plus provenance so the UI can show its capture date.
 class SectionCatalogData {
   final String? trimester;
@@ -196,28 +179,6 @@ class SectionCatalogData {
         },
         courses: readList(j['courses'], CatalogCourse.fromJson),
       );
-
-  /// The subject prefix of a course code, e.g. "CSE 1111" -> "CSE". This is how
-  /// students actually group courses ("my CSE courses"), and is more meaningful
-  /// than the internal numeric department id.
-  static String subjectOf(String formalCode) =>
-      _subject.firstMatch(formalCode.trim())?.group(0)!.toUpperCase() ?? '#';
-
-  /// Courses grouped by subject prefix, each group sorted by code, subjects in
-  /// alphabetical order.
-  late final List<MapEntry<String, List<CatalogCourse>>> coursesBySubject =
-      _groupBySubject();
-
-  List<MapEntry<String, List<CatalogCourse>>> _groupBySubject() {
-    final map = <String, List<CatalogCourse>>{};
-    for (final c in courses) {
-      (map[subjectOf(c.formalCode)] ??= []).add(c);
-    }
-    for (final group in map.values) {
-      group.sort((a, b) => a.formalCode.compareTo(b.formalCode));
-    }
-    return map.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
-  }
 
   late final Map<String, CatalogCourse> _byCode = {
     // Reversed so the first of two courses with the same code wins.

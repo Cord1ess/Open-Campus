@@ -265,21 +265,6 @@ void main() {
     });
   });
 
-  group('12-hour clock formatting', () {
-    test('converts 24h to friendly 12h', () {
-      expect(to12h('08:30'), '8:30 AM');
-      expect(to12h('13:50'), '1:50 PM');
-      expect(to12h('00:15'), '12:15 AM');
-      expect(to12h('12:00'), '12:00 PM');
-      expect(to12h('23:59'), '11:59 PM');
-    });
-    test('returns input unchanged when unparseable or out of range', () {
-      expect(to12h('nope'), 'nope');
-      expect(to12h('24:00'), '24:00'); // out of range → not silently mangled
-      expect(to12h('9:70'), '9:70');
-    });
-  });
-
   group('Time parsing safety', () {
     test('unparseable time on the same day is treated as a CLASH (fail-safe)',
         () {
@@ -369,26 +354,6 @@ void main() {
       final results = engine.build();
       // Only one distinct schedule (A.1 + B at Sun/Wed 8:30), not two.
       expect(results.length, 1);
-    });
-  });
-
-  group('Catalog subject grouping', () {
-    test('subjectOf extracts the letter prefix', () {
-      expect(SectionCatalogData.subjectOf('CSE 1111'), 'CSE');
-      expect(SectionCatalogData.subjectOf('MATH 2205'), 'MATH');
-      expect(SectionCatalogData.subjectOf('  eee 101 '), 'EEE');
-    });
-
-    test('coursesBySubject groups and sorts by subject then code', () {
-      final cat = SectionCatalogData(courses: [
-        course('EEE 2101', const []),
-        course('CSE 2233', const []),
-        course('CSE 1111', const []),
-      ]);
-      final groups = cat.coursesBySubject;
-      expect(groups.map((e) => e.key).toList(), ['CSE', 'EEE']);
-      expect(groups.first.value.map((c) => c.formalCode).toList(),
-          ['CSE 1111', 'CSE 2233']);
     });
   });
 }

@@ -127,14 +127,6 @@ class BillItem {
   /// The billed amount less the waiver on the same row.
   double get netCharge => (amount ?? 0) - waiver;
 
-  /// The signed amount this row moves against the balance: payments and
-  /// waivers/discounts REDUCE what's owed (negative), charges INCREASE it.
-  double get signedAmount => switch (kind) {
-        BillKind.payment => -(payment ?? 0).abs(),
-        BillKind.adjustment => -waiver,
-        BillKind.charge => netCharge,
-      };
-
   /// Parse UCAM's date (e.g. "25-Feb-26") into a DateTime for chronological
   /// ordering. Null if absent/unparseable (sorts to the end).
   DateTime? get parsedDate => _parseBillDate(date);
@@ -264,18 +256,6 @@ class BillData {
       return a == b ? 0 : (a == null ? -1 : 1);
     }
     return a.compareTo(b);
-  }
-
-  /// The most recent billed trimester, in whichever format this account's rows
-  /// name it.
-  String? get currentTrimester {
-    String? newest;
-    for (final i in items) {
-      final term = _termOf(i);
-      if (term == null) continue;
-      if (newest == null || termCode(term) > termCode(newest)) newest = term;
-    }
-    return newest;
   }
 
   /// The fees of each billed trimester, newest first.

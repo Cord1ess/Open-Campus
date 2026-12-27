@@ -14,10 +14,11 @@ String courseKey(String label) =>
 /// its colour on every page.
 final _courseOrderProvider = Provider<Map<String, int>>((ref) {
   final keys = {
-    for (final s in ref.watch(homeProvider).dataOrNull?.routine ?? const [])
+    for (final s
+        in ref.watch(homeProvider).dataOrNull?.routine ?? const <Never>[])
       courseKey(s.courseCode),
     for (final c
-        in ref.watch(attendanceProvider).dataOrNull?.courses ?? const [])
+        in ref.watch(attendanceProvider).dataOrNull?.courses ?? const <Never>[])
       courseKey(c.courseCode),
   }.toList()
     ..sort();

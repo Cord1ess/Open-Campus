@@ -110,7 +110,6 @@ void main() {
           {'amount': 19500, 'discount': -4875, 'trimester': '2026 Spring'});
       expect(item.waiver, 4875);
       expect(item.netCharge, 14625);
-      expect(item.signedAmount, 14625);
       final bill = BillData.fromJson({'total_discount': -123622});
       expect(bill.waived, 123622);
       expect(BillData.fromJson(const {}).waived, isNull);
@@ -165,8 +164,6 @@ void main() {
       });
       expect(catalog.courseByCode('cse-1111')?.name, 'first');
       expect(catalog.departments, isEmpty);
-      expect(identical(catalog.coursesBySubject, catalog.coursesBySubject),
-          isTrue);
     });
   });
 

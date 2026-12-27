@@ -51,17 +51,15 @@ void main() {
       expect(item.credit, 3.0);
     });
 
-    test('currentTrimester picks the highest term code and never throws', () {
+    test('a trimester with an absurd code does not break the fees', () {
       final d = BillData.fromJson({
         'items': [
-          {'trimester': '[253] Fall 2025', 'amount': 1},
-          {'trimester': '[261] Spring 2026', 'amount': 1},
           // An absurdly long digit run must not crash the int parse.
-          {'trimester': '[99999999999999999999999] weird', 'amount': 1},
+          for (final term in ['[253] Fall 2025', '[99999999999999999999999] x'])
+            {'fee_type': 'Tuition Fee', 'trimester': term, 'amount': 1},
         ],
       });
-      // Doesn't throw; returns *some* key deterministically.
-      expect(d.currentTrimester, isNotNull);
+      expect(d.fees, hasLength(2));
     });
 
     test('int vs double JSON numbers both become double', () {
@@ -121,10 +119,10 @@ void main() {
 
     // --- Edge cases: other students' accounts differ a lot ------------------
 
-    test('empty account: no items -> empty statement, null current term', () {
+    test('empty account: no items -> empty statement, no fees', () {
       final d = BillData.fromJson({'items': []});
       expect(d.statementByTrimester, isEmpty);
-      expect(d.currentTrimester, isNull);
+      expect(d.latestFees, isNull);
     });
 
     test('payments-only account (no bills) -> single Payments bucket', () {
@@ -152,20 +150,7 @@ void main() {
       expect(item.kind, BillKind.adjustment);
       expect(item.isPayment, isFalse);
       expect(item.isAdjustment, isTrue);
-      // A waiver reduces what's owed.
-      expect(item.signedAmount, -8287.5);
-    });
-
-    test('charge vs payment vs adjustment signedAmount math', () {
-      final charge =
-          BillItem.fromJson({'fee_type': 'Tuition Fee', 'amount': 16575});
-      final payment =
-          BillItem.fromJson({'fee_type': 'Student Payment', 'payment': 10000});
-      final waiver =
-          BillItem.fromJson({'fee_type': 'Waiver', 'discount': -5000});
-      expect(charge.signedAmount, 16575);
-      expect(payment.signedAmount, -10000);
-      expect(waiver.signedAmount, -5000);
+      expect(item.waiver, 8287.5);
     });
 
     test('undated items do not crash and sort deterministically', () {
@@ -211,7 +196,7 @@ void main() {
           },
         ],
       });
-      expect(d.currentTrimester, '2026 Spring');
+      expect(d.latestFees?.term, '2026 Spring');
     });
 
     test('alternate date formats parse (DD/MM/YYYY, ISO)', () {

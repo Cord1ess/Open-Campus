@@ -56,7 +56,6 @@ class MapGroup {
   int get needed => group.choose ?? courses.length;
   Iterable<MapCourse> get taken => courses.where((c) => c.state.isTaken);
   int count(CourseState state) => courses.where((c) => c.state == state).length;
-  bool get isDone => count(CourseState.done) >= needed;
 
   /// One state for each course it takes. What is still to be chosen counts as
   /// open if one can be taken now.

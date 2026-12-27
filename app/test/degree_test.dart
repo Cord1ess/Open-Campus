@@ -157,7 +157,6 @@ void main() {
       ]);
       final optional = _group(map, 'General education, optional');
       expect(optional.taken, hasLength(3));
-      expect(optional.isDone, isTrue);
       expect(optional.slots, List.filled(3, CourseState.done));
       expect(map.others, hasLength(2));
     });

@@ -46,23 +46,24 @@ final courseTitlesProvider = Provider<Map<String, String>>((ref) {
     map.putIfAbsent(normalizeCourseCode(code), () => t);
   }
 
-  for (final s in ref.watch(homeProvider).dataOrNull?.routine ?? const []) {
+  for (final s
+      in ref.watch(homeProvider).dataOrNull?.routine ?? const <Never>[]) {
     put(s.courseCode, s.title);
   }
   for (final c
-      in ref.watch(attendanceProvider).dataOrNull?.courses ?? const []) {
+      in ref.watch(attendanceProvider).dataOrNull?.courses ?? const <Never>[]) {
     put(c.courseCode, c.title);
   }
-  for (final c
-      in ref.watch(courseHistoryProvider).dataOrNull?.courses ?? const []) {
+  for (final c in ref.watch(courseHistoryProvider).dataOrNull?.courses ??
+      const <Never>[]) {
     put(c.courseCode, c.courseName);
   }
   final advising = ref.watch(advisingProvider).dataOrNull;
   for (final c in [...?advising?.offered, ...?advising?.taken]) {
     put(c.code, c.title);
   }
-  for (final c
-      in ref.watch(sectionCatalogProvider).dataOrNull?.courses ?? const []) {
+  for (final c in ref.watch(sectionCatalogProvider).dataOrNull?.courses ??
+      const <Never>[]) {
     put(c.formalCode, c.name);
   }
   return map;

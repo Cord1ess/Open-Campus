@@ -2,10 +2,6 @@ import '../../core/domain/clock.dart';
 import '../dashboard/home_model.dart';
 import 'routine_schedule.dart';
 
-/// "08:30 AM – 09:50 AM", or null when either end is unknown.
-String? sessionTime(ClassSession s) =>
-    s.start != null && s.end != null ? '${s.start} – ${s.end}' : null;
-
 /// "Section A".
 String? sessionSection(ClassSession s) =>
     s.section == null ? null : 'Section ${s.section}';

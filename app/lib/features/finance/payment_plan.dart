@@ -116,7 +116,7 @@ final paymentPlanProvider = Provider<PaymentPlan?>((ref) {
         other: fees.other,
         registration: registration,
         dates: {
-          for (final d in calendar?.installmentDeadlines ?? const [])
+          for (final d in calendar?.installmentDeadlines ?? const <Never>[])
             d.ordinal: d.deadline,
         },
       ))
