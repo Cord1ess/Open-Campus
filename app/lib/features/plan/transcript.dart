@@ -15,6 +15,9 @@ class Transcript {
   /// The trimesters ([termCode]) in which each course was graded or withdrawn.
   final Map<String, List<int>> _attempts = {};
   final Map<String, HistoryCourse> _withdrawn = {};
+
+  /// Every graded attempt of a course, oldest first.
+  final Map<String, List<HistoryCourse>> _graded = {};
   final Set<String> _running = {};
   int _newestTerm = -1;
 
@@ -47,10 +50,10 @@ class Transcript {
       if (!_isGraded(c)) continue;
       if ((c.credit ?? 0) <= 0) continue;
       (_attempts[code] ??= []).add(term);
-      final before = _counted[code];
-      if (before == null || term >= termCode(before.trimester)) {
-        _counted[code] = c;
-      }
+      final graded = _graded[code] ??= [];
+      final later = graded.indexWhere((g) => termCode(g.trimester) > term);
+      graded.insert(later < 0 ? graded.length : later, c);
+      _counted[code] = graded.last;
     }
     for (final c in _counted.values) {
       _credits += c.credit!;
@@ -78,6 +81,10 @@ class Transcript {
       .where((term) => before == null || term < before)
       .length;
 
+  /// The part of its price a course costs the next time: half the second time,
+  /// all of it before and after.
+  double priceShare(String code) => attempts(code) == 1 ? 0.5 : 1;
+
   /// Whether a course, by its normalized code, is taken this trimester.
   bool isRunning(String code) => _running.contains(code);
 
@@ -103,6 +110,14 @@ class Transcript {
   /// The latest graded attempt of each course.
   Iterable<HistoryCourse> get counted => _counted.values;
 
+  /// The courses with more than one grade, each with all its attempts, oldest
+  /// first.
+  Iterable<List<HistoryCourse>> get repeated =>
+      _graded.values.where((attempts) => attempts.length > 1);
+
+  /// The credits the CGPA is divided by.
+  double get creditsCounted => _credits;
+
   /// The CGPA once [grades] are in, each in place of an earlier attempt. Null
   /// without any grade at all.
   double? cgpaWith(Iterable<CourseGrade> grades) {
@@ -124,10 +139,9 @@ class Transcript {
     return (points, credits);
   }
 
-  /// What the CGPA would gain if an earlier course were an A.
-  double gainFrom(HistoryCourse c) =>
-      (cgpaWith([(code: c.courseCode!, credits: c.credit!, point: 4)]) ?? 0) -
-      (cgpaWith(const []) ?? 0);
+  /// What the CGPA would gain, or lose, with [grades].
+  double gainWith(Iterable<CourseGrade> grades) =>
+      (cgpaWith(grades) ?? 0) - (cgpaWith(const []) ?? 0);
 
   /// The credits still to take for the degree, the running ones included. Null
   /// if UCAM doesn't say.

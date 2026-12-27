@@ -37,6 +37,8 @@ class AppIcons {
 
   // Services / tools.
   static const gpaTool = Icons.calculate_outlined;
+  static const compare = Icons.compare_arrows;
+  static const shaped = Icons.stacked_line_chart;
   static const tuitionTool = Icons.price_check_outlined;
   static const faculty = Icons.badge_outlined;
   static const password = Icons.lock_reset_outlined;

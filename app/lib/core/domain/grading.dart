@@ -50,3 +50,7 @@ Grade nearestGradeAtOrAbove(double point) {
   }
   return best;
 }
+
+/// The grade whose points are closest to [point].
+Grade nearestGrade(double point) => uiuGrades.reduce((a, b) =>
+    (b.point - point).abs() < (a.point - point).abs() ? b : a);

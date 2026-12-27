@@ -10,6 +10,7 @@ import '../profile/profile_button.dart';
 import '../sections/planner_page.dart';
 import 'gpa_page.dart';
 import 'next_term_page.dart';
+import 'shaped_page.dart';
 import 'tuition_page.dart';
 
 /// Everything for the trimester to come: choosing courses and sections, and what
@@ -45,28 +46,13 @@ class PlanPage extends ConsumerWidget {
         ],
       ),
     );
-    final tools = RowGroup(
-      children: [
+    Widget tool(IconData icon, String title, String subtitle, Widget page) =>
         ListRow(
-          leading: const ShapeIcon(AppIcons.advising, size: 44),
-          title: 'Next trimester',
-          subtitle: 'Courses on offer, exam clashes and cost',
-          onTap: () => context.push(const NextTermPage()),
-        ),
-        ListRow(
-          leading: const ShapeIcon(AppIcons.gpaTool, size: 44),
-          title: 'GPA planner',
-          subtitle: 'What grades do to your CGPA',
-          onTap: () => context.push(const GpaPage()),
-        ),
-        ListRow(
-          leading: const ShapeIcon(AppIcons.tuitionTool, size: 44),
-          title: 'Tuition estimate',
-          subtitle: 'What next trimester will cost',
-          onTap: () => context.push(const TuitionPage()),
-        ),
-      ],
-    );
+          leading: ShapeIcon(icon, size: 44),
+          title: title,
+          subtitle: subtitle,
+          onTap: () => context.push(page),
+        );
 
     return PageScaffold(
       title: 'Plan',
@@ -76,12 +62,43 @@ class PlanPage extends ConsumerWidget {
           gap: Spacing.lg,
           children: [
             Reveal(child: planner),
-            Reveal(index: 1, child: tools),
+            Reveal(
+              index: 1,
+              child: RowGroup(children: [
+                tool(
+                    AppIcons.advising,
+                    'Next trimester',
+                    'Courses on offer, exam clashes and cost',
+                    const NextTermPage()),
+              ]),
+            ),
+            Reveal(
+              index: 2,
+              child: RowGroup(title: 'Grades', children: [
+                tool(
+                    AppIcons.gpaTool,
+                    'GPA planner',
+                    'Where your CGPA is heading, retakes and plans',
+                    const GpaPage()),
+                tool(
+                    AppIcons.shaped,
+                    'What shaped your CGPA',
+                    'The trimesters, courses and retakes behind it',
+                    const ShapedPage()),
+              ]),
+            ),
+            Reveal(
+              index: 3,
+              child: RowGroup(title: 'Money', children: [
+                tool(AppIcons.tuitionTool, 'Tuition estimate',
+                    'What next trimester will cost', const TuitionPage()),
+              ]),
+            ),
           ],
         ),
         side: advisor?.name == null
             ? const SizedBox()
-            : Reveal(index: 2, child: _AdvisorCard(advisor!)),
+            : Reveal(index: 4, child: _AdvisorCard(advisor!)),
       ),
     );
   }

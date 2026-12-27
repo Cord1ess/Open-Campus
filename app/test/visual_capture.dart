@@ -81,6 +81,8 @@ List<Override> _showcase() => [
       homeProvider.overrideWith((ref) => FixedResource(ref, _student)),
       attendanceProvider.overrideWith((ref) => FixedResource(ref, _classes)),
       advisingProvider.overrideWith((ref) => FixedResource(ref, _offer)),
+      courseHistoryProvider
+          .overrideWith((ref) => FixedResource(ref, longHistory)),
       examSlotsProvider.overrideWith((ref) async => _exams),
       billProvider.overrideWith((ref) => FixedResource(
           ref,

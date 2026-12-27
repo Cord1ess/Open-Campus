@@ -4,7 +4,10 @@ import 'package:open_campus/features/academics/course_history_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/dashboard/models.dart';
+import 'package:open_campus/features/plan/compare_page.dart';
 import 'package:open_campus/features/plan/gpa_page.dart';
+import 'package:open_campus/features/plan/retakes_page.dart';
+import 'package:open_campus/features/plan/shaped_page.dart';
 import 'package:open_campus/features/shell/app_shell.dart';
 import 'package:open_campus/shared/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -66,6 +69,7 @@ void main() {
 
   final shown = <String, Widget>{
     'the GPA planner': const GpaPage(),
+    'the page about what shaped the CGPA': const ShapedPage(),
     'the list of all terms': pages['all terms']!(),
     'Home': const AppShell(),
   };
@@ -105,12 +109,28 @@ void main() {
   });
 
   testWidgets('what a retake adds is shown with the CGPA only', (tester) async {
-    await pumpPage(tester, const GpaPage(), size: const Size(390, 5000));
-    final gain = find.textContaining(RegExp(r'^\+0\.\d\d$'));
-    expect(find.text('Retakes that help most'), findsOneWidget);
-    expect(gain, findsNothing);
+    await pumpPage(tester, const RetakesPage(), size: const Size(390, 5000));
+    await tester.tap(find.text('Physics'));
+    await settle(tester);
+    bool isGain(String text) => RegExp(r'[+−]\d\.\d\d').hasMatch(text);
+    expect(_exposed(tester).where(isGain), isEmpty);
     await tester.tap(find.byIcon(AppIcons.visibility).first);
     await settle(tester);
-    expect(gain, findsWidgets);
+    expect(_exposed(tester).where(isGain), isNotEmpty);
+  });
+
+  testWidgets('compared plans and the shares of the courses hide with the CGPA',
+      (tester) async {
+    for (final page in const [ComparePage(), ShapedPage()]) {
+      await pumpPage(tester, page, size: const Size(390, 5000));
+      bool isDifference(String text) =>
+          RegExp(r'[+−]\d\.\d\d').hasMatch(text);
+      expect(_exposed(tester).where(isDifference), isEmpty);
+      final masked = find.text('••••').evaluate().length;
+      expect(masked, greaterThan(0));
+      await tester.tap(find.byIcon(AppIcons.visibility).first);
+      await settle(tester);
+      expect(find.text('••••'), findsNothing);
+    }
   });
 }

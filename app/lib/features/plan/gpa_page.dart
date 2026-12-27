@@ -1,21 +1,22 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/domain/course_code.dart';
+import '../../core/domain/fees.dart';
 import '../../core/domain/grading.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
-import '../academics/course_history_model.dart';
-import '../common/course_colors.dart';
 import '../common/course_names.dart';
-import '../courses/course_standing.dart';
-import '../courses/term_courses.dart';
 import '../dashboard/dashboard_controller.dart';
 import '../dashboard/resource_view.dart';
+import 'compare_page.dart';
+import 'gpa_state.dart';
+import 'grade_outlook.dart';
+import 'next_term.dart';
+import 'retakes_page.dart';
 import 'transcript.dart';
 
 /// Where the CGPA is heading: the running courses with the grades their marks
-/// point to, a goal for the degree, and the retakes that would help.
+/// point to, the lines that matter, and a goal for the degree.
 class GpaPage extends StatelessWidget {
   const GpaPage({super.key});
 
@@ -26,73 +27,25 @@ class GpaPage extends StatelessWidget {
           provider: courseHistoryProvider,
           loadingLabel: 'Loading your courses…',
           errorTitle: 'Couldn’t load your courses',
-          builder: _Planner.new,
+          builder: (_) => const _Planner(),
         ),
       );
 }
 
-/// How the marks of a running course look so far; null without marks.
-final _standingProvider =
-    Provider.autoDispose.family<CourseStanding?, String>((ref, code) {
-  final key = ref
-      .watch(marksKeyProvider(
-          (course: courseKey(code), term: ref.watch(currentTermProvider))))
-      .valueOrNull;
-  return key == null
-      ? null
-      : CourseStanding.of(ref.watch(markCourseProvider(key)).valueOrNull);
-});
-
-class _Planner extends ConsumerStatefulWidget {
-  final CourseHistoryData history;
-  const _Planner(this.history);
+class _Planner extends ConsumerWidget {
+  const _Planner();
 
   @override
-  ConsumerState<_Planner> createState() => _PlannerState();
-}
-
-class _PlannerState extends ConsumerState<_Planner> {
-  /// The grades the student picked, by course code.
-  final _picked = <String, double?>{};
-  late var _transcript = Transcript(widget.history);
-
-  @override
-  void initState() {
-    super.initState();
-    // For what a retake costs.
-    ref.ensureLoaded([billProvider]);
-  }
-
-  @override
-  void didUpdateWidget(_Planner old) {
-    super.didUpdateWidget(old);
-    if (old.history != widget.history) _transcript = Transcript(widget.history);
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     // The CGPA stays hidden here too until it's revealed.
     final shown = ref.watch(revealedSecretsProvider
         .select((secrets) => secrets.contains(Secrets.cgpa)));
-    final running = [
-      for (final c in widget.history.courses)
-        if (c.isRunning && c.courseCode != null && (c.credit ?? 0) > 0) c
-    ];
-    final standings = {
-      for (final c in running)
-        c.courseCode!: ref.watch(_standingProvider(c.courseCode!)),
-    };
-    double? grade(HistoryCourse c) => _picked.containsKey(c.courseCode)
-        ? _picked[c.courseCode]
-        : standings[c.courseCode]?.pace.point;
-    final expected = <CourseGrade>[
-      for (final c in running)
-        if (grade(c) case final point?)
-          (code: c.courseCode!, credits: c.credit!, point: point),
-    ];
+    final transcript = ref.watch(transcriptProvider)!;
+    final running = ref.watch(runningCoursesProvider);
+    final outlook = ref.watch(outlookProvider);
     // As UCAM rounds it, so that it is the same everywhere.
-    final computed = _transcript.cgpaWith(const []);
-    final now = computed == null ? null : widget.history.cgpa ?? computed;
+    final computed = transcript.cgpaWith(const []);
+    final now = computed == null ? null : transcript.history.cgpa ?? computed;
     if (now == null && running.isEmpty) {
       return const EmptyState(
         icon: AppIcons.results,
@@ -100,72 +53,23 @@ class _PlannerState extends ConsumerState<_Planner> {
         message: 'Your courses appear here once UCAM lists them.',
       );
     }
-
     return TwoColumn(
       sideWidth: 400,
       sideOnTop: true,
-      side: Reveal(
-        child: _Outcome(
-          term: weightedGpa(
-              [for (final g in expected) (credits: g.credits, point: g.point)]),
-          cgpa: expected.isEmpty ? null : _transcript.cgpaWith(expected),
-          now: now,
-        ),
-      ),
+      side: Stacked(children: [
+        Reveal(child: _Outcome(outlook: outlook, now: now, shown: shown)),
+        if (outlook.term != null)
+          Reveal(index: 1, child: _Lines(outlook, shown: shown)),
+      ]),
       main: Stacked(
         children: [
-          if (running.isNotEmpty)
-            Reveal(
-              index: 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  RowGroup(
-                    title: 'This trimester',
-                    children: [
-                      for (final c in running)
-                        RowFrame(
-                          trailing: ChoiceMenu<double?>(
-                            label: 'Expected grade',
-                            width: 116,
-                            options: [
-                              const ChoiceOption(null, 'Not sure'),
-                              for (final g in uiuGrades)
-                                ChoiceOption(g.point, g.letter,
-                                    note: g.point.toStringAsFixed(2)),
-                            ],
-                            value: grade(c),
-                            onChanged: (v) =>
-                                setState(() => _picked[c.courseCode!] = v),
-                          ),
-                          child: CourseName(
-                            code: c.courseCode!,
-                            title: c.courseName,
-                            extra: switch (standings[c.courseCode]) {
-                              final s? => '${s.percent.round()}% so far',
-                              null => 'No marks yet',
-                            },
-                          ),
-                        ),
-                    ],
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(
-                        Spacing.xs, Spacing.sm, Spacing.xs, 0),
-                    child: Text(
-                        'Filled in from your marks so far. Change any grade to '
-                        'see what it does.',
-                        style: context.text.bodySmall),
-                  ),
-                ],
-              ),
-            ),
-          if (now != null && _transcript.creditsLeft != null)
+          if (running.isNotEmpty) Reveal(index: 1, child: _Running(running)),
+          if (now != null && transcript.creditsLeft != null)
             Reveal(
               index: 2,
-              child: _Goal(transcript: _transcript, now: shown ? now : null),
+              child: _Goal(transcript: transcript, now: shown ? now : null),
             ),
-          Reveal(index: 3, child: _Retakes(_transcript)),
+          const Reveal(index: 3, child: _More()),
           const Reveal(index: 4, child: _GradeScale()),
         ],
       ),
@@ -173,50 +77,317 @@ class _PlannerState extends ConsumerState<_Planner> {
   }
 }
 
-/// What the page is about: the CGPA after this trimester.
-class _Outcome extends StatelessWidget {
-  final double? term;
-  final double? cgpa;
-  final double? now;
-  const _Outcome({required this.term, required this.cgpa, required this.now});
+/// This trimester's courses with the grades to expect.
+class _Running extends ConsumerWidget {
+  final List<RunningCourse> running;
+  const _Running(this.running);
 
   @override
-  Widget build(BuildContext context) => Panel(
-        colors: context.palette.tone(StatusTone.accent),
-        padding: const EdgeInsets.all(Spacing.xl),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+  Widget build(BuildContext context, WidgetRef ref) {
+    final grades = ref.watch(runningGradesProvider);
+    final picked = ref.watch(expectedGradesProvider);
+
+    String about(RunningCourse c) {
+      final marks = c.marks.valueOrNull;
+      final range = c.outlook;
+      return [
+        if (marks != null)
+          '${marks.percent.round()}% so far'
+        else if (c.marks.isLoading)
+          'Loading the marks…'
+        else if (c.marks.hasError)
+          'Marks couldn’t be loaded'
+        else
+          'No marks yet',
+        if (picked.containsKey(c.key))
+          'your choice'
+        else if (range != null)
+          marks == null ? 'usually ${letterRange(range)}' : letterRange(range),
+      ].join(' · ');
+    }
+
+    final usual = running.any((c) =>
+        c.outlook != null &&
+        c.marks.valueOrNull == null &&
+        !picked.containsKey(c.key));
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        RowGroup(
+          title: 'This trimester',
+          trailing: picked.isEmpty
+              ? null
+              : TextButton(
+                  onPressed: () => ref
+                      .read(expectedGradesProvider.notifier)
+                      .state = const {},
+                  child: const Text('Undo my choices'),
+                ),
           children: [
-            StatBlock(
-              label: 'CGPA after this trimester',
-              value: cgpa?.toStringAsFixed(2) ?? '—',
-              large: true,
-              secretId: cgpa == null ? null : Secrets.cgpa,
-              note: cgpa == null ? 'Pick the grades you expect' : null,
-            ),
-            const SizedBox(height: Spacing.lg),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+            for (final c in running)
+              RowFrame(
+                trailing: ChoiceMenu<double?>(
+                  label: 'Expected grade',
+                  width: 116,
+                  options: [
+                    const ChoiceOption(null, 'Not sure'),
+                    for (final g in uiuGrades)
+                      ChoiceOption(g.point, g.letter,
+                          note: g.point.toStringAsFixed(2)),
+                  ],
+                  value: grades[c.key]?.likely,
+                  onChanged: (v) => ref
+                      .read(expectedGradesProvider.notifier)
+                      .update((all) => {...all, c.key: v}),
+                ),
+                child: CourseName(
+                  code: c.course.courseCode!,
+                  title: c.course.courseName,
+                  extra: about(c),
+                ),
+              ),
+          ],
+        ),
+        Padding(
+          padding:
+              const EdgeInsets.fromLTRB(Spacing.xs, Spacing.sm, Spacing.xs, 0),
+          child: Text(
+              [
+                'Filled in as if the rest of each course goes like your marks '
+                    'so far. The range is for $outlookSwing points out of 100 '
+                    'worse or better.',
+                if (usual)
+                  'Courses without marks have the grades you usually get, from '
+                      'the middle half of your own.',
+                'Change any grade to see what it does.',
+              ].join(' '),
+              style: context.text.bodySmall),
+        ),
+      ],
+    );
+  }
+}
+
+/// What the page is about: the CGPA after this trimester.
+class _Outcome extends StatelessWidget {
+  final Outlook outlook;
+  final double? now;
+  final bool shown;
+  const _Outcome(
+      {required this.outlook, required this.now, required this.shown});
+
+  @override
+  Widget build(BuildContext context) {
+    final (:term, :cgpa) = outlook;
+    return Panel(
+      colors: context.palette.tone(StatusTone.accent),
+      padding: const EdgeInsets.all(Spacing.xl),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          StatBlock(
+            label: 'CGPA after this trimester',
+            value: cgpa?.likely.toStringAsFixed(2) ?? '—',
+            large: true,
+            secretId: cgpa == null ? null : Secrets.cgpa,
+            note: cgpa == null ? 'Pick the grades you expect' : null,
+          ),
+          if (shown && cgpa != null && _isWide(cgpa)) ...[
+            const SizedBox(height: Spacing.md),
+            _RangeLine(cgpa),
+          ],
+          const SizedBox(height: Spacing.lg),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: StatBlock(
+                  label: 'CGPA now',
+                  value: now?.toStringAsFixed(2) ?? '—',
+                  secretId: now == null ? null : Secrets.cgpa,
+                ),
+              ),
+              const SizedBox(width: Spacing.md),
+              Expanded(
+                child: StatBlock(
+                  label: 'This trimester',
+                  value: term?.likely.toStringAsFixed(2) ?? '—',
+                  note: term != null && _isWide(term)
+                      ? '${term.low.toStringAsFixed(2)} to '
+                          '${term.high.toStringAsFixed(2)}'
+                      : null,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  static bool _isWide(GradeRange r) =>
+      r.low.toStringAsFixed(2) != r.high.toStringAsFixed(2);
+}
+
+/// From the low end to the high one, with a mark where it is likely to end.
+class _RangeLine extends StatelessWidget {
+  final GradeRange range;
+  const _RangeLine(this.range);
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = DefaultTextStyle.of(context).style.color!;
+    final (:low, :likely, :high) = range;
+    Widget end(double v, String label, CrossAxisAlignment side) => Expanded(
+          child: Column(
+            crossAxisAlignment: side,
+            children: [
+              Text(v.toStringAsFixed(2),
+                  style: context.text.titleMedium
+                      ?.copyWith(color: ink, fontFeatures: tabularFigures)),
+              Text(label,
+                  textAlign: side == CrossAxisAlignment.end
+                      ? TextAlign.end
+                      : TextAlign.start,
+                  style: context.text.bodySmall
+                      ?.copyWith(color: ink.withValues(alpha: 0.78))),
+            ],
+          ),
+        );
+    return Column(
+      children: [
+        ExcludeSemantics(
+          child: SizedBox(
+            height: 20,
+            child: Stack(
+              alignment: Alignment.center,
               children: [
-                Expanded(
-                  child: StatBlock(
-                    label: 'CGPA now',
-                    value: now?.toStringAsFixed(2) ?? '—',
-                    secretId: now == null ? null : Secrets.cgpa,
+                Container(
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: ink.withValues(alpha: 0.24),
+                    borderRadius: BorderRadius.circular(5),
                   ),
                 ),
-                const SizedBox(width: Spacing.md),
-                Expanded(
-                  child: StatBlock(
-                    label: 'This trimester',
-                    value: term?.toStringAsFixed(2) ?? '—',
+                AnimatedAlign(
+                  duration: Motion.spatialFastTime,
+                  curve: Motion.settle,
+                  alignment:
+                      Alignment(2 * (likely - low) / (high - low) - 1, 0),
+                  child: Container(
+                    width: 4,
+                    height: 20,
+                    decoration: BoxDecoration(
+                      color: ink,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
                 ),
               ],
             ),
+          ),
+        ),
+        const SizedBox(height: Spacing.xs),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            end(low, 'if it goes worse', CrossAxisAlignment.start),
+            const SizedBox(width: Spacing.md),
+            end(high, 'if it goes better', CrossAxisAlignment.end),
           ],
         ),
-      );
+      ],
+    );
+  }
+}
+
+/// How far it is to the grades and averages UIU has rules about.
+class _Lines extends ConsumerWidget {
+  final Outlook outlook;
+  final bool shown;
+  const _Lines(this.outlook, {required this.shown});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final grades = ref.watch(runningGradesProvider);
+    final projects = [
+      for (final c in ref.watch(runningCoursesProvider))
+        if (grades[c.key] case final range?)
+          // The rule of the CSE curriculum.
+          if (isProjectCourse(c.course.courseName) && c.key.startsWith('CSE'))
+            (c.course, range),
+    ];
+    return RowGroup(
+      title: 'Lines that matter',
+      children: [
+        _LineRow(
+          title: '3.50 this trimester',
+          subtitle: 'For the merit scholarship, if you were admitted in Spring '
+              '2025 or later',
+          line: 3.5,
+          range: outlook.term!,
+        ),
+        if (outlook.cgpa case final cgpa?)
+          _LineRow(
+            title: 'CGPA of 2.00',
+            subtitle: 'To graduate and to stay off probation',
+            line: 2,
+            range: shown ? cgpa : null,
+          ),
+        for (final (course, range) in projects)
+          _LineRow(
+            title: 'C in the project',
+            subtitle: course.courseName!,
+            line: 2,
+            range: range,
+          ),
+      ],
+    );
+  }
+}
+
+class _LineRow extends StatelessWidget {
+  final String title;
+  final String subtitle;
+  final double line;
+
+  /// Null while it is hidden.
+  final GradeRange? range;
+  const _LineRow({
+    required this.title,
+    required this.subtitle,
+    required this.line,
+    required this.range,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final r = range;
+    final (icon, tone, text) =
+        switch (r == null ? null : LineReach.of(r, line)) {
+      null => (AppIcons.visibility, StatusTone.neutral, 'Hidden'),
+      LineReach.safe => (AppIcons.success, StatusTone.success, 'Safe'),
+      LineReach.likely => (AppIcons.success, StatusTone.success, 'Likely'),
+      LineReach.possible => (AppIcons.warning, StatusTone.warning, 'Possible'),
+      LineReach.beyond => (AppIcons.error, StatusTone.danger, 'Not in sight'),
+    };
+    return ListRow(
+      leading: Icon(icon, size: 22, color: context.palette.tone(tone).ink),
+      title: title,
+      subtitle: subtitle,
+      trailing: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          if (r != null)
+            Text(signed(r.likely - line),
+                style: context.text.titleMedium
+                    ?.copyWith(fontFeatures: tabularFigures)),
+          Text(text, textAlign: TextAlign.end, style: context.text.bodySmall),
+        ],
+      ),
+    );
+  }
 }
 
 /// The CGPA to finish with, and the average that takes.
@@ -304,68 +475,38 @@ class _GoalState extends State<_Goal> {
   }
 }
 
-/// The earlier courses whose retake would lift the CGPA most.
-class _Retakes extends ConsumerWidget {
-  final Transcript transcript;
-  const _Retakes(this.transcript);
+/// What opens from here.
+class _More extends ConsumerWidget {
+  const _More();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final gains = [
-      for (final c in transcript.counted)
-        if (c.point! < 3 &&
-            !transcript.isRunning(normalizeCourseCode(c.courseCode!)))
-          (course: c, gain: transcript.gainFrom(c)),
-    ]..sort((a, b) => b.gain.compareTo(a.gain));
-    if (gains.isEmpty) return const SizedBox();
-    final perCredit = ref
-        .watch(billProvider.select((b) => b.dataOrNull?.pricedFees?.perCredit));
-    // The hidden CGPA could be worked out from these.
-    final shown = ref.watch(revealedSecretsProvider
-        .select((secrets) => secrets.contains(Secrets.cgpa)));
-    final green = context.palette.tone(StatusTone.success).ink;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final options = ref.watch(retakeOptionsProvider).length;
+    final picked = ref.watch(pickedRetakesProvider).length;
+    return RowGroup(
+      title: 'Go further',
       children: [
-        RowGroup(
-          title: 'Retakes that help most',
-          trailing: shown ? const Text('with an A') : null,
-          children: [
-            for (final (:course, :gain) in gains.take(4))
-              RowFrame(
-                trailing: shown
-                    ? Text('+${gain.toStringAsFixed(2)}',
-                        style: context.text.titleMedium?.copyWith(
-                            color: green, fontFeatures: tabularFigures))
-                    : null,
-                child: CourseName(
-                  code: course.courseCode!,
-                  title: course.courseName,
-                  extra: [
-                    'You got ${course.grade ?? course.point!.toStringAsFixed(2)}',
-                    if (perCredit != null)
-                      'costs ${bdt(perCredit * course.credit! * _price(course))}',
-                  ].join(' · '),
-                ),
-              ),
-          ],
+        ListRow(
+          leading: const ShapeIcon(AppIcons.refresh, size: 44),
+          title: 'Retakes',
+          subtitle: picked > 0
+              ? '$picked chosen'
+              : switch (options) {
+                  0 => 'You have no grade below a B',
+                  1 => 'One course below a B, and what it would add',
+                  final n => '$n courses below a B, and what they would add',
+                },
+          onTap: () => context.push(const RetakesPage()),
         ),
-        Padding(
-          padding:
-              const EdgeInsets.fromLTRB(Spacing.xs, Spacing.sm, Spacing.xs, 0),
-          child: Text(
-              'The new grade replaces the old one. The second time you take a '
-              'course is half price, later ones are full price. A withdrawal '
-              'counts as a time.',
-              style: context.text.bodySmall),
+        ListRow(
+          leading: const ShapeIcon(AppIcons.compare, size: 44),
+          title: 'Compare plans',
+          subtitle: 'Up to $maxPlans, with other grades or retakes',
+          onTap: () => context.push(const ComparePage()),
         ),
       ],
     );
   }
-
-  double _price(HistoryCourse c) =>
-      transcript.attempts(normalizeCourseCode(c.courseCode!)) == 1 ? 0.5 : 1;
 }
 
 /// UIU's letters, points and marks.

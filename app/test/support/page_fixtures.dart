@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/core/domain/grading.dart';
 import 'package:open_campus/core/theme/app_theme.dart';
 import 'package:open_campus/features/academics/advising_model.dart';
 import 'package:open_campus/features/academics/calendar_model.dart';
@@ -30,7 +31,11 @@ import 'package:open_campus/features/faculty/teacher_page.dart';
 import 'package:open_campus/features/home/notices_page.dart';
 import 'package:open_campus/features/plan/next_term.dart';
 import 'package:open_campus/features/plan/next_term_page.dart';
+import 'package:open_campus/features/plan/compare_page.dart';
 import 'package:open_campus/features/plan/gpa_page.dart';
+import 'package:open_campus/features/plan/gpa_state.dart';
+import 'package:open_campus/features/plan/retakes_page.dart';
+import 'package:open_campus/features/plan/shaped_page.dart';
 import 'package:open_campus/features/plan/tuition_page.dart';
 import 'package:open_campus/features/schedule/schedule_state.dart';
 import 'package:open_campus/features/sections/planner_page.dart';
@@ -304,6 +309,106 @@ final _history = CourseHistoryData.fromJson({
       },
   ],
 });
+
+/// Six trimesters with labs, a project, retakes and a withdrawal. The running
+/// courses are those of the pictures.
+final longHistory = () {
+  const past = <(String, List<(String, String, double, String)>)>[
+    ('243', [
+      ('ENG 1011', 'English I', 3, 'B+'),
+      ('MATH 1151', 'Fundamental Calculus', 3, 'D'),
+      ('CSE 1110', 'Introduction to Computer Systems', 1, 'A'),
+      ('PHY 2105', 'Physics', 3, 'C-'),
+    ]),
+    ('251', [
+      ('CSE 1111', 'Structured Programming Language', 3, 'B'),
+      ('CSE 1112', 'Structured Programming Language Laboratory', 1, 'A'),
+      ('MATH 1151', 'Fundamental Calculus', 3, 'B+'),
+      ('ENG 1013', 'English II', 3, 'A-'),
+      ('CSE 2213', 'Discrete Mathematics', 3, 'C+'),
+    ]),
+    ('252', [
+      ('CSE 2215', 'Data Structure and Algorithms I', 3, 'A-'),
+      ('CSE 2216', 'Data Structure and Algorithms I Laboratory', 1, 'A'),
+      ('MATH 2183', 'Calculus and Linear Algebra', 3, 'F'),
+    ]),
+    ('253', [
+      ('MATH 2183', 'Calculus and Linear Algebra', 3, 'C'),
+      ('CSE 1325', 'Digital Logic Design', 3, 'B+'),
+      ('CSE 1326', 'Digital Logic Design Laboratory', 1, 'A-'),
+      ('SOC 2101', 'Society, Environment and Engineering Ethics', 3, 'A'),
+    ]),
+    ('261', [
+      ('CSE 1115', 'Object Oriented Programming', 3, 'A'),
+      ('CSE 1116', 'Object Oriented Programming Laboratory', 1, 'A'),
+      ('CSE 2217', 'Data Structure and Algorithms II', 3, 'B'),
+      ('CSE 3313', 'Computer Architecture', 3, 'B-'),
+      ('ECO 4101', 'Economics', 3, 'W'),
+    ]),
+    ('262', [
+      ('CSE 3521', 'Database Management Systems', 3, 'A-'),
+      ('CSE 3522', 'Database Management Systems Laboratory', 1, 'A'),
+      ('BDS 1201', 'History of the Emergence of Bangladesh', 2, 'A'),
+    ]),
+  ];
+  final point = {for (final g in uiuGrades) g.letter: g.point};
+  final latest = <String, (double, double)>{};
+  final terms = <Map<String, Object?>>[];
+  final courses = <Map<String, Object?>>[];
+  double average(Iterable<(double, double)> of) =>
+      of.fold(0.0, (s, c) => s + c.$1 * c.$2) / of.fold(0.0, (s, c) => s + c.$1);
+  double round(double v) => (v * 100).round() / 100;
+  for (final (term, taken) in past) {
+    final graded = [
+      for (final (code, _, credit, grade) in taken)
+        if (grade != 'W') (code, credit, point[grade]!),
+    ];
+    for (final (code, credit, p) in graded) {
+      latest[code] = (credit, p);
+    }
+    terms.add({
+      'trimester': term,
+      'credit': graded.fold<double>(0, (s, c) => s + c.$2),
+      'gpa': round(average([for (final (_, c, p) in graded) (c, p)])),
+      'cgpa': round(average(latest.values)),
+    });
+    for (final (code, name, credit, grade) in taken) {
+      courses.add({
+        'trimester': term,
+        'course_code': code,
+        'course_name': name,
+        'credit': credit,
+        'grade': grade,
+        'point': grade == 'W' ? 0 : point[grade],
+      });
+    }
+  }
+  return CourseHistoryData.fromJson({
+    'program': 'B.Sc. in Computer Science & Engineering',
+    'batch': '243',
+    'cgpa': terms.last['cgpa'],
+    'degree_requirement': 138,
+    'completed_credits': latest.values.fold(0.0, (s, c) => s + c.$1),
+    'trimester_gpas': terms,
+    'courses': [
+      for (final (code, name, credit) in const [
+        ('CSE 3421', 'Software Engineering', 3),
+        ('CSE 3411', 'System Analysis and Design', 3),
+        ('EEE 2113', 'Electrical Circuits', 3),
+        ('CSE 3422', 'Software Engineering Laboratory', 1),
+        ('CSE 4000A', 'Final Year Design Project - I', 2),
+      ])
+        {
+          'trimester': '263',
+          'course_code': code,
+          'course_name': name,
+          'credit': credit,
+          'is_running': true,
+        },
+      ...courses,
+    ],
+  });
+}();
 
 AcademicCalendarData calendarFixture(
     {String term = 'Spring 2026', DateTime? today}) {
@@ -679,6 +784,18 @@ void _pickCourses(WidgetRef ref) {
   }
 }
 
+void showCgpa(WidgetRef ref) =>
+    ref.read(revealedSecretsProvider.notifier).state = {Secrets.cgpa};
+
+/// The CGPA shown, two courses taken again and a third plan.
+void pickRetakes(WidgetRef ref) {
+  showCgpa(ref);
+  ref.read(pickedRetakesProvider.notifier).state = {
+    for (final o in ref.read(retakeOptionsProvider).take(2))
+      o.key: o.realistic,
+  };
+}
+
 /// Every screen of the app, by a short name.
 final pages = <String, Widget Function()>{
   'home': () => const AppShell(),
@@ -706,6 +823,18 @@ final pages = <String, Widget Function()>{
   'planned week': () =>
       const InShell(ShellTab.plan, prepare: _planWeek, page: PlannerPage()),
   'gpa': () => const InShell(ShellTab.plan, page: GpaPage()),
+  'gpa shown': () =>
+      const InShell(ShellTab.plan, prepare: showCgpa, page: GpaPage()),
+  'retakes': () =>
+      const InShell(ShellTab.plan, prepare: pickRetakes, page: RetakesPage()),
+  'compare': () => InShell(ShellTab.plan,
+      prepare: (ref) {
+        pickRetakes(ref);
+        ref.addPlan();
+      },
+      page: const ComparePage()),
+  'shaped': () =>
+      const InShell(ShellTab.plan, prepare: showCgpa, page: ShapedPage()),
   'tuition': () => const InShell(ShellTab.plan, page: TuitionPage()),
   'next term': () =>
       const InShell(ShellTab.plan, prepare: _pickCourses, page: NextTermPage()),

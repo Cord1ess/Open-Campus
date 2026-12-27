@@ -116,8 +116,8 @@ void main() {
         .widgetList<ChoiceMenu<double?>>(find.byType(ChoiceMenu<double?>))
         .map((m) => m.value);
     expect(grades, contains(3.0));
-    expect(find.text('Retakes that help most'), findsOneWidget);
-    expect(find.textContaining('costs ৳ 8,288'), findsNWidgets(2));
+    expect(
+        find.text('2 courses below a B, and what they would add'), findsOneWidget);
     expect(find.text('Show your CGPA to see what it takes.'), findsOneWidget);
 
     // Another grade is a tap away.

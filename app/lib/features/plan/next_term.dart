@@ -75,7 +75,7 @@ class PlannedCourse {
 }
 
 /// Below a B.
-const _worthRetaking = 3.0;
+const worthRetaking = 3.0;
 
 /// The courses to choose from, by normalized code.
 class NextTerm {
@@ -112,7 +112,7 @@ class NextTerm {
     if (transcript != null) {
       final again = [
         ...transcript.withdrawn,
-        ...transcript.counted.where((c) => c.point! < _worthRetaking).toList()
+        ...transcript.counted.where((c) => c.point! < worthRetaking).toList()
           ..sort((a, b) => a.point!.compareTo(b.point!)),
       ];
       for (final HistoryCourse c in again) {
