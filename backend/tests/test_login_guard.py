@@ -32,6 +32,7 @@ async def test_repeated_failures_lock_one_id_only(ucam, anon):
         assert r.status_code == 429
         assert 0 < int(r.headers["retry-after"]) <= 301
     assert ucam.calls == 0
+    ucam.roll = "0112330001"
     assert (await _login(anon, "0112330001")).status_code == 200
 
 

@@ -27,7 +27,7 @@ _ACCEPT_HTML = (
 
 
 class BlockedRequest(httpx.HTTPError):
-    """A request (or redirect) was headed somewhere other than UCAM."""
+    """A request (or redirect) was headed somewhere else than it may go."""
 
 
 class ResponseTooLarge(httpx.HTTPError):
@@ -44,6 +44,11 @@ def is_ucam_url(url: str | httpx.URL) -> bool:
         and url.host == httpx.URL(settings.ucam_base_url).host
         and url.port is None  # httpx drops the default port
     )
+
+
+def is_uiu_url(url: httpx.URL) -> bool:
+    return url.scheme == "https" and url.port is None and (
+        url.host == "uiu.ac.bd" or url.host.endswith(".uiu.ac.bd"))
 
 
 def with_tls(url: str | httpx.URL) -> httpx.URL:
@@ -131,6 +136,11 @@ def new_ucam_client() -> httpx.AsyncClient:
     return client
 
 
+async def _keep_on_uiu(request: httpx.Request) -> None:
+    if not is_uiu_url(request.url):
+        raise BlockedRequest("refusing a request outside UIU")
+
+
 _public_client: httpx.AsyncClient | None = None
 
 
@@ -143,6 +153,7 @@ def public_client() -> httpx.AsyncClient:
             timeout=httpx.Timeout(30.0, connect=10.0),
             follow_redirects=True,
             headers={"User-Agent": settings.user_agent, "Accept": _ACCEPT_HTML},
+            event_hooks={"request": [_keep_on_uiu]},  # redirects included
         )
     return _public_client
 

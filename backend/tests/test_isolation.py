@@ -9,10 +9,12 @@ import httpx
 import pytest
 
 from app import main
+from app.api import auth
 from app.auth import session_store
 from app.ucam import http as ucam_http
+from app.ucam.session import UcamError
 
-from .fake_ucam import LOGIN, FakeUcam
+from .fake_ucam import LOGIN, ROLL, FakeUcam
 
 STUDENTS = [f"01123{n:05}" for n in range(40)]
 _PAGES = ("/student/home", "/student/bill", "/student/course-history", "/auth/me")
@@ -72,4 +74,35 @@ async def _visit(roll: str) -> None:
 
 async def test_students_at_the_same_time_never_see_each_other(portal):
     await asyncio.gather(*(_visit(roll) for roll in STUDENTS))
+    assert not session_store._sessions
+
+
+OTHER = "0112330001"
+
+
+async def test_a_login_that_opens_another_account_is_refused(ucam, anon):
+    r = await anon.post("/auth/login", json={"student_id": OTHER, "password": "pw"})
+    assert r.status_code == 502
+    assert not session_store._sessions
+
+
+async def test_another_students_home_page_is_never_shown(api, ucam):
+    assert (await api.get("/student/home")).json()["roll"] == ROLL
+    ucam.roll = OTHER
+    r = await api.get("/student/home")
+    assert r.status_code == 409 and OTHER not in r.text
+    ucam.reset_log()
+    assert (await api.get("/student/bill")).status_code == 409  # the session is over
+    assert ucam.calls == 0
+
+
+async def test_a_login_without_its_dashboard_leaves_no_session_behind(
+        ucam, anon, monkeypatch):
+    async def fail(_):
+        raise UcamError("no home page")
+
+    monkeypatch.setattr(auth.home, "get_home", fail)
+    r = await anon.post(
+        "/auth/login", json={"student_id": ROLL, "password": "pw", "preload": True})
+    assert r.status_code == 502
     assert not session_store._sessions

@@ -269,6 +269,10 @@ async def _authenticate(form: _LoginForm, student_id: str, password: str) -> Uca
     roll = _extract_roll(landing.text)
     if roll is None:
         raise UcamError("no roll on the landing page; UCAM's layout may have changed")
+    # UCAM must have opened the account that was asked for. Only comparable if an ID was
+    # typed the way UCAM writes them.
+    if student_id.isdecimal() and len(student_id) == len(roll) and student_id != roll:
+        raise UcamError("the landing page belongs to another student")
 
     session = UcamSession(client=client, roll=roll, landing_url=landing_url)
     if home.is_home(landing.text):

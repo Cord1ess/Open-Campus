@@ -13,7 +13,12 @@ from app.schemas.student import Advisor, ClassSession, HomeSummary, Term
 from app.ucam.html import MAIN, attr_by_id, clean, number, text_by_id, web_url
 from app.ucam.http import is_ucam_url, with_tls
 from app.ucam.navigator import record_links
-from app.ucam.session import UcamError, UcamSession, ucam_request
+from app.ucam.session import (
+    UcamError,
+    UcamSession,
+    UcamSessionExpired,
+    ucam_request,
+)
 
 # Login already downloads this page. The first /student/home right after it is
 # answered from that copy; every later one is fetched live.
@@ -31,8 +36,15 @@ def is_home(html: str) -> bool:
 
 def read_home(session: UcamSession, html: str) -> HomeSummary:
     """Parse a freshly fetched home page and remember on the session what other
-    endpoints need from it: program id, photo URL, trimester and menu links."""
+    endpoints need from it: program id, photo URL, trimester and menu links.
+
+    A page that names another student is never shown, and ends the session."""
     summary = parse_home(html, fallback_roll=session.roll)
+    shown = summary.roll or ""
+    if shown != session.roll and shown.isdecimal() and len(shown) == len(session.roll):
+        log.error("UCAM answered with another student's home page")
+        session.closed = True
+        raise UcamSessionExpired("the home page belongs to another student")
     session.program_id = summary.program_id
     session.photo_url = summary.photo_url
     session.current_term = summary.current_term

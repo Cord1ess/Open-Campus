@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import time
 
+import httpx
 import pytest
 
 from app.auth import session_store
 from app.auth.rate_limit import SlidingWindowLimiter
+from app.ucam import http as ucam_http
 from app.ucam.http import is_ucam_url
 from app.ucam.page_methods import call_page_method
 from app.ucam.session import UcamError
@@ -100,3 +102,23 @@ def test_limiter_sweeps_stale_buckets(monkeypatch):
     now["t"] += 100
     limiter.check("another-ip")
     assert "one-off-ip" not in limiter._hits  # swept
+
+
+# --- The client for UIU's public website ------------------------------------
+
+@pytest.mark.parametrize("target", [
+    "http://169.254.169.254/latest/meta-data/", "https://attacker.com/",
+    "http://www.uiu.ac.bd/", "https://uiu.ac.bd.attacker.com/", "https://eviluiu.ac.bd/"])
+async def test_the_public_client_follows_no_redirect_away_from_uiu(monkeypatch, target):
+    asked = []
+
+    def answer(request):
+        asked.append(str(request.url))
+        return httpx.Response(302, headers={"location": target})
+
+    monkeypatch.setattr(ucam_http, "_public_client", None)
+    client = ucam_http.public_client()
+    client._transport, client._mounts = httpx.MockTransport(answer), {}
+    with pytest.raises(ucam_http.BlockedRequest):
+        await ucam_http.fetch(client, "GET", "https://www.uiu.ac.bd/notice/")
+    assert asked == ["https://www.uiu.ac.bd/notice/"]

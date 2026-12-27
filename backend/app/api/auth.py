@@ -64,12 +64,16 @@ async def login(body: LoginRequest, request: Request) -> LoginResponse:
             session = await ucam_login.login(student_id, body.password)
     except UcamLoginError:
         raise _invalid()
+    # Before there is a token: if this fails nobody could ever log the session out.
+    try:
+        summary = await home.get_home(session) if body.preload else None
+    except BaseException:
+        await session.aclose()
+        raise
     token = await session_store.create_session(session)
-    if not body.preload:
-        return LoginResponse(token=token, roll=session.roll)
-    head_start.start(session)
-    return LoginResponse(
-        token=token, roll=session.roll, home=await home.get_home(session))
+    if body.preload:
+        head_start.start(session)
+    return LoginResponse(token=token, roll=session.roll, home=summary)
 
 
 @router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
