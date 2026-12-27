@@ -10,7 +10,7 @@ Classes, marks, fees and GPA for UIU students, on your phone and on the web.
 [**Open the app**](https://cord1ess.github.io/Open-Campus/) &nbsp;·&nbsp;
 [What's new in 2.6](#whats-new-in-26) &nbsp;·&nbsp;
 [Privacy](#privacy) &nbsp;·&nbsp;
-[Report a problem](https://github.com/Cord1ess/Open-Campus/issues)
+[Report a problem](https://github.com/Cord1ess/Open-Campus/issues/new?template=problem.yml)
 
 [![Version 2.6](https://img.shields.io/badge/version-2.6-F57F20)](#whats-new-in-26)
 [![Tests](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml/badge.svg)](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml)
@@ -220,7 +220,7 @@ request and on every push to `next`, and `main` only takes commits that have pas
 ## Contributing
 
 Ideas, bug reports and pull requests are welcome. If UCAM shows something that Open Campus gets
-wrong, [open an issue](https://github.com/Cord1ess/Open-Campus/issues), but **leave out your ID,
+wrong, [report it](https://github.com/Cord1ess/Open-Campus/issues/new?template=problem.yml), but **leave out your ID,
 marks and screenshots with personal details**: issues are public.
 
 For a pull request:

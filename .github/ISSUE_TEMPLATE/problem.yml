@@ -1,0 +1,37 @@
+name: Report a problem
+description: Something is wrong, missing or doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Everyone can read this.** Leave out your student ID, password, marks and anybody's name, also in screenshots.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What went wrong?
+      description: What you did, what the app showed, and what you expected. If UCAM shows something else, say what kind of thing, not the number itself.
+    validations:
+      required: true
+  - type: input
+    id: page
+    attributes:
+      label: Where in the app?
+      placeholder: Finance
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The app fills this in. It is also under Settings, About.
+  - type: input
+    id: device
+    attributes:
+      label: Phone or computer, and browser
+      placeholder: iPhone 13, Safari
+  - type: checkboxes
+    id: private
+    attributes:
+      label: Before you send it
+      options:
+        - label: There is no student ID, password, mark or name in this report.
+          required: true

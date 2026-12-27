@@ -348,6 +348,14 @@ class AboutSection extends StatelessWidget {
                 onTap: () => openExternal(context, AppInfo.releasesUrl),
               ),
               ListRow(
+                icon: AppIcons.report,
+                title: 'Report a problem',
+                subtitle: 'Public, on GitHub: leave out your ID and marks',
+                subtitleLines: 2,
+                external: true,
+                onTap: () => openExternal(context, AppInfo.reportUrl),
+              ),
+              ListRow(
                 icon: AppIcons.code,
                 title: 'Source code',
                 external: true,

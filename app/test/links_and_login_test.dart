@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/core/app_info.dart';
 import 'package:open_campus/features/auth/login_screen.dart';
 import 'package:open_campus/features/profile/profile_page.dart';
 import 'package:open_campus/shared/widgets.dart';
@@ -61,6 +64,22 @@ void main() {
       await tester.pump();
       expect(find.text('No luck.'), findsOneWidget);
     });
+  });
+
+  testWidgets('a problem is reported with the version and nothing personal',
+      (tester) async {
+    final opened = fakeUrlLauncher(tester);
+    await pumpPage(tester, const ProfilePage(), size: const Size(390, 5000));
+    await tester.tap(find.text('Report a problem'));
+    await tester.pump();
+    expect(opened, [
+      'https://github.com/Cord1ess/Open-Campus/issues/new'
+          '?template=problem.yml&version=${AppInfo.version}%20app'
+    ]);
+    // GitHub ignores what the form has no field for.
+    final form =
+        File('../.github/ISSUE_TEMPLATE/problem.yml').readAsStringSync();
+    expect(form, contains('id: version'));
   });
 
   group('the password', () {

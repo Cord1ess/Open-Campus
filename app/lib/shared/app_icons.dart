@@ -90,6 +90,7 @@ class AppIcons {
   static const server = Icons.dns_outlined;
   static const storage = Icons.sd_storage_outlined;
   static const update = Icons.system_update_alt_outlined;
+  static const report = Icons.flag_outlined;
   static const code = Icons.code;
   static const link = Icons.link;
   static const privacy = Icons.shield_outlined;
