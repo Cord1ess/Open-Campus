@@ -6,8 +6,39 @@ from urllib.parse import urljoin, urlparse
 
 from selectolax.parser import HTMLParser
 
+from app.ucam.session import UcamError
+
 # Client-id prefix of every control in a UCAM page's main content area.
 MAIN = "ctl00_MainContainer_"
+
+# UCAM's and UIU's largest pages have 3,000 tags, nested 32 deep. Reading takes far longer
+# the deeper they go, and everybody waits meanwhile.
+_MAX_TAGS = 30_000
+_MAX_DEPTH = 100
+_TAG_RE = re.compile(r"<[a-zA-Z]")
+
+
+class UnreadablePage(UcamError):
+    """No page that UCAM or UIU would send."""
+
+
+def parse(html: str) -> HTMLParser:
+    """The page, unless it is made up in a way that would keep the server busy."""
+    if sum(1 for _ in _TAG_RE.finditer(html)) > _MAX_TAGS:
+        raise UnreadablePage("too many tags on the page")
+    tree = HTMLParser(html)
+    node, depth = tree.root, 0
+    while node is not None:
+        if node.child is not None:
+            node, depth = node.child, depth + 1
+            if depth > _MAX_DEPTH:
+                raise UnreadablePage("the page is nested too deeply")
+            continue
+        while node is not None and node.next is None:
+            node, depth = node.parent, depth - 1
+        node = node.next if node is not None else None
+    return tree
+
 
 _NUMBER_RE = re.compile(r"-?\d[\d,]*(?:\.\d+)?")
 

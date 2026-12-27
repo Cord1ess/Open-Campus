@@ -14,10 +14,8 @@ import time
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
-from selectolax.parser import HTMLParser
-
 from app.schemas.student import FacultyList, FacultyMember, FacultySlot, FacultyWeek
-from app.ucam.html import clean, room, text_by_id
+from app.ucam.html import clean, parse, room, text_by_id
 from app.ucam.navigator import fetch_page, page_url
 from app.ucam.page_methods import call_page_method, parse_rows
 from app.ucam.postback import select_options
@@ -90,7 +88,7 @@ async def _lookup(session: UcamSession, method: str, **payload: int) -> object:
 def current_trimester(html: str) -> tuple[str, str]:
     """(UCAM's number, name) of the trimester the page's header calls the current one:
     '263 - Fall 2026 (Semester), 263 - Fall 2026 (Trimester)'."""
-    tree = HTMLParser(html)
+    tree = parse(html)
     current = text_by_id(tree, "ctl00_lblCurrent") or ""
     options = [o for o in select_options(tree, _TRIMESTER) if o[0].isdecimal() and o[1]]
     # The programs on semesters can be in another one than those on trimesters.

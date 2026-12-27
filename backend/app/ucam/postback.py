@@ -12,7 +12,7 @@ from __future__ import annotations
 from selectolax.parser import HTMLParser, Node
 
 from app.config import settings
-from app.ucam.html import hidden_fields
+from app.ucam.html import hidden_fields, parse
 from app.ucam.session import UcamSession, ucam_request
 
 
@@ -66,4 +66,4 @@ async def postback(
         },
         headers={"Referer": page_url, "Origin": settings.ucam_base_url},
     )
-    return HTMLParser(resp.text)
+    return parse(resp.text)

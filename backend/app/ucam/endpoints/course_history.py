@@ -6,10 +6,8 @@ Grid columns:
 """
 from __future__ import annotations
 
-from selectolax.parser import HTMLParser
-
 from app.schemas.student import CourseHistoryResponse, HistoryCourse, TrimesterGpa
-from app.ucam.html import MAIN, grid_rows, number, text_by_id
+from app.ucam.html import MAIN, grid_rows, number, parse, text_by_id
 from app.ucam.navigator import fetch_page
 from app.ucam.session import UcamSession
 
@@ -21,7 +19,7 @@ async def fetch_course_history(session: UcamSession) -> CourseHistoryResponse:
 
 
 def parse_course_history(html: str) -> CourseHistoryResponse:
-    tree = HTMLParser(html)
+    tree = parse(html)
 
     def text(name: str) -> str | None:
         return text_by_id(tree, MAIN + name)

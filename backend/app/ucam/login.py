@@ -26,12 +26,10 @@ from dataclasses import dataclass
 from urllib.parse import unquote, urljoin
 
 import httpx
-from selectolax.parser import HTMLParser
-
 from app.config import settings
 from app.ucam import http
 from app.ucam.endpoints import home
-from app.ucam.html import hidden_fields
+from app.ucam.html import hidden_fields, parse
 from app.ucam.session import (
     FIELD_USERNAME,
     UcamError,
@@ -100,25 +98,6 @@ def _is_form_answer(text: str) -> bool:
     return record is not None and "|error|" not in text
 
 
-# Where the landing page shows the student's roll. Only places that name it as such:
-# any other number on the page could belong to someone else.
-_ROLL_RES = [
-    re.compile(pattern, re.IGNORECASE) for pattern in (
-        r'id="ctl00_MainContainer_Label1"[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}<',
-        r"lbtnUserName[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}</a>",
-        r"var\s{1,50}roll\s{0,50}=\s{0,50}['\"](\d{6,})['\"]",
-        r"roll\s{0,50}:\s{0,50}['\"](\d{6,})['\"]",
-    )
-]
-
-
-def _extract_roll(home_html: str) -> str | None:
-    for pattern in _ROLL_RES:
-        if m := pattern.search(home_html):
-            return m.group(1)
-    return None
-
-
 @dataclass
 class _LoginForm:
     """An unused login page and the client (cookies, connection) that fetched it."""
@@ -134,7 +113,7 @@ async def _open_form() -> _LoginForm:
     try:
         page = await http.fetch(client, "GET", settings.ucam_login_path)
         page.raise_for_status()
-        fields = hidden_fields(HTMLParser(page.text))
+        fields = hidden_fields(parse(page.text))
         if "__VIEWSTATE" not in fields:
             raise UcamError("login page has no __VIEWSTATE; UCAM's layout may have changed")
         return _LoginForm(client, page.text, fields, str(page.url))
@@ -266,12 +245,11 @@ async def _authenticate(form: _LoginForm, student_id: str, password: str) -> Uca
     # The roll is the trusted identity for every data call. If the authenticated
     # page doesn't show it, refuse: falling back to the typed id would trust
     # client-supplied input.
-    roll = _extract_roll(landing.text)
+    roll = home.extract_roll(landing.text)
     if roll is None:
         raise UcamError("no roll on the landing page; UCAM's layout may have changed")
-    # UCAM must have opened the account that was asked for. Only comparable if an ID was
-    # typed the way UCAM writes them.
-    if student_id.isdecimal() and len(student_id) == len(roll) and student_id != roll:
+    # UCAM must have opened the account that was asked for.
+    if student_id.isdecimal() and student_id.lstrip("0") != roll.lstrip("0"):
         raise UcamError("the landing page belongs to another student")
 
     session = UcamSession(client=client, roll=roll, landing_url=landing_url)

@@ -7,6 +7,8 @@ between students: each UCAM session owns its own cookie jar.
 """
 from __future__ import annotations
 
+import asyncio
+
 import httpx
 
 from app.config import settings
@@ -19,6 +21,9 @@ _KEEP_ALIVE = httpx.Limits(max_keepalive_connections=2, keepalive_expiry=90)
 
 # UCAM and UIU pages are a few hundred kilobytes at most.
 MAX_PAGE_BYTES = 5 * 1024 * 1024
+
+# A whole answer, however slowly it trickles in. UCAM's login can take 45 seconds.
+MAX_SECONDS = 90
 
 _ACCEPT_HTML = (
     "text/html,application/xhtml+xml,application/xml;q=0.9,"
@@ -80,10 +85,25 @@ async def fetch(
     client: httpx.AsyncClient, method: str, url: str,
     *, max_bytes: int = MAX_PAGE_BYTES, **kwargs,
 ) -> httpx.Response:
-    """Like client.request(), but gives up once the body exceeds `max_bytes`."""
-    resp = await client.send(client.build_request(method, url, **kwargs), stream=True)
+    """Like client.request(), but gives up once the body exceeds `max_bytes` or the
+    answer takes longer than MAX_SECONDS."""
+    try:
+        async with asyncio.timeout(MAX_SECONDS):
+            return await _fetch(
+                client, client.build_request(method, url, **kwargs), max_bytes)
+    except TimeoutError:
+        raise httpx.ReadTimeout("the answer took too long") from None
+
+
+async def _fetch(
+    client: httpx.AsyncClient, request: httpx.Request, max_bytes: int
+) -> httpx.Response:
+    resp = await client.send(request, stream=True)
     body = bytearray()
     try:
+        # Compressed twice, a few hundred bytes can become gigabytes in one step.
+        if "," in resp.headers.get("content-encoding", ""):
+            raise ResponseTooLarge("compressed more than once")
         async for chunk in resp.aiter_bytes():
             body += chunk
             if len(body) > max_bytes:

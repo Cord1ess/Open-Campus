@@ -29,7 +29,7 @@ from app.schemas.student import (
     Option,
     Teacher,
 )
-from app.ucam.html import clean, number, room
+from app.ucam.html import clean, number, parse, room
 from app.ucam.navigator import fetch_page, page_url
 from app.ucam.page_methods import call_page_method, parse_rows
 from app.ucam.postback import form_fields, postback, select_options
@@ -142,7 +142,7 @@ async def _current_courses(session: UcamSession) -> list[tuple[str, str]]:
 
 async def _open(session: UcamSession) -> HTMLParser:
     """Load the page afresh and note what its dropdowns offer."""
-    tree = HTMLParser(await fetch_page(session, _PATH, landmark="ddlAcaCalBatch"))
+    tree = parse(await fetch_page(session, _PATH, landmark="ddlAcaCalBatch"))
     if tree.css_first(f'select[name="{_TRIMESTER}"]') is None:
         raise UcamError("the marks page came without its trimester list")
     session.marks.trimesters = {value for value, _ in select_options(tree, _TRIMESTER)}

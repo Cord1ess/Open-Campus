@@ -11,11 +11,9 @@ from __future__ import annotations
 
 import re
 
-from selectolax.parser import HTMLParser
-
 from app.schemas.student import BillItem, BillResponse, PaymentMethod
 from app.ucam.endpoints.home import fetch_home
-from app.ucam.html import MAIN, attr_by_id, grid_rows, number
+from app.ucam.html import MAIN, attr_by_id, grid_rows, number, parse
 from app.ucam.navigator import fetch_page
 from app.ucam.session import UcamSession
 
@@ -45,7 +43,7 @@ def _clean(text: str) -> str | None:
 
 
 def parse_bill(html: str) -> BillResponse:
-    tree = HTMLParser(html)
+    tree = parse(html)
     items = [
         BillItem(
             fee_type=_clean(r[1]),

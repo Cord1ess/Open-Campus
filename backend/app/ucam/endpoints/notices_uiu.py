@@ -21,10 +21,8 @@ from __future__ import annotations
 import re
 from datetime import datetime, timezone
 
-from selectolax.parser import HTMLParser
-
 from app.schemas.calendar import UiuNotice, UiuNoticesResponse
-from app.ucam.html import web_url
+from app.ucam.html import parse, web_url
 from app.ucam.http import fetch, public_client
 
 NOTICE_URL = "https://www.uiu.ac.bd/notice/"
@@ -40,7 +38,7 @@ def _clean(text: str) -> str:
 
 def parse_notices(html: str, *, page: int) -> UiuNoticesResponse:
     """Parse one notice list page, including the total page count."""
-    tree = HTMLParser(html)
+    tree = parse(html)
     notices: list[UiuNotice] = []
     for node in tree.css("div.notice")[:_MAX_NOTICES]:
         link = node.css_first("div.title a")

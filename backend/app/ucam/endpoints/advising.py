@@ -6,10 +6,8 @@ Grid columns:
 """
 from __future__ import annotations
 
-from selectolax.parser import HTMLParser
-
 from app.schemas.student import AdvisingResponse, OfferedCourse
-from app.ucam.html import MAIN, grid_rows, number
+from app.ucam.html import MAIN, grid_rows, number, parse
 from app.ucam.navigator import fetch_page
 from app.ucam.session import UcamSession
 
@@ -25,7 +23,7 @@ def _group(text: str) -> str | None:
 
 
 def parse_advising(html: str) -> AdvisingResponse:
-    tree = HTMLParser(html)
+    tree = parse(html)
     offered = [
         OfferedCourse(
             code=r[1] or None, title=r[2] or None, credit=number(r[3]),

@@ -10,13 +10,13 @@ from selectolax.parser import HTMLParser
 
 from app.config import settings
 from app.schemas.student import Advisor, ClassSession, HomeSummary, Term
-from app.ucam.html import MAIN, attr_by_id, clean, number, text_by_id, web_url
+from app.ucam.html import MAIN, attr_by_id, clean, number, parse, text_by_id, web_url
 from app.ucam.http import is_ucam_url, with_tls
 from app.ucam.navigator import record_links
 from app.ucam.session import (
     UcamError,
     UcamSession,
-    UcamSessionExpired,
+    check_owner,
     ucam_request,
 )
 
@@ -29,6 +29,25 @@ _MAX_PHOTO_BYTES = 2 * 1024 * 1024
 log = logging.getLogger("open_campus.ucam")
 
 
+# Where the home page shows the student's roll. Only places that name it as such:
+# any other number on the page could belong to someone else.
+_ROLL_RES = [
+    re.compile(pattern, re.IGNORECASE) for pattern in (
+        r'id="ctl00_MainContainer_Label1"[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}<',
+        r"lbtnUserName[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}</a>",
+        r"var\s{1,50}roll\s{0,50}=\s{0,50}['\"](\d{6,})['\"]",
+        r"roll\s{0,50}:\s{0,50}['\"](\d{6,})['\"]",
+    )
+]
+
+
+def extract_roll(home_html: str) -> str | None:
+    for pattern in _ROLL_RES:
+        if m := pattern.search(home_html):
+            return m.group(1)
+    return None
+
+
 def is_home(html: str) -> bool:
     """Not a maintenance notice in place of the page."""
     return MAIN in html
@@ -38,13 +57,13 @@ def read_home(session: UcamSession, html: str) -> HomeSummary:
     """Parse a freshly fetched home page and remember on the session what other
     endpoints need from it: program id, photo URL, trimester and menu links.
 
-    A page that names another student is never shown, and ends the session."""
-    summary = parse_home(html, fallback_roll=session.roll)
-    shown = summary.roll or ""
-    if shown != session.roll and shown.isdecimal() and len(shown) == len(session.roll):
-        log.error("UCAM answered with another student's home page")
-        session.closed = True
-        raise UcamSessionExpired("the home page belongs to another student")
+    A page that names another student, or nobody, is never shown."""
+    shown = extract_roll(html)
+    if shown is None:
+        raise UcamError("the home page doesn't say whose it is")
+    check_owner(session, shown)
+    summary = parse_home(html)
+    summary.roll = session.roll
     session.program_id = summary.program_id
     session.photo_url = summary.photo_url
     session.current_term = summary.current_term
@@ -156,8 +175,8 @@ def _parse_routine(tree: HTMLParser) -> list[ClassSession]:
     return sessions
 
 
-def parse_home(html: str, *, fallback_roll: str | None = None) -> HomeSummary:
-    tree = HTMLParser(html)
+def parse_home(html: str) -> HomeSummary:
+    tree = parse(html)
 
     def text(name: str) -> str | None:
         return text_by_id(tree, MAIN + name)
@@ -173,7 +192,7 @@ def parse_home(html: str, *, fallback_roll: str | None = None) -> HomeSummary:
     )
     return HomeSummary(
         name=text("SI_Name"),
-        roll=text("Label1") or fallback_roll,
+        roll=text("Label1"),
         photo_url=web_url(
             settings.ucam_base_url, attr_by_id(tree, f"{MAIN}SI_Image", "src")),
         program_id=int(program_id) if program_id and program_id.isdigit() else None,

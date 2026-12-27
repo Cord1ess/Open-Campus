@@ -154,6 +154,7 @@ class FakeUcam:
         self.login_redirect = f"{HOME}?mmi=ab12"
         self.last_request: httpx.Request | None = None
         self.roll = ROLL
+        self.header = ""  # the ID in the header of each page, if not that
         self.latency = 0.0
 
     # -- bookkeeping -------------------------------------------------------
@@ -198,9 +199,9 @@ class FakeUcam:
         if path == HOME:
             return self._page(self._home())
         if path == EXAM:
-            return self._page(self._exam())
+            return self._page(self._exam(), header=False)
         if request.method == "GET" and "mmi=" not in str(request.url):
-            return self._page("<html>empty shell</html>")
+            return self._page("<html>empty shell</html>", header=False)
         if path.startswith(ROUTINES + "/"):
             sent = json.loads(request.content)
             self.method_payloads.append(sent)
@@ -225,14 +226,15 @@ class FakeUcam:
             return self._marks(request)
         return self._page("<html>some other page</html>")
 
-    @staticmethod
-    def _page(body: str) -> httpx.Response:
+    def _page(self, body: str, *, header: bool = True) -> httpx.Response:
+        if header:
+            body = f'<a id="ctl00_lbtnUserName" href="#">{self.header or self.roll}</a>{body}'
         return httpx.Response(200, text=body, headers=HTML)
 
     # -- pages -------------------------------------------------------------
     def _login(self, request: httpx.Request) -> httpx.Response:
         if request.method == "GET":
-            return self._page(LOGIN_PAGE)
+            return self._page(LOGIN_PAGE, header=False)
         form = parse_qs(request.content.decode())
         if form["logMain$Password"] == ["wrong"]:
             return httpx.Response(200, text="1|#||4|9|updatePanel|upMain|bad login|")

@@ -8,7 +8,9 @@ login page for an empty data page.
 from __future__ import annotations
 
 import asyncio
+import logging
 import random
+import re
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -19,6 +21,8 @@ import httpx
 from app.config import settings
 from app.schemas.student import HomeSummary, Term
 from app.ucam import http
+
+log = logging.getLogger("open_campus.ucam")
 
 FIELD_USERNAME = "logMain$UserName"
 
@@ -104,6 +108,7 @@ class UcamSession:
     marks: MarksState = field(default_factory=MarksState, repr=False)
     # Answers on their way before the app has asked for them (see head_start.py).
     early: dict[str, asyncio.Task] = field(default_factory=dict, repr=False)
+    early_end: asyncio.TimerHandle | None = field(default=None, repr=False)
 
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock, repr=False)
     _last_request_at: float = field(default=0.0, repr=False)
@@ -147,6 +152,9 @@ class UcamSession:
         self._last_request_at = time.monotonic()
 
     def drop_early(self) -> None:
+        if self.early_end is not None:
+            self.early_end.cancel()  # it would keep a closed session in memory
+            self.early_end = None
         for task in self.early.values():
             task.cancel()
         self.early.clear()
@@ -155,6 +163,19 @@ class UcamSession:
         self.closed = True
         self.drop_early()
         await self.client.aclose()
+
+
+# The ID of whoever is signed in, in the header of nearly every UCAM page.
+_HEADER_ID_RE = re.compile(r'lbtnUserName"[^>]{0,500}>\s{0,50}(\d{6,})\b')
+
+
+def check_owner(session: UcamSession, shown: str | None) -> None:
+    """End the session if a page names another student than the one it belongs to:
+    nothing on that page, or on any later one, may be shown."""
+    if shown is not None and shown != session.roll:
+        log.error("UCAM answered with another student's page")
+        session.closed = True
+        raise UcamSessionExpired("the page belongs to another student")
 
 
 def looks_like_login_page(text: str) -> bool:
@@ -167,11 +188,10 @@ def is_login_url(url: str) -> bool:
     return urlparse(url).path.lower().endswith("login.aspx")
 
 
-def _bounced_to_login(resp: httpx.Response) -> bool:
-    if is_login_url(str(resp.url)):
-        return True
+def _text(resp: httpx.Response) -> str:
+    """The text of the answer; nothing for a photo."""
     is_image = resp.headers.get("content-type", "").startswith("image/")
-    return not is_image and looks_like_login_page(resp.text)
+    return "" if is_image else resp.text
 
 
 async def _fetch(session: UcamSession, method: str, url: str, **kwargs):
@@ -210,8 +230,11 @@ async def ucam_request(
     status = resp.status_code
     if status >= 500:
         raise UcamStatusError(f"{what} returned HTTP {status}", status)
-    if status in (401, 403) or _bounced_to_login(resp):
+    text = _text(resp)
+    if status in (401, 403) or is_login_url(str(resp.url)) or looks_like_login_page(text):
         raise UcamSessionExpired(f"{what}: session expired (HTTP {status})")
     if status >= 400:
         raise UcamStatusError(f"{what} returned HTTP {status}", status)
+    if named := _HEADER_ID_RE.search(text):
+        check_owner(session, named.group(1))
     return resp

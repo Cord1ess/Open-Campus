@@ -8,7 +8,7 @@ import pytest
 
 from app.ucam.endpoints import home
 
-from .fake_ucam import HOME
+from .fake_ucam import HOME, ROLL
 
 
 @pytest.mark.parametrize("path, calls", [
@@ -60,7 +60,9 @@ async def test_refreshing_home_is_always_live(api, ucam):
     await api.get("/student/home")
     for _ in range(2):
         ucam.reset_log()
-        ucam.bodies[HOME] = '<span id="ctl00_MainContainer_SI_Name">New Name</span>'
+        ucam.bodies[HOME] = (
+            f'<span id="ctl00_MainContainer_Label1">{ROLL}</span>'
+            '<span id="ctl00_MainContainer_SI_Name">New Name</span>')
         assert (await api.get("/student/home")).json()["name"] == "New Name"
         assert ucam.calls == 1
 

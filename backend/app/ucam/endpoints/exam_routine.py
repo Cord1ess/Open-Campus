@@ -8,11 +8,9 @@ from __future__ import annotations
 import re
 from urllib.parse import urlparse
 
-from selectolax.parser import HTMLParser
-
 from app.config import settings
 from app.schemas.student import ExamRoutineLink, ExamRoutineResponse
-from app.ucam.html import web_url
+from app.ucam.html import parse, web_url
 from app.ucam.session import UcamSession, ucam_request
 
 _PATH = "/Student/ExamRoutineViewer.aspx"
@@ -37,7 +35,7 @@ def _sheet_url(src: str | None) -> str | None:
 
 
 def parse_exam_routine(html: str) -> ExamRoutineResponse:
-    tree = HTMLParser(html)
+    tree = parse(html)
     for node in tree.css("script, style"):
         node.decompose()
 

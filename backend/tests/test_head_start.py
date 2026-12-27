@@ -4,6 +4,8 @@ up two students."""
 from __future__ import annotations
 
 import asyncio
+import gc
+import weakref
 
 import pytest
 
@@ -165,3 +167,14 @@ async def test_a_failed_read_is_reported_and_then_tried_again(ucam, anon):
     assert (await anon.get("/student/results")).status_code == 502
     ucam.failing.clear()
     assert (await anon.get("/student/results")).status_code == 200
+
+
+async def test_nothing_of_a_student_stays_in_memory_after_logging_out(ucam, anon):
+    r = await anon.post("/auth/login", json=WITH_DASHBOARD)
+    entry, = session_store._sessions.values()
+    left = weakref.ref(entry.session)
+    del entry
+    await anon.post("/auth/logout", headers={"Authorization": f"Bearer {r.json()['token']}"})
+    await asyncio.sleep(0.01)
+    gc.collect()
+    assert left() is None

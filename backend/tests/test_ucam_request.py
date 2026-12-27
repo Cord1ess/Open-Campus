@@ -4,14 +4,16 @@ hiccup an expiry would show active users a false re-login prompt."""
 from __future__ import annotations
 
 import asyncio
+import gzip
 import time
+import tracemalloc
 
 import httpx
 import pytest
 
 from app.config import settings
 from app.ucam.page_methods import call_page_method
-from app.ucam import session as ucam_session
+from app.ucam import http, session as ucam_session
 from app.ucam.session import (
     UcamError,
     UcamSession,
@@ -199,3 +201,33 @@ async def test_a_label_replaces_the_path_in_errors():
         await ucam_request(_answering(status=500), "GET", "/Photo/me.jpg", label="photo")
     assert "GET photo" in str(e.value)
     assert "me.jpg" not in str(e.value)
+
+
+async def test_an_answer_compressed_twice_is_refused():
+    body = gzip.compress(gzip.compress(b"x" * 50_000_000))
+
+    async def handler(request):
+        return httpx.Response(
+            200, headers={"content-encoding": "gzip, gzip"}, stream=httpx.ByteStream(body))
+
+    tracemalloc.start()
+    with pytest.raises(UcamError):
+        await ucam_request(_session(handler), "GET", URL)
+    peak = tracemalloc.get_traced_memory()[1]
+    tracemalloc.stop()
+    assert peak < 5_000_000
+
+
+async def test_an_answer_that_trickles_in_is_given_up(monkeypatch):
+    class Trickle(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            while True:
+                await asyncio.sleep(0.01)
+                yield b"x"
+
+    async def handler(request):
+        return httpx.Response(200, stream=Trickle())
+
+    monkeypatch.setattr(http, "MAX_SECONDS", 0.1)
+    with pytest.raises(UcamError):
+        await asyncio.wait_for(ucam_request(_session(handler), "GET", URL), 3)

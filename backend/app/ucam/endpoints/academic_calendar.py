@@ -12,13 +12,12 @@ from __future__ import annotations
 import re
 from datetime import date, datetime, timezone
 
-from selectolax.parser import HTMLParser
-
 from app.schemas.calendar import (
     AcademicCalendar,
     AcademicCalendarResponse,
     CalendarEvent,
 )
+from app.ucam.html import parse
 from app.ucam.http import fetch, public_client
 
 CALENDAR_URL = "https://www.uiu.ac.bd/academics/calendar/"
@@ -106,7 +105,7 @@ def _split_title(title: str) -> tuple[str, str, bool]:
 
 
 def parse_calendars(html: str) -> list[AcademicCalendar]:
-    doc = HTMLParser(html)
+    doc = parse(html)
     tables = doc.css("table")
     # Map each parsed table to its raw position so we can find its title.
     table_starts = [m.start() for m in re.finditer(r"<table", html, re.I)]

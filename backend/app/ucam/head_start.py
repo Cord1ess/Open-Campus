@@ -34,7 +34,8 @@ def start(session: UcamSession) -> None:
     for name, fetch in _READS.items():
         task = session.early[name] = asyncio.create_task(read(fetch))
         task.add_done_callback(_note_failure)
-    asyncio.get_running_loop().call_later(_KEEP_SECONDS, session.drop_early)
+    session.early_end = asyncio.get_running_loop().call_later(
+        _KEEP_SECONDS, session.drop_early)
 
 
 def _note_failure(task: asyncio.Task) -> None:

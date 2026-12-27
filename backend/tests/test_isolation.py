@@ -14,7 +14,7 @@ from app.auth import session_store
 from app.ucam import http as ucam_http
 from app.ucam.session import UcamError
 
-from .fake_ucam import LOGIN, ROLL, FakeUcam
+from .fake_ucam import HOME, LOGIN, ROLL, FakeUcam
 
 STUDENTS = [f"01123{n:05}" for n in range(40)]
 _PAGES = ("/student/home", "/student/bill", "/student/course-history", "/auth/me")
@@ -84,6 +84,25 @@ async def test_a_login_that_opens_another_account_is_refused(ucam, anon):
     r = await anon.post("/auth/login", json={"student_id": OTHER, "password": "pw"})
     assert r.status_code == 502
     assert not session_store._sessions
+
+
+@pytest.mark.parametrize("typed, status", [
+    (ROLL.lstrip("0"), 200),  # the same number
+    (OTHER.lstrip("0"), 502), ("112233", 502)])
+async def test_ids_of_another_length_are_compared_too(ucam, anon, typed, status):
+    r = await anon.post("/auth/login", json={"student_id": typed, "password": "pw"})
+    assert r.status_code == status
+    assert len(session_store._sessions) == (status == 200)
+
+
+@pytest.mark.parametrize("shown", ["", f"{OTHER} (CSE)", "-"])
+async def test_a_home_page_that_does_not_say_whose_it_is_is_not_shown(api, ucam, shown):
+    await api.get("/student/home")
+    page = ucam._home().replace(
+        f'Label1">{ROLL}<', f'Label1">{shown}<').replace("Test Student", "Somebody")
+    ucam.bodies[HOME] = page
+    r = await api.get("/student/home")
+    assert r.status_code == 502 and "Somebody" not in r.text
 
 
 async def test_another_students_home_page_is_never_shown(api, ucam):

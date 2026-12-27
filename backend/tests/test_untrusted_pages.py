@@ -6,10 +6,11 @@ import time
 
 import pytest
 
-from app.ucam.endpoints import academic_calendar, faculty, home, marks, notices_uiu
+from app.ucam.endpoints import academic_calendar, bill, faculty, home, marks, notices_uiu
 from app.ucam.endpoints.exam_routine import parse_exam_routine
-from app.ucam.html import room, web_url
-from app.ucam.login import _extract_roll, _find_update_panel, _parse_async_redirect
+from app.ucam.endpoints.home import extract_roll
+from app.ucam.html import UnreadablePage, room, web_url
+from app.ucam.login import _find_update_panel, _parse_async_redirect
 from app.ucam.navigator import _LINK_RE
 
 BASE = "https://www.uiu.ac.bd/notice/"
@@ -32,11 +33,35 @@ def test_web_url(href, expected):
     assert web_url(BASE, href) == expected
 
 
-def test_deeply_nested_notices_are_read_quickly():
-    html = '<div class="notice"><div class="title"><a href="/notice/x/">T</a></div>' * 2000
-    started = time.perf_counter()
+def test_notices_that_forget_a_closing_tag_are_read():
+    html = '<div class="notice"><div class="title"><a href="/notice/x/">T</a></div>' * 40
     assert notices_uiu.parse_notices(html, page=1).notices
-    assert time.perf_counter() - started < 1
+
+
+_BILL = f'<table id="{home.MAIN}gvStudentBillView">'
+
+
+@pytest.mark.parametrize("html", [
+    _BILL + "<tr><td>x<table>" * 800,
+    _BILL + "<tr><td>x<table>" * 9000,
+    "<div>" * 100_000,
+    "<div></x>" * 100_000,
+    "<b>" * 25_000,
+    "<p>x" * 40_000,
+])
+def test_a_page_built_to_hang_the_server_is_refused_quickly(html):
+    started = time.perf_counter()
+    for parse in (home.parse_home, bill.parse_bill):
+        with pytest.raises(UnreadablePage):
+            parse(html)
+    assert time.perf_counter() - started < 1.5
+
+
+def test_the_worst_page_that_is_still_read_is_read_quickly():
+    chain = "<tr><td>x<table>" * 23 + "</table></td></tr>" * 23
+    started = time.perf_counter()
+    bill.parse_bill(_BILL + chain * 400)
+    assert time.perf_counter() - started < 1.5
 
 
 def test_notices_with_unusable_links_are_dropped():
@@ -78,9 +103,9 @@ def test_exam_routine_url_entities_are_decoded():
     (home._parse_terms, " ", "x("),
     (_find_update_panel, "PageRequestManager._initialize(", ""),
     (_find_update_panel, "PageRequestManager._initialize([", ""),
-    (_extract_roll, 'id="ctl00_MainContainer_Label1"', ""),
-    (_extract_roll, "lbtnUserName", ""),
-    (_extract_roll, "var roll = ", ""),
+    (extract_roll, 'id="ctl00_MainContainer_Label1"', ""),
+    (extract_roll, "lbtnUserName", ""),
+    (extract_roll, "var roll = ", ""),
     (_parse_async_redirect, "pageRedirect||", ""),
     (_LINK_RE.findall, 'href=".aspx?mmi=', ""),
     (academic_calendar.parse_calendars, "<table>", ""),

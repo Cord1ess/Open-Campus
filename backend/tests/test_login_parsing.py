@@ -6,9 +6,9 @@ from __future__ import annotations
 import pytest
 from selectolax.parser import HTMLParser
 
+from app.ucam.endpoints.home import extract_roll
 from app.ucam.html import hidden_fields
 from app.ucam.login import (
-    _extract_roll,
     _find_scriptmanager_field,
     _find_update_panel,
     _parse_async_redirect,
@@ -80,8 +80,8 @@ def test_parse_async_redirect_none_when_absent():
     "<script>var roll = '0112330000';</script>",
     "<script>f({roll: '0112330000'})</script>",
 ])
-def test_extract_roll(html):
-    assert _extract_roll(html) == "0112330000"
+def testextract_roll(html):
+    assert extract_roll(html) == "0112330000"
 
 
 @pytest.mark.parametrize("html", [
@@ -89,5 +89,5 @@ def test_extract_roll(html):
     # A number that isn't labelled as this student's roll proves nothing.
     "<span>Advisor's student: 0112330000 - Fall 2025</span>",
 ])
-def test_extract_roll_refuses_to_guess(html):
-    assert _extract_roll(html) is None
+def testextract_roll_refuses_to_guess(html):
+    assert extract_roll(html) is None
