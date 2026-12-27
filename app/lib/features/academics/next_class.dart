@@ -1,22 +1,24 @@
 import '../../core/domain/clock.dart';
+import '../../shared/dates.dart';
 import '../dashboard/home_model.dart';
+import 'class_days.dart';
 import 'routine_schedule.dart';
 
 /// "Section A".
 String? sessionSection(ClassSession s) =>
     s.section == null ? null : 'Section ${s.section}';
 
-/// "Section A · Room 328", as far as it is known.
-String sessionPlace(ClassSession s) => [
+/// "Section A · Room 328", as far as it is known. An [online] class has no room.
+String sessionPlace(ClassSession s, {bool online = false}) => [
       if (sessionSection(s) case final section?) section,
-      if (s.room != null) 'Room ${s.room}',
+      if (online) 'Online' else if (s.room != null) 'Room ${s.room}',
     ].join(' · ');
 
-/// The classes on [day] ("Monday"), earliest first; those without a readable
-/// time come last.
-List<ClassSession> sessionsOn(List<ClassSession> routine, String day) {
+/// The classes of a weekday ([weekIndex]), earliest first; those without a
+/// readable time come last.
+List<ClassSession> sessionsOn(List<ClassSession> routine, int day) {
   int start(ClassSession s) => clockMinutes(s.start) ?? 24 * 60;
-  return routine.where((s) => s.day == day).toList()
+  return routine.where((s) => weekIndexOf(s.day) == day).toList()
     ..sort((a, b) => start(a).compareTo(start(b)));
 }
 
@@ -31,17 +33,17 @@ class ClassNow {
   final DateTime target;
   const ClassNow(this.session, {required this.live, required this.target});
 
-  /// There are no classes on a day [off].
-  static ClassNow? of(List<ClassSession> routine, DateTime now, {DayOff? off}) {
-    final today = !(off?.call(now) ?? false);
+  /// [days] tells when classes are held; without it, every week is alike.
+  static ClassNow? of(List<ClassSession> routine, DateTime now,
+      {ClassDays? days}) {
     for (final s in routine) {
-      if (!today || !isOngoing(s, now)) continue;
+      if (!isOngoing(s, now, days: days)) continue;
       final (hour, minute) = parseClock(s.end)!; // or it wouldn't be ongoing
       return ClassNow(s,
           live: true,
           target: DateTime(now.year, now.month, now.day, hour, minute));
     }
-    final next = nextClass(routine, now, off: off);
+    final next = nextClass(routine, now, days: days);
     return next == null
         ? null
         : ClassNow(next.session, live: false, target: next.start);

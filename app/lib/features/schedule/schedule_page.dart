@@ -6,8 +6,8 @@ import '../../shared/widgets.dart';
 import '../academics/calendar_model.dart';
 import '../academics/ics_export.dart';
 import '../academics/routine_schedule.dart';
-import '../courses/term_courses.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../dashboard/home_model.dart';
 import '../dashboard/resource_view.dart';
 import '../faculty/faculty_page.dart';
 import '../profile/profile_button.dart';
@@ -49,6 +49,21 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
     ));
   }
 
+  void _exportClasses(List<ClassSession> routine) {
+    final days = ref.read(classDaysProvider);
+    if (nextClass(routine, DateTime.now(), days: days) == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('There are no more classes this trimester.')));
+      return;
+    }
+    _export(() => exportRawIcs(
+        routineIcs(routine,
+            calendarName: 'UIU classes',
+            days: days,
+            until: ref.read(classCalendarProvider)?.end),
+        calendarName: 'class-routine'));
+  }
+
   @override
   Widget build(BuildContext context) {
     final view = ref.watch(scheduleViewProvider);
@@ -78,14 +93,7 @@ class _SchedulePageState extends ConsumerState<SchedulePage> {
           IconButton(
             icon: const Icon(AppIcons.download),
             tooltip: 'Save classes for a calendar app',
-            onPressed: () => _export(() => exportRawIcs(
-                routineIcs(routine,
-                    calendarName: 'UIU classes',
-                    until: ref
-                        .read(
-                            termCalendarProvider(ref.read(currentTermProvider)))
-                        ?.end),
-                calendarName: 'class-routine')),
+            onPressed: () => _exportClasses(routine),
           ),
         if (dates != null)
           IconButton(

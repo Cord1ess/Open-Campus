@@ -20,7 +20,8 @@ class NextClassCard extends ConsumerWidget {
       switch (daysBetween(now, start)) {
         0 => 'Next class',
         1 => 'Tomorrow',
-        _ => weekdayName(start),
+        < 7 => weekdayName(start),
+        _ => '${weekdayName(start)}, ${start.day} ${monthShort(start)}',
       };
 
   @override
@@ -30,10 +31,10 @@ class NextClassCard extends ConsumerWidget {
     final text = context.text;
     final home = ref.watch(homeProvider).dataOrNull;
     final now = ref.watch(minuteProvider);
+    final days = ref.watch(classDaysProvider);
     final lead = home == null
         ? null
-        : ClassNow.of(ref.watch(routineProvider), now,
-            off: ref.watch(currentCalendarProvider)?.isDayOff);
+        : ClassNow.of(ref.watch(routineProvider), now, days: days);
     final term = home?.currentTerm;
 
     final Widget content;
@@ -80,7 +81,8 @@ class NextClassCard extends ConsumerWidget {
             color: ink,
             titleStyle: text.headlineSmall,
             codeStyle: text.bodyMedium,
-            extra: sessionPlace(session),
+            extra: sessionPlace(session,
+                online: days?.online(lead.target) ?? false),
           ),
           const SizedBox(height: Spacing.md),
           Text(

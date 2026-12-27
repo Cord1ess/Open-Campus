@@ -11,8 +11,8 @@ import '../common/course_colors.dart';
 import '../common/course_names.dart';
 import '../courses/course_page.dart';
 import '../dashboard/dashboard_controller.dart';
+import '../dashboard/home_model.dart';
 import '../schedule/schedule_state.dart';
-import '../sections/section_catalog_model.dart';
 
 /// The days of this week, and the classes of the chosen one: today, until the
 /// student picks another.
@@ -32,14 +32,21 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
     final routine = ref.watch(routineProvider);
     final today = ref.watch(todayProvider);
     final day = _picked ?? weekIndex(today);
-    final sessions = sessionsOn(routine, kWeekDays[day]);
     final saturday =
         DateTime(today.year, today.month, today.day - weekIndex(today));
 
     final date = DateTime(saturday.year, saturday.month, saturday.day + day);
-    final calendar = ref.watch(currentCalendarProvider);
-    final note = calendar?.noteOn(date);
-    final off = calendar?.isDayOff(date) ?? false;
+    final note = ref.watch(dayNoteProvider(date));
+    final days = ref.watch(classDaysProvider);
+    // The weekday whose classes are held on a date, null if none are.
+    int? held(DateTime date) => days == null ? weekIndex(date) : days.on(date);
+    List<ClassSession> classesOn(DateTime date) => switch (held(date)) {
+          null => const [],
+          final d => sessionsOn(routine, d)
+        };
+    final sessions = classesOn(date);
+    final off = held(date) == null;
+    final online = days?.online(date) ?? false;
 
     final classes = RowGroup(
       children: [
@@ -47,7 +54,17 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
           ListRow(
             leading: DateTile(note),
             title: note.title,
-            subtitle: off && sessions.isNotEmpty ? 'No classes' : null,
+            subtitle: off && sessionsOn(routine, day).isNotEmpty
+                ? 'No classes'
+                : null,
+          )
+        else if (off)
+          ListRow(
+            icon: AppIcons.freeDay,
+            title: days!.over(date)
+                ? 'No more classes this trimester'
+                : 'Classes start on ${weekdayName(days.begin!)}, '
+                    '${days.begin!.day} ${monthShort(days.begin!)}',
           ),
         if (sessions.isEmpty && !off)
           const ListRow(icon: AppIcons.freeDay, title: 'No classes this day'),
@@ -63,16 +80,18 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
                   Text(clockLabel(start),
                       style: context.text.titleSmall
                           ?.copyWith(fontFeatures: tabularFigures)),
-                if (!off &&
-                    ref.watch(
-                        minuteProvider.select((now) => isOngoing(s, now))))
+                if (day == weekIndex(today) &&
+                    ref.watch(minuteProvider
+                        .select((now) => isOngoing(s, now, days: days))))
                   const StatusBadge('Now', tone: StatusTone.accent)
                 else if (clockMinutes(s.end) case final end?)
                   Text('to ${clockLabel(end)}', style: context.text.bodySmall),
               ],
             ),
             child: CourseName(
-                code: s.courseCode, title: s.title, extra: sessionPlace(s)),
+                code: s.courseCode,
+                title: s.title,
+                extra: sessionPlace(s, online: online)),
           ),
       ],
     );
@@ -90,7 +109,9 @@ class _DayAgendaState extends ConsumerState<DayAgenda> {
                       DateTime(saturday.year, saturday.month, saturday.day + d),
                   today: d == weekIndex(today),
                   selected: d == day,
-                  busy: sessionsOn(routine, kWeekDays[d]).isNotEmpty,
+                  busy: classesOn(DateTime(
+                          saturday.year, saturday.month, saturday.day + d))
+                      .isNotEmpty,
                   corners: groupCorners(col: d, cols: 7),
                   onTap: () => setState(() => _picked = d),
                 ),

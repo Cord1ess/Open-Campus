@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/academics/calendar_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
@@ -39,6 +40,8 @@ void main() {
     await pumpPage(tester, const HomePage(), steps: 0, overrides: [
       clockProvider.overrideWithValue(() => now),
       homeProvider.overrideWith((ref) => FixedResource(ref, home)),
+      academicCalendarProvider.overrideWith(
+          (ref) => FixedResource(ref, calendarFixture(today: classStart))),
     ]);
     expect(find.text('Starts in 2 min'), findsOneWidget);
 
@@ -94,12 +97,63 @@ void main() {
     expect(find.text('No classes'), findsOneWidget);
   });
 
+  testWidgets('on a day UIU moved classes to, those are shown', (tester) async {
+    final moved = [
+      clockProvider.overrideWithValue(() => DateTime(2026, 12, 31, 10, 30)),
+      homeProvider.overrideWith((ref) => FixedResource(
+          ref,
+          HomeSummary.fromJson({
+            'current_term': {'code': '263', 'name': 'Fall 2026'},
+            'routine': [
+              {
+                'day': 'Saturday',
+                'course_code': 'CSE 1111',
+                'section': 'A',
+                'room': '328',
+                'start': '10:00 AM',
+                'end': '11:20 AM',
+              },
+            ],
+          }))),
+      academicCalendarProvider.overrideWith((ref) => FixedResource(
+          ref,
+          AcademicCalendarData.fromJson({
+            'calendars': [
+              {
+                'term': 'Fall 2026',
+                'program': 'Undergraduate',
+                'events': [
+                  {
+                    'event': 'Regular Saturday Class (online)',
+                    'start_date': '2026-12-31',
+                  },
+                ],
+              },
+            ],
+          }))),
+    ];
+    await pumpPage(tester, const HomePage(),
+        size: const Size(390, 3000), overrides: moved);
+    expect(find.text('In class now'), findsOneWidget);
+    expect(find.text('Now'), findsOneWidget);
+    expect(find.textContaining('Section A · Online'), findsNWidgets(2));
+    expect(find.text('No classes this day'), findsNothing);
+
+    await pumpPage(tester, const HomePage(),
+        size: const Size(1440, 2400), overrides: moved);
+    final week = tester.widget<WeekCalendar>(find.byType(WeekCalendar)).events;
+    expect(week.map((e) => e.day), [0, 5], reason: 'on Saturday and Thursday');
+    expect(week.last.details, ['Section A', 'Online']);
+  });
+
   testWidgets('the chosen day follows midnight until the user picks one',
       (tester) async {
     var now = DateTime(2026, 3, 10, 23, 59, 30);
     await pumpPage(tester, const HomePage(), steps: 0, overrides: [
       clockProvider.overrideWithValue(() => now),
       homeProvider.overrideWith((ref) => FixedResource(ref, home)),
+      academicCalendarProvider.overrideWith(
+          (ref) => FixedResource(ref, calendarFixture(today: classStart))),
     ]);
     expect(find.text('No classes this day'), findsOneWidget);
     expect(find.textContaining('CSE 1111'), findsOneWidget,

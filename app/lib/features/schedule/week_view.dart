@@ -24,24 +24,32 @@ String _titleOf(WidgetRef ref, ClassSession s) =>
     courseTitle(s.courseCode);
 
 /// The student's classes as calendar events: the course, its section, its room.
+/// [moved] has the weekdays that follow another one's timetable this week, and
+/// whether those classes are online.
 List<WeekEvent> classEvents(
-    BuildContext context, WidgetRef ref, List<ClassSession> routine) {
+    BuildContext context, WidgetRef ref, List<ClassSession> routine,
+    {Map<int, ({int like, bool online})> moved = const {}}) {
   return [
     for (final (i, s) in routine.indexed)
       if (s.weekTime case final time?)
-        WeekEvent(
-          id: ('class', i),
-          day: time.day,
-          start: time.start,
-          end: time.end,
-          title: _titleOf(ref, s),
-          details: [
-            if (sessionSection(s) case final section?) section,
-            if (s.room != null) 'Room ${s.room}',
-          ],
-          colors: ref.courseColors(context, s.courseCode),
-          onTap: () => context.push(CoursePage(code: s.courseCode)),
-        ),
+        for (var day = 0; day < 7; day++)
+          if ((moved[day]?.like ?? day) == time.day)
+            WeekEvent(
+              id: ('class', i, day),
+              day: day,
+              start: time.start,
+              end: time.end,
+              title: _titleOf(ref, s),
+              details: [
+                if (sessionSection(s) case final section?) section,
+                if (moved[day]?.online ?? false)
+                  'Online'
+                else if (s.room != null)
+                  'Room ${s.room}',
+              ],
+              colors: ref.courseColors(context, s.courseCode),
+              onTap: () => context.push(CoursePage(code: s.courseCode)),
+            ),
   ];
 }
 
@@ -114,7 +122,9 @@ class ClassWeek extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final now = ref.watch(minuteProvider);
-    final calendar = ref.watch(currentCalendarProvider);
+    final days = ref.watch(classDaysProvider);
+    DateTime date(int d) =>
+        DateTime(now.year, now.month, now.day - weekIndex(now) + d);
     final untimed = {
       for (final s in classes)
         if (s.weekTime == null) _titleOf(ref, s),
@@ -126,13 +136,18 @@ class ClassWeek extends ConsumerWidget {
           now: now,
           dayNotes: {
             for (var d = 0; d < 7; d++)
-              if (calendar?.noteOn(DateTime(
-                      now.year, now.month, now.day - weekIndex(now) + d))
-                  case final note?)
+              if (ref.watch(dayNoteProvider(date(d))) case final note?)
                 d: note.title,
           },
           hourHeight: hourHeight,
-          events: [...classEvents(context, ref, classes), ...others],
+          events: [
+            ...classEvents(context, ref, classes, moved: {
+              for (var d = 0; d < 7; d++)
+                if (days?.movedTo(date(d)) case final like?)
+                  d: (like: like, online: days!.online(date(d))),
+            }),
+            ...others,
+          ],
         ),
         if (untimed.isNotEmpty)
           Padding(

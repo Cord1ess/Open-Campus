@@ -66,3 +66,18 @@ def test_revised_calendar_preferred():
     assert len(cals) == 1
     assert cals[0].revised is True
     assert cals[0].events[0].event == "New plan"
+
+
+def test_a_mistyped_year_is_corrected_by_its_weekday():
+    def events(*rows: tuple[str, str]) -> list[tuple[str, str | None]]:
+        table = "".join(
+            f"<tr><td>{date}</td><td>{day}</td><td>Event</td></tr>"
+            for date, day in rows)
+        html = f"Fall 2026 Trimester Undergraduate Programs<table>{table}</table>"
+        return [(e.date_text, e.start_date) for e in parse_calendars(html)[0].events]
+
+    term = [("Oct 27, 2026", "Tue"), ("Feb 4, 2027", "Thu")]
+    # UIU's own typo: Christmas 2026 is the Friday, and it is in the trimester.
+    assert events(*term, ("Dec 25, 2027", "Fri"))[-1] == ("Dec 25, 2026", "2026-12-25")
+    for kept in (("Jan 24, 2027", "Sun"), ("Dec 25, 2027", "Mon"), ("Mar 6, 2027", "Fri")):
+        assert events(*term, kept)[-1][0] == kept[0]

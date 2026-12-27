@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:open_campus/features/finance/bill_model.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/academics/calendar_model.dart';
+import 'package:open_campus/features/academics/class_days.dart';
 
 /// Model deserialization tests. These lock in the crash-guards added during the
 /// audit: malformed list elements are skipped (not thrown on), comma-formatted
@@ -322,14 +323,15 @@ void main() {
           {'event': 'Mid-term exam', 'start_date': '2026-03-25'},
         ],
       });
+      final days = ClassDays(c);
       expect([
         for (final d in [19, 20, 22, 23, 25])
-          c.isDayOff(DateTime(2026, 3, d, 10)),
+          days.on(DateTime(2026, 3, d, 10)) != null,
       ], [
-        false,
-        true,
         true,
         false,
+        false,
+        true,
         false
       ]);
       expect(c.noteOn(DateTime(2026, 3, 25))!.title, 'Mid-term exam');

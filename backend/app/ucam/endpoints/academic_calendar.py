@@ -75,6 +75,31 @@ def _parse_dates(text: str) -> tuple[str | None, str | None]:
     return start.isoformat(), (end or start).isoformat()
 
 
+_WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+
+
+def _right_years(events: list[CalendarEvent]) -> None:
+    """Correct a year that UIU mistyped. The weekday beside the date gives it away:
+    "Dec 25, 2027 | Fri" in the trimester of fall 2026 is in 2026. Only changed when
+    the weekday fits the neighbouring year and the day then lies among the others."""
+    def fits(day: date, event: CalendarEvent) -> bool:
+        return event.day.strip()[:3].lower() == _WEEKDAYS[day.weekday()]
+
+    dated = [(e, date.fromisoformat(e.start_date)) for e in events if e.start_date]
+    sure = [start for e, start in dated if fits(start, e)]
+    for event, start in dated:
+        if not sure or fits(start, event) or event.end_date != event.start_date:
+            continue
+        for year in (start.year - 1, start.year + 1):
+            try:
+                other = start.replace(year=year)
+            except ValueError:  # Feb 29
+                continue
+            if fits(other, event) and min(sure) <= other <= max(sure):
+                event.date_text = event.date_text.replace(str(start.year), str(year))
+                event.start_date = event.end_date = other.isoformat()
+
+
 def _title_for_table(html: str, table_start: int) -> str | None:
     """The calendar's title, from the text just before the table."""
     window = html[max(0, table_start - 900):table_start]
@@ -125,6 +150,7 @@ def parse_calendars(html: str) -> list[AcademicCalendar]:
                 start_date=start_iso, end_date=end_iso,
             ))
 
+        _right_years(events)
         if events:
             calendars.append(AcademicCalendar(
                 title=raw_title, term=term, program=program,

@@ -2,6 +2,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/session_state.dart';
 import '../academics/calendar_model.dart';
+import '../academics/class_days.dart';
 import '../academics/marks_model.dart';
 import '../common/course_colors.dart';
 import '../common/course_names.dart';
@@ -46,6 +47,27 @@ final termCalendarProvider = Provider.autoDispose
         .watch(academicCalendarProvider)
         .dataOrNull
         ?.calendarOf(term, programme: ref.watch(_programmeProvider)));
+
+/// The calendar that the student's classes follow: of the trimester they are in,
+/// as another one's dates would hide them. Null when UIU has none for it.
+final classCalendarProvider = Provider.autoDispose<AcademicCalendar?>((ref) {
+  final term = ref.watch(currentTermProvider);
+  return ref
+      .watch(term > 0 ? termCalendarProvider(term) : currentCalendarProvider);
+});
+
+/// When classes are held, by [classCalendarProvider].
+final classDaysProvider = Provider.autoDispose<ClassDays?>((ref) {
+  final calendar = ref.watch(classCalendarProvider);
+  return calendar == null ? null : ClassDays(calendar);
+});
+
+/// What a day is as a whole ([AcademicCalendar.noteOn]), also after the
+/// trimester's own calendar has ended.
+final dayNoteProvider = Provider.autoDispose.family<CalendarEvent?, DateTime>(
+    (ref, day) =>
+        ref.watch(classCalendarProvider)?.noteOn(day) ??
+        ref.watch(currentCalendarProvider)?.noteOn(day));
 
 /// Each class in the room listed for its hour, or in the only room of its course.
 List<ClassSession> withRooms(

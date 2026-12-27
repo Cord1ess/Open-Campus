@@ -37,14 +37,6 @@ class CalendarEvent {
     return !d.isBefore(date) && !d.isAfter(endDate ?? date);
   }
 
-  static final _aboutClasses = RegExp(
-      r'\b(class(es)?|resumes?|before|after|last|begins?|starts?|ends?)\b',
-      caseSensitive: false);
-
-  /// Whether there are no classes: a holiday, but not "Classes resume after Eid".
-  bool get isDayOff =>
-      type == CalendarEventType.holiday && !_aboutClasses.hasMatch(title);
-
   /// Integer id for the notification system, which keeps it across app updates.
   int get notificationId => stableNotificationId(id);
 
@@ -120,7 +112,7 @@ CalendarEventType _inferType(String text) {
   if (t.contains('registration') ||
       t.contains('advising') ||
       t.contains('add/drop') ||
-      _hasWord(t, 'withdraw')) {
+      t.contains('withdraw')) {
     return CalendarEventType.registration;
   }
   if (t.contains('payment') ||
@@ -202,11 +194,13 @@ class AcademicCalendar {
     return null;
   }
 
-  /// The holiday or exams [day] falls into.
+  /// What [day] is for a student as a whole: a holiday, exams, or a day that
+  /// UIU says something about the classes of.
   CalendarEvent? noteOn(DateTime day) => events
       .where((e) =>
           (e.type == CalendarEventType.holiday ||
-              e.type == CalendarEventType.exam) &&
+              e.type == CalendarEventType.exam ||
+              e.type == CalendarEventType.classDay) &&
           e.covers(day))
       .firstOrNull;
 
@@ -230,8 +224,6 @@ class AcademicCalendar {
         ? null
         : (from: from, until: until, deadline: deadline);
   }
-
-  bool isDayOff(DateTime day) => events.any((e) => e.isDayOff && e.covers(day));
 
   /// The last day it says something about.
   DateTime? get end => events.isEmpty

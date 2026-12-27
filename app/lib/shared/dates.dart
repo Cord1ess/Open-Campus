@@ -30,6 +30,13 @@ String weekdayName(DateTime d) => _weekdays[d.weekday - 1];
 /// Days from Saturday, on which UIU's week starts: 0 to 6.
 int weekIndex(DateTime d) => (d.weekday + 1) % 7;
 
+/// [weekIndex] of a day by its name; null if it isn't one.
+int? weekIndexOf(String day) {
+  final i = _weekdays
+      .indexWhere((name) => name.toLowerCase() == day.trim().toLowerCase());
+  return i < 0 ? null : (i + 2) % 7;
+}
+
 /// "Monday" to "Mon".
 String shortDay(String day) => day.length > 3 ? day.substring(0, 3) : day;
 
