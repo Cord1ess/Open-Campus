@@ -106,10 +106,11 @@ too high, a visitor could pretend to be someone else. So don't guess it:
 ## Tests
 
 ```bash
+.venv/Scripts/python -m mypy app
 .venv/Scripts/python -m pytest
 ```
 
-They run offline, against a made-up portal with made-up students.
+The tests run offline, against a made-up portal with made-up students.
 
 ## Dependencies
 

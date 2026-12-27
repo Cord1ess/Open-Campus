@@ -45,7 +45,7 @@ async def academic_calendar():
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
             detail="Couldn't load the academic calendar right now.",
-        )
+        ) from None
 
 
 @router.get("/notices/uiu", response_model=UiuNoticesResponse)
@@ -55,4 +55,4 @@ async def uiu_notices(page: Annotated[int, Query(ge=1, le=_MAX_NOTICE_PAGE)] = 1
             f"notices page {page}", lambda: _fetch_notices(page))
     except FetchFailed:
         raise HTTPException(
-            status.HTTP_502_BAD_GATEWAY, detail="Couldn't load notices right now.")
+            status.HTTP_502_BAD_GATEWAY, detail="Couldn't load notices right now.") from None

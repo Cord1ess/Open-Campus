@@ -210,7 +210,7 @@ More about the app is in [app/README.md](app/README.md).
 ## Tests
 
 ```bash
-cd backend && python -m pytest
+cd backend && python -m mypy app && python -m pytest
 cd app && flutter analyze && flutter test
 ```
 

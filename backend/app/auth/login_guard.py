@@ -99,7 +99,7 @@ async def _slot(address: str):
         try:
             await asyncio.wait_for(_slots.acquire(), _MAX_WAIT_SECONDS)
         except TimeoutError:
-            raise _busy()
+            raise _busy() from None
         try:
             yield
         finally:

@@ -66,7 +66,7 @@ def _load_catalog() -> _Snapshot:
         raise HTTPException(
             status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Section catalog is misconfigured.",
-        )
+        ) from None
     _snapshot = _Snapshot.of(catalog, mtime)
     return _snapshot
 

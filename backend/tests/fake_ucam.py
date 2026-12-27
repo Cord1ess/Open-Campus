@@ -138,7 +138,7 @@ class FakeUcam:
             slot("Sunday", "08:30", 79, "Class", "CSE 2217 (A) (Room: 524)"),
             slot("Saturday", "09:51", 50, "Office", "OBE Meeting (Room: 919 B)")]}
         self.balance = "-25"
-        self.rejected_tokens: set[str] = set()  # UCAM answers with the login page
+        self.rejected_tokens: set[str] = set()
         self.redirects: dict[str, str] = {}  # path -> Location
         self.photo_paths = {PHOTO}
         self.photo = b"\xff\xd8\xff photo"

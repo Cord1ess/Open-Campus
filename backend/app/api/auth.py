@@ -63,7 +63,7 @@ async def login(body: LoginRequest, request: Request) -> LoginResponse:
         async with login_attempt(student_id, client_ip(request)):
             session = await ucam_login.login(student_id, body.password)
     except UcamLoginError:
-        raise _invalid()
+        raise _invalid() from None
     # Before there is a token: if this fails nobody could ever log the session out.
     try:
         summary = await home.get_home(session) if body.preload else None

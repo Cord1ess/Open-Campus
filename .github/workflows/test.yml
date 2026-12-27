@@ -1,6 +1,6 @@
 name: Tests
 
-# Runs the backend (pytest) and app (flutter analyze + test) suites on every push
+# Runs the backend (mypy + pytest) and app (flutter analyze + test) suites on every push
 # and PR. The web-deploy workflow waits for this to pass before publishing.
 #
 # Actions are pinned to commits (a tag can be moved to different code) and Flutter
@@ -32,6 +32,9 @@ jobs:
       - name: Install deps
         working-directory: backend
         run: pip install --require-hashes -r requirements-dev.txt
+      - name: mypy
+        working-directory: backend
+        run: python -m mypy app
       - name: pytest
         working-directory: backend
         run: python -m pytest -q

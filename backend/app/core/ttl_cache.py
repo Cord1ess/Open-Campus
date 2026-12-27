@@ -14,7 +14,7 @@ import time
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Hashable
 from dataclasses import dataclass
-from typing import Generic, TypeVar
+from typing import Generic, TypeVar, cast
 
 log = logging.getLogger("open_campus.cache")
 
@@ -62,7 +62,7 @@ class TtlCache(Generic[T]):
                 await asyncio.shield(entry.refresh)
         if entry.fetched_at is None:
             raise FetchFailed(f"{key}: {entry.error}")
-        return entry.value
+        return cast(T, entry.value)
 
     async def _refresh(
         self, key: Hashable, entry: _Entry[T], fetch: Callable[[], Awaitable[T]]

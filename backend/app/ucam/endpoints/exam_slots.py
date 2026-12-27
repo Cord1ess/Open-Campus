@@ -96,16 +96,16 @@ async def fetch_exam_slots(session: UcamSession) -> ExamSlotsResponse:
 
 
 async def _sheet(link: ExamRoutineLink) -> ExamSheet:
-    named = {"label": link.label, "url": link.url}
+    unread = ExamSheet(label=link.label, url=link.url)
     published = _PUBLISHED_RE.match(urlparse(link.url).path)
     if published is None:
-        return ExamSheet(**named)
+        return unread
     key = published[1]
     try:
         sheet = await _sheets.get(key, lambda: _read(key))
     except FetchFailed:
-        return ExamSheet(**named)
-    return sheet.model_copy(update=named)
+        return unread
+    return sheet.model_copy(update={"label": link.label, "url": link.url})
 
 
 async def _read(key: str) -> ExamSheet:

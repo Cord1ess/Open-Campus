@@ -11,6 +11,7 @@ import time
 from datetime import datetime, timedelta
 
 from pydantic import BaseModel, Field
+
 from app.schemas.student import FacultyList, FacultyMember, FacultySlot, FacultyWeek
 from app.ucam.html import clean, parse, room, text_by_id
 from app.ucam.navigator import fetch_page, page_url
@@ -119,7 +120,7 @@ def parse_teachers(rows: object) -> list[FacultyMember]:
         # "Dr. Some Name (DrSN)"
         name, _, initials = text.removesuffix(")").rpartition("(")
         if not (text.endswith(")") and clean(name)):
-            name, initials = text, None
+            name, initials = text, ""
         teachers.append(
             FacultyMember(id=row.id, name=name.strip(), initials=clean(initials)))
     return sorted(teachers, key=lambda teacher: teacher.name.casefold())
@@ -136,9 +137,9 @@ def parse_week(rows: object) -> FacultyWeek:
 
 def _slot(row: _SlotRow) -> FacultySlot:
     # "CSE 2217 (A) (Room: 524)"; the note before the room is optional.
-    note, _, _ = (row.details or "").partition("(Room:")
-    place = room((row.details or "")[len(note):])
-    note = clean(note)
+    details = row.details or ""
+    before = details.partition("(Room:")[0]
+    note, place = clean(before), room(details[len(before):])
     if repeated := _ROOM_NOTE_RE.fullmatch(note or ""):
         note, place = None, place or clean(repeated[1])
     kind = _KIND.get(row.kind or "", "other")

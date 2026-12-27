@@ -51,9 +51,8 @@ _CLOCK_RE = re.compile(r"(\d{1,2}:\d{2})(?::\d{2})?\s*([AP]M)?", re.IGNORECASE)
 async def fetch_overview(session: UcamSession) -> MarksOverview:
     """The trimesters that have marks, and the courses of the first one shown."""
     async with session.marks.lock:
-        tree = await _open(session)
+        tree, shown = await _open(session)
         state = session.marks
-        shown = state.form.get(_TRIMESTER, "")
         return MarksOverview(
             trimesters=options(select_options(tree, _TRIMESTER)),
             selected=shown if shown in state.courses else None,
@@ -132,14 +131,14 @@ async def _current_courses(session: UcamSession) -> list[tuple[str, str]]:
 # --- what can be chosen -----------------------------------------------------
 
 
-async def _open(session: UcamSession) -> HTMLParser:
-    """Start afresh and note what this student can choose."""
+async def _open(session: UcamSession) -> tuple[HTMLParser, str]:
+    """Start afresh and note what this student can choose. Returns the page and the
+    trimester it shows."""
     tree = parse(await fetch_page(session, _PATH, landmark="ddlAcaCalBatch"))
     if tree.css_first(f'select[name="{_TRIMESTER}"]') is None:
         raise UcamError("the marks page came without its trimester list")
     session.marks.trimesters = {value for value, _ in select_options(tree, _TRIMESTER)}
-    _remember(session, tree)
-    return tree
+    return tree, _remember(session, tree)
 
 
 def _remember(session: UcamSession, tree: HTMLParser) -> str:
@@ -173,6 +172,7 @@ async def _courses(session: UcamSession, trimester: str) -> list[tuple[str, str]
 async def _select(session: UcamSession, trimester: str) -> list[tuple[str, str]]:
     state = session.marks
     if trimester not in state.courses:
+        assert state.form is not None  # _courses() has opened the page
         url = await page_url(session, _PATH)
         tree = await postback(
             session, url, state.form, control=_TRIMESTER, value=trimester)
@@ -304,10 +304,11 @@ def _schedule(answer: object) -> list[ClassTime]:
 
 def _course_times(course: str, answer: object) -> CourseTimes:
     info = answer.get("TeacherInfo") if isinstance(answer, dict) else None
-    name = clean(str(info.get("TeacherName") or "")) if isinstance(info, dict) else None
+    teacher = info if isinstance(info, dict) else {}
+    name = clean(str(teacher.get("TeacherName") or ""))
     return CourseTimes(
         course=course, schedule=_schedule(answer),
-        teacher=name, initials=clean(str(info.get("TeacherCode") or "")) if name else None)
+        teacher=name, initials=clean(str(teacher.get("TeacherCode") or "")) if name else None)
 
 
 def parse_details(overview: object, attendance: object, schedule: object) -> CourseDetails:

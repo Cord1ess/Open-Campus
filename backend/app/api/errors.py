@@ -46,7 +46,7 @@ async def _invalid_request(request: Request, exc: RequestValidationError) -> JSO
 
 
 def register(app: FastAPI) -> None:
-    app.add_exception_handler(UcamSessionExpired, _session_expired)
-    app.add_exception_handler(UcamUnknownOption, _unknown_option)
-    app.add_exception_handler(UcamError, _portal_error)
-    app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.exception_handler(UcamSessionExpired)(_session_expired)
+    app.exception_handler(UcamUnknownOption)(_unknown_option)
+    app.exception_handler(UcamError)(_portal_error)
+    app.exception_handler(RequestValidationError)(_invalid_request)
