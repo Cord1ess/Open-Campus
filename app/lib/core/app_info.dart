@@ -2,7 +2,7 @@
 /// pubspec.yaml on each release.
 class AppInfo {
   static const name = 'Open Campus';
-  static const version = '2.0.0';
+  static const version = '2.5.0';
 
   /// Public source / releases. Update-checking and "what's new" point here.
   static const repoUrl = 'https://github.com/Cord1ess/Open-Campus';

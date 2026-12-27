@@ -8,11 +8,11 @@
 Classes, marks, fees and GPA for UIU students, on your phone and on the web.
 
 [**Open the app**](https://cord1ess.github.io/Open-Campus/) &nbsp;·&nbsp;
-[What's new in 2.0](#whats-new-in-20) &nbsp;·&nbsp;
+[What's new in 2.5](#whats-new-in-25) &nbsp;·&nbsp;
 [Privacy](#privacy) &nbsp;·&nbsp;
 [Report a problem](https://github.com/Cord1ess/Open-Campus/issues)
 
-[![Version 2.0](https://img.shields.io/badge/version-2.0-F57F20)](#whats-new-in-20)
+[![Version 2.5](https://img.shields.io/badge/version-2.5-F57F20)](#whats-new-in-25)
 [![Tests](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml/badge.svg)](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 
@@ -62,7 +62,20 @@ In your browser's menu, "Add to Home screen" or "Install" makes it open like an 
 
 If the server had to restart, the first sign-in can take a minute or two.
 
-## What's new in 2.0
+## What's new in 2.5
+
+- **Next trimester on one page:** the courses on offer with their cost, exam clashes and missing
+  prerequisites. Exam times come from UIU's published routines.
+- **A GPA planner that looks ahead:** where your CGPA is heading, what retakes add and cost, and
+  up to three plans side by side.
+- **What shaped your CGPA:** what each course, subject, trimester and retake did to it.
+- **Degree map:** what is done, what is open next and what waits, for all three CSE curricula.
+- **The cost until graduation** at your own price, pace and waiver.
+- **New welcome and sign-in screens** for phones and computers.
+
+<details>
+<summary><b>What was new in 2.0</b></summary>
+<br>
 
 - **New design** with five sections, made for phones and computers alike, in light, dark and black.
 - **A real calendar** with course names, sections and rooms. The final-year project is on it too.
@@ -74,6 +87,8 @@ If the server had to restart, the first sign-in can take a minute or two.
 - **Safer:** the app can't save your UCAM password any more. In a browser, your data goes when you
   close the tab or leave it alone for 15 minutes. Nothing of one student is left for the next on a
   shared device.
+
+</details>
 
 ## Privacy
 
