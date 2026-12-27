@@ -7,7 +7,7 @@ import 'package:open_campus/features/academics/marks_model.dart';
 import 'package:open_campus/features/courses/course_page.dart';
 import 'package:open_campus/features/courses/course_standing.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
-import 'package:open_campus/features/plan/curriculum.dart';
+import 'package:open_campus/features/plan/curricula/cse.dart';
 import 'package:open_campus/features/plan/degree_map.dart';
 import 'package:open_campus/features/plan/gpa_state.dart';
 import 'package:open_campus/features/plan/scholarship.dart';
@@ -245,7 +245,7 @@ void main() {
 
   test('the courses that wait, those right after it first', () {
     final transcript = Transcript(longHistory);
-    final map = DegreeMap.of(Curriculum.withCredits(138)!, transcript);
+    final map = DegreeMap.of(cseCurricula[1], transcript);
     List<String> waiting(String code) => [
           for (final c
               in waitingFor(map, transcript, normalizeCourseCode(code)))

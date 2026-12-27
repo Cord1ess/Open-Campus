@@ -11,38 +11,32 @@ import 'curriculum.dart';
 import 'degree_map.dart';
 import 'gpa_state.dart';
 import 'next_term.dart';
-import 'prerequisites.dart';
+import 'programmes.dart';
 import 'transcript.dart';
 
-/// The curriculum the student chose, by its credits. Null until they do.
-final chosenCurriculumProvider = StateProvider<int?>((ref) {
+/// The curriculum the student chose. Null until they do.
+final chosenCurriculumProvider = StateProvider<Curriculum?>((ref) {
   ref.watch(sessionEpochProvider);
   return null;
 });
 
-/// How the app came to a curriculum.
-enum CurriculumSource { chosen, ucam, admission }
+/// The student's programme. Null if the app doesn't have its courses.
+final programmeProvider = Provider<Programme?>((ref) => Programme.of(
+    ref.watch(courseHistoryProvider.select((s) => s.dataOrNull?.program))));
 
-/// Null for other programmes than CSE.
+/// Null if the app doesn't have the student's curriculum.
 final curriculumProvider =
     Provider<({Curriculum curriculum, CurriculumSource source})?>((ref) {
-  final history = ref.watch(courseHistoryProvider).dataOrNull;
-  if (history == null || !hasPrerequisites(history)) return null;
-  final chosen =
-      Curriculum.withCredits(ref.watch(chosenCurriculumProvider)?.toDouble());
-  if (chosen != null) {
-    return (curriculum: chosen, source: CurriculumSource.chosen);
-  }
-  final known = Curriculum.withCredits(history.degreeRequirement);
-  if (known != null) return (curriculum: known, source: CurriculumSource.ucam);
-  final roll = ref.watch(homeProvider.select((s) => s.dataOrNull?.roll));
-  return (
-    curriculum: Curriculum.admittedIn(admissionTerm(roll)),
-    source: CurriculumSource.admission,
-  );
+  return ref.watch(programmeProvider)?.curriculumOf(
+        chosen: ref.watch(chosenCurriculumProvider),
+        credits: ref.watch(courseHistoryProvider
+            .select((s) => s.dataOrNull?.degreeRequirement)),
+        admission: admissionTerm(
+            ref.watch(homeProvider.select((s) => s.dataOrNull?.roll))),
+      );
 });
 
-/// Null for other programmes than CSE.
+/// Null if the app doesn't have the student's curriculum.
 final degreeMapProvider = Provider<DegreeMap?>((ref) {
   final chosen = ref.watch(curriculumProvider);
   final transcript = ref.watch(transcriptProvider);
@@ -55,7 +49,7 @@ final degreeMapProvider = Provider<DegreeMap?>((ref) {
 /// what UCAM says, or else the curriculum of their time.
 final degreeCreditsProvider = Provider<double?>((ref) {
   final known = ref.watch(curriculumProvider);
-  final own = known?.curriculum.credits.toDouble();
+  final own = known?.curriculum.credits;
   if (known?.source == CurriculumSource.chosen) return own;
   final ucam = ref.watch(courseHistoryProvider).dataOrNull?.degreeRequirement;
   // Anything else is a placeholder.

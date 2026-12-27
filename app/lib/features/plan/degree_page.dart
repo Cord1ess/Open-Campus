@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/domain/term_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
 import '../academics/advising_model.dart';
@@ -14,6 +15,7 @@ import 'curriculum.dart';
 import 'degree_map.dart';
 import 'majors_page.dart';
 import 'next_term.dart';
+import 'programmes.dart';
 import 'to_graduate.dart';
 import 'tuition_page.dart';
 
@@ -87,7 +89,7 @@ String _credits(double v) => '${credits(v)} credit${v == 1 ? '' : 's'}';
 class _Progress extends ConsumerWidget {
   final CourseHistoryData history;
 
-  /// Null for other programmes than CSE.
+  /// Null if the app doesn't have the student's curriculum.
   final DegreeMap? map;
   const _Progress(this.history, this.map);
 
@@ -151,32 +153,43 @@ class _CurriculumChoice extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final (:curriculum, :source) = ref.watch(curriculumProvider)!;
+    final programme = ref.watch(programmeProvider)!;
+    final several = programme.curricula.length > 1;
+    // CSE tells its curricula apart by their credits, the others by the
+    // admission.
+    final byCredits = curriculum.label == credits(curriculum.credits);
     return Section(
-      title: 'Credits of your curriculum',
+      title: !several
+          ? 'Your curriculum'
+          : byCredits
+              ? 'Credits of your curriculum'
+              : 'When you were admitted',
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          SegmentedControl<int>(
-            value: curriculum.credits,
-            onChanged: (v) =>
-                ref.read(chosenCurriculumProvider.notifier).state = v,
-            options: [
-              for (final c in curricula)
-                SegmentOption(c.credits, '${c.credits}'),
-            ],
-          ),
-          const SizedBox(height: Spacing.sm),
+          if (several) ...[
+            SegmentedControl<Curriculum>(
+              value: curriculum,
+              onChanged: (v) =>
+                  ref.read(chosenCurriculumProvider.notifier).state = v,
+              options: [
+                for (final c in programme.curricula) SegmentOption(c, c.label),
+              ],
+            ),
+            const SizedBox(height: Spacing.sm),
+          ],
           Text(
             [
-              switch (source) {
-                CurriculumSource.ucam => 'This is the one with the credits '
-                    'UCAM asks of you.',
-                CurriculumSource.admission => 'Chosen by when you were '
-                    'admitted. Change it if yours is another one.',
-                CurriculumSource.chosen => 'You chose this one.',
-              },
-              'The one with 141 is for students from Summer 2026 on. The CSE '
-                  'department decides what counts for you.',
+              if (several)
+                switch (source) {
+                  CurriculumSource.ucam => 'This is the one with the credits '
+                      'UCAM asks of you.',
+                  CurriculumSource.admission => 'Chosen by when you were '
+                      'admitted. Change it if yours is another one.',
+                  CurriculumSource.chosen => 'You chose this one.',
+                },
+              if (programme.note case final note?) note,
+              'Your department decides what counts for you.',
             ].join(' '),
             style: context.text.bodySmall,
           ),
@@ -236,8 +249,8 @@ class _NextState extends ConsumerState<_Next> {
               const EdgeInsets.fromLTRB(Spacing.xs, Spacing.sm, Spacing.xs, 0),
           child: Text(
             'What most other courses wait for comes first. By the '
-            'prerequisites in the CSE department’s course offering for '
-            'Spring 2027. They change from time to time.',
+            'prerequisites in ${ref.watch(programmeProvider)?.source}. They '
+            'change from time to time.',
             style: context.text.bodySmall,
           ),
         ),
@@ -267,12 +280,7 @@ class _Groups extends ConsumerWidget {
               ListRow(
                 title: 'Electives and majors',
                 subtitle: _progress(g),
-                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                  StateCells(g.slots),
-                  const SizedBox(width: Spacing.sm),
-                  Icon(AppIcons.chevron,
-                      size: 22, color: context.scheme.onSurfaceVariant),
-                ]),
+                trailing: StateCells(g.slots),
                 onTap: () => context.push(const MajorsPage()),
               )
             else
@@ -355,11 +363,14 @@ class _Offer extends ConsumerWidget {
       (groups[RegExp(r'\w').hasMatch(name) ? name : 'Other courses'] ??= [])
           .add(c);
     }
+    final since = ref.watch(programmeProvider)?.since;
     return Stacked(gap: Spacing.lg, children: [
-      const InfoNote(
+      InfoNote(
         title: 'The courses of your programme aren’t in the app yet',
-        text: 'Only those of CSE are. Your credits come from UCAM, and so do '
-            'the courses on offer.',
+        text: '${since != null ? 'It has them for students admitted from '
+                '${termName(since)} on.' : 'It has those of '
+                '${listed([for (final p in Programme.all) p.name])}.'} Your '
+            'credits come from UCAM, and so do the courses on offer.',
       ),
       if (groups.isNotEmpty)
         RowGroup(

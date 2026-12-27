@@ -14,7 +14,6 @@ import 'course_equivalents.dart';
 import 'degree_map.dart';
 import 'gpa_state.dart';
 import 'grade_outlook.dart';
-import 'prerequisites.dart';
 import 'scholarship.dart';
 import 'transcript.dart';
 
@@ -135,7 +134,8 @@ List<MapCourse> waitingFor(DegreeMap map, Transcript transcript, String key) {
     after = {
       for (final other in open.keys)
         if (!found.contains(other) &&
-            prerequisitesOf(other)
+            map.curriculum.prerequisites
+                .before(other)
                 .any((needed) => codesOf(needed).any(after.contains)))
           other,
     };

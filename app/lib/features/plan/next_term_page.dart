@@ -17,7 +17,7 @@ import '../sections/planner_state.dart';
 import 'exam_clashes.dart';
 import 'exam_week.dart';
 import 'next_term.dart';
-import 'prerequisites.dart';
+import 'to_graduate.dart';
 
 /// The courses for next trimester: what they cost, when their exams are and what is
 /// missing before them. Pre-advising itself happens on UCAM.
@@ -239,11 +239,13 @@ class _Findings extends ConsumerWidget {
           '${listed([for (final c in codes) _name(byKey[c]!)])}'
               '${withMid < 2 ? ', in the finals only' : ''}.');
     }
+    final prerequisites =
+        ref.watch(curriculumProvider)?.curriculum.prerequisites;
     if (transcript != null) {
       for (final c in picked) {
         // Who took it before was let in then.
         if (c.timesTaken > 0) continue;
-        final missing = missingBefore(c.key, transcript);
+        final missing = prerequisites?.missing(c.key, transcript);
         if (missing == null) continue;
         String name(String code) => titles[normalizeCourseCode(code)] ?? code;
         final running = missing.courses.where(missing.running.contains);
@@ -256,8 +258,9 @@ class _Findings extends ConsumerWidget {
           certain ? '${_name(c)} may not be open to you yet' : _name(c),
           [
             if (lacking.isNotEmpty)
-              'You haven’t passed ${listed(lacking.map(name))}, as far as UCAM '
-                  'shows.',
+              'You haven’t passed ${lacking.length > 3 ? '${lacking.length} of the '
+                      'courses it needs' : listed(lacking.map(name))}, as far as '
+                  'UCAM shows.',
             if (running.isNotEmpty)
               'You have to pass ${listed(running.map(name))} this trimester.',
             if (missing.credits case final needed?)

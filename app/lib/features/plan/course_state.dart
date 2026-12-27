@@ -146,9 +146,13 @@ class CourseStateRow extends ConsumerWidget {
       for (final code in missing.courses) curriculumTitles[code] ?? code,
     ];
     return c.state == CourseState.soon
-        ? 'once you pass ${listed(courses)}'
+        ? 'once you pass ${courses.length > 3 ? 'the ${courses.length} courses '
+            'of this trimester' : listed(courses)}'
         : [
-            if (courses.isNotEmpty) 'after ${listed(courses)}',
+            if (courses.length > 3)
+              'after ${courses.length} more courses'
+            else if (courses.isNotEmpty)
+              'after ${listed(courses)}',
             if (missing.credits case final needed?)
               'from ${credits(needed)} completed credits',
           ].join(', ');

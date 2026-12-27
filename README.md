@@ -39,7 +39,7 @@ It is free, open source and made by students. It is **not** an official UIU app.
 | **Schedule** | Your week with course name, section and room, the final-year project included. UIU's dates and exams. Pick a teacher to see when their counselling hours fit between your classes. |
 | **Courses** | One page per course: marks so far, the grade they lead to and what each grade still takes, your rank, and every absence with what it costs. After the mid-term, **Withdraw or stay** compares passing, failing and leaving: GPA, CGPA and money. |
 | **Finance** | How much to pay, and by when. It follows UIU's 40 / 70 / 100 % dates and takes off what you already paid. |
-| **Plan** | **Next trimester:** pick from the courses on offer and see credits, cost, exam clashes and missing prerequisites (CSE).<br>**GPA planner:** where your CGPA is heading, from low to high, what your goal takes, what retakes add and cost, and up to three plans side by side.<br>**What shaped your CGPA:** what each course, subject, trimester and retake did to it.<br>**Scholarship:** this trimester against the 3.50 GPA and 9 credits of UIU's merit scholarship, and your past ones.<br>**Degree map:** what is done, what is open to you next and what waits for other courses, with electives and majors (CSE).<br>**Tuition estimate:** next trimester, or everything until you graduate, at your own price per credit, with retakes and your waiver.<br>**Schedule planner:** try out sections, see clashes, or let it suggest a week. |
+| **Plan** | **Next trimester:** pick from the courses on offer and see credits, cost, exam clashes and missing prerequisites.<br>**GPA planner:** where your CGPA is heading, from low to high, what your goal takes, what retakes add and cost, and up to three plans side by side.<br>**What shaped your CGPA:** what each course, subject, trimester and retake did to it.<br>**Scholarship:** this trimester against the 3.50 GPA and 9 credits of UIU's merit scholarship, and your past ones.<br>**Degree map:** what is done, what is open to you next and what waits for other courses, with electives and majors. For CSE, EEE, Civil Engineering, Data Science, BBA, BBA in AIS, Economics and English.<br>**Tuition estimate:** next trimester, or everything until you graduate, at your own price per credit, with retakes and your waiver.<br>**Schedule planner:** try out sections, see clashes, or let it suggest a week. |
 
 You don't type your grades or fees in. They come from UCAM.
 
@@ -81,7 +81,8 @@ If the server had to restart, the first sign-in can take a minute or two.
 - **A GPA planner that looks ahead:** where your CGPA is heading, what retakes add and cost, and
   up to three plans side by side.
 - **What shaped your CGPA:** what each course, subject, trimester and retake did to it.
-- **Degree map:** what is done, what is open next and what waits, for all three CSE curricula.
+- **Degree map:** what is done, what is open next and what waits, for eight
+  programmes and their older curricula.
 - **The cost until graduation** at your own price, pace and waiver.
 - **New welcome and sign-in screens** for phones and computers.
 

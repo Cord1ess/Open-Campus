@@ -1,11 +1,16 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/core/domain/course_code.dart';
 import 'package:open_campus/core/domain/term_code.dart';
 import 'package:open_campus/features/academics/course_history_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
+import 'package:open_campus/features/plan/curricula/cse.dart';
 import 'package:open_campus/features/plan/curriculum.dart';
 import 'package:open_campus/features/plan/degree_map.dart';
 import 'package:open_campus/features/plan/degree_page.dart';
+import 'package:open_campus/features/plan/programmes.dart';
 import 'package:open_campus/features/plan/to_graduate.dart';
 import 'package:open_campus/features/plan/transcript.dart';
 import 'package:open_campus/features/plan/tuition_page.dart';
@@ -36,7 +41,7 @@ Transcript _transcript(List<HistoryCourse> courses,
     Transcript(CourseHistoryData(
         program: program, completedCredits: completed, courses: courses));
 
-final _c138 = Curriculum.withCredits(138)!;
+final _c138 = cseCurricula[1];
 
 DegreeMap _map(List<HistoryCourse> courses, {Curriculum? curriculum}) =>
     DegreeMap.of(curriculum ?? _c138, _transcript(courses));
@@ -52,46 +57,129 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   group('the curricula', () {
+    final all = [
+      for (final p in Programme.all)
+        for (final c in p.curricula) (name: '${p.name} ${c.label}', c: c),
+    ];
+    Iterable<String> codes(Curriculum c) =>
+        {for (final g in c.groups) ...g.courses};
+
     test('add up to their credits', () {
-      for (final c in curricula) {
+      for (final (:name, :c) in all) {
         expect(c.groups.fold(0.0, (sum, g) => sum + g.credits), c.credits,
-            reason: 'in groups');
+            reason: name);
         for (final g in c.groups) {
           final courses = [
             for (final code in g.courses) curriculumCredits(code)
           ];
           final sum = switch (g.choose) {
             null => courses.fold(0.0, (sum, c) => sum + c!),
-            final n => n * 3,
+            final n => n * courses.map((c) => c ?? 3).reduce(math.max),
           };
-          expect(sum, g.credits, reason: '${c.credits}: ${g.name}');
+          expect(sum, g.credits, reason: '$name: ${g.name}');
         }
       }
     });
 
     test('name every course and list none twice as required', () {
-      for (final c in curricula) {
+      for (final (:name, :c) in all) {
         final required = [
           for (final g in c.groups)
             if (g.choose == null) ...g.courses,
         ];
-        expect(required.toSet(), hasLength(required.length));
-        for (final code in [
-          ...c.groups.expand((g) => g.courses),
-          ...c.majors.followedBy(c.newerMajors).expand((m) => m.courses),
-        ]) {
-          expect(curriculumTitles, contains(code));
+        expect(required.toSet(), hasLength(required.length), reason: name);
+        for (final g in c.groups) {
+          expect(g.courses.toSet(), hasLength(g.courses.length),
+              reason: '$name: ${g.name}');
+        }
+        expect(curriculumTitles.keys, containsAll(codes(c)), reason: name);
+      }
+    });
+
+    test('have the courses of their majors among the electives', () {
+      for (final (:name, :c) in all) {
+        final electives = {
+          for (final g in c.groups)
+            if (g.name == electiveGroup) ...g.courses,
+        };
+        for (final m in c.majors.followedBy(c.newerMajors)) {
+          expect(electives, containsAll(m.courses), reason: name);
+          expect(m.courses.length, greaterThanOrEqualTo(m.needs));
+          expect(m.required, lessThanOrEqualTo(m.needs));
         }
       }
     });
 
+    test('ask only for courses before others that are in them, in no circle',
+        () {
+      for (final (:name, :c) in all) {
+        final known = {for (final code in codes(c)) normalizeCourseCode(code)};
+        int depth(String key, [int above = 0]) {
+          expect(above, lessThan(15), reason: '$name: $key');
+          return 1 +
+              c.prerequisites
+                  .before(key)
+                  .map((k) => depth(k, above + 1))
+                  .fold(0, math.max);
+        }
+
+        for (final key in known) {
+          expect(known, containsAll(c.prerequisites.before(key)),
+              reason: '$name: $key');
+          depth(key);
+        }
+      }
+    });
+
+    test('belong to the programme as UCAM may name it', () {
+      for (final (text, name) in [
+        ('B.Sc. in Computer Science & Engineering', 'CSE'),
+        ('BSCSE', 'CSE'),
+        ('B.Sc. in Data Science', 'Data Science'),
+        ('BSEEE', 'EEE'),
+        ('B.Sc. in Electrical and Electronic Engineering', 'EEE'),
+        ('B.Sc. in Civil Engineering', 'Civil Engineering'),
+        ('BBA', 'BBA'),
+        ('Bachelor of Business Administration', 'BBA'),
+        ('BBA in Accounting & Information Systems', 'BBA in AIS'),
+        ('BSECO', 'Economics'),
+        ('BA in English', 'English'),
+        ('B.Pharm', null),
+        ('BSS in Media Studies and Journalism', null),
+        ('M.Sc. in CSE', null),
+        ('MBA', null),
+        ('Master of Business Administration', null),
+        ('MS in Economics', null),
+        (null, null),
+      ]) {
+        expect(Programme.of(text)?.name, name, reason: text);
+      }
+    });
+
     test('are chosen by the credits, or else by the admission', () {
-      expect(Curriculum.withCredits(137)!.credits, 137);
-      expect(Curriculum.withCredits(140), isNull);
-      expect(Curriculum.withCredits(null), isNull);
-      expect(Curriculum.admittedIn(null).credits, 138);
-      expect(Curriculum.admittedIn(261).credits, 138);
-      expect(Curriculum.admittedIn(262).credits, 141);
+      String? label(String programme,
+              {double? credits, int? admission, Curriculum? chosen}) =>
+          Programme.of(programme)!
+              .curriculumOf(
+                  credits: credits, admission: admission, chosen: chosen)
+              ?.curriculum
+              .label;
+      expect(label('CSE', credits: 137, admission: 262), '137');
+      expect(label('CSE'), '138');
+      expect(label('CSE', credits: 140, admission: 261), '138');
+      expect(label('CSE', admission: 181), '138');
+      expect(label('CSE', admission: 262), '141');
+      expect(label('CSE', credits: 137, chosen: cseCurricula.last), '141');
+      expect(label('BBA', credits: 124, admission: 251), '2021–2022');
+      expect(label('BBA', chosen: cseCurricula.last), 'Since 2023',
+          reason: 'one of another programme doesn’t count');
+      expect(label('BBA', credits: 124, admission: 183), isNull,
+          reason: 'before the first one that is known');
+      expect(label('EEE', credits: 140, admission: 223), '2021–2022');
+      expect(label('EEE', credits: 140, admission: 253), 'Since 2023');
+      expect(label('BSECO', credits: 122, admission: 262), '2023–2026');
+      expect(label('BSECO', credits: 122, admission: 271), 'Fall 2026 on');
+      expect(label('English', credits: 126, admission: 181), isNotNull);
     });
   });
 
@@ -166,7 +254,7 @@ void main() {
       expect(_map([]).trimestersInOrder, greaterThanOrEqualTo(6));
       final done = [
         for (final g in _c138.groups)
-          if (g.choose == null && g.name != projectGroup)
+          if (g.choose == null && !g.isProject)
             for (final code in g.courses) _course(code, 'A'),
       ];
       expect(_map(done).trimestersInOrder, 3, reason: 'the project');
@@ -174,6 +262,41 @@ void main() {
           _map([...done, _course('CSE 4000A', null, credit: 2, term: '261')])
               .trimestersInOrder,
           2);
+    });
+
+    test('counts what every student of a major takes and what they choose', () {
+      final bba = Programme.of('BBA')!.curricula.last;
+      final marketing = bba.majors.first;
+      DegreeMap of(int required, int optional) => _map([
+            for (final code in [
+              ...marketing.courses.take(required),
+              ...marketing.courses.skip(5).take(optional),
+            ])
+              _course(code, 'A'),
+          ], curriculum: bba);
+      expect(of(5, 1).majors.first.taken, 6);
+      expect(of(2, 5).majors.first.taken, 4, reason: 'three are missing');
+      expect(of(5, 2).majors.first.required, hasLength(5));
+    });
+
+    test('has one of two final projects, after the whole core', () {
+      final economics = Programme.of('BSECO')!.curricula.last;
+      final core = _group(_map([], curriculum: economics), 'Core').group;
+      final empty = _map([], curriculum: economics);
+      expect(empty.project, hasLength(1));
+      expect(empty.groups.last.courses.first.missing!.courses, core.courses);
+      final done = _map([for (final c in core.courses) _course(c, 'A')],
+          curriculum: economics);
+      expect(_state(done, 'ECO 4396'), CourseState.open);
+      expect(_map([_course('ECO 4397', 'A')], curriculum: economics).project,
+          isEmpty);
+    });
+
+    test('knows the new courses of Economics as the old ones', () {
+      final older = Programme.of('BSECO')!.curricula[1];
+      final map = _map([_course('ECO 2316', 'A')], curriculum: older);
+      expect(_state(map, 'ECO 2314'), CourseState.done);
+      expect(map.others, isEmpty);
     });
 
     test('finds a place for the courses of a real history', () {
@@ -234,7 +357,7 @@ void main() {
           _c138,
           _transcript([
             for (final g in _c138.groups)
-              if (g.name != projectGroup)
+              if (!g.isProject)
                 for (final code in g.courses) _course(code, 'A'),
           ]));
       final rest = cost(t, waiver: 1, map: done);
@@ -293,12 +416,37 @@ void main() {
         courseHistoryProvider.overrideWith((ref) => FixedResource(
             ref,
             const CourseHistoryData(
-                program: 'BBA', completedCredits: 60, degreeRequirement: 126))),
+                program: 'BSS in MSJ',
+                completedCredits: 60,
+                degreeRequirement: 126))),
       ]);
       expect(find.text('of 126 for your degree'), findsOneWidget);
       expect(find.textContaining('aren’t in the app yet'), findsOneWidget);
       expect(find.text('Core'), findsOneWidget, reason: 'UCAM’s own group');
       expect(find.text('Credits of your curriculum'), findsNothing);
+    });
+
+    testWidgets('have the majors of BBA with their required courses',
+        (tester) async {
+      await pumpPage(tester, const DegreePage(), size: tall, overrides: [
+        courseHistoryProvider.overrideWith((ref) => FixedResource(
+            ref,
+            const CourseHistoryData(
+                program: 'BBA', completedCredits: 60, degreeRequirement: 125))),
+      ]);
+      expect(find.text('When you were admitted'), findsOneWidget);
+      expect(find.textContaining('the curriculum on UIU’s website'),
+          findsOneWidget);
+      await tester.tap(find.text('2021–2022'));
+      await settle(tester);
+      expect(find.text('of 124 for your degree'), findsOneWidget);
+      await tester.tap(find.text('Electives and majors'));
+      await settle(tester);
+      expect(find.textContaining('seven courses of one major'), findsOneWidget);
+      await tester.tap(find.text('Marketing'));
+      await settle(tester);
+      expect(find.text('All of these'), findsOneWidget);
+      expect(find.text('And 2 of these'), findsOneWidget);
     });
 
     testWidgets('show what the rest will cost at another pace', (tester) async {

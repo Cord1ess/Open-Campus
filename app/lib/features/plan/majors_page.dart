@@ -39,7 +39,7 @@ class _Majors extends ConsumerWidget {
       return const EmptyState(
         icon: AppIcons.degree,
         title: 'Not known for your programme',
-        message: 'The app only has the majors of CSE.',
+        message: 'The app has no majors for it.',
       );
     }
     final taken = electives.taken.toList();
@@ -86,12 +86,13 @@ class _Majors extends ConsumerWidget {
             ),
           ),
         ),
-        const Reveal(
+        Reveal(
           index: 1,
           child: InfoNote(
-            text: 'You need no major to graduate. The department also decides '
-                'which electives it offers in a trimester, so few of these are '
-                'open at once.',
+            text: '${map.curriculum.majorRule ?? ''} Your department decides '
+                    'which electives it offers in a trimester, so few of these '
+                    'are open at once.'
+                .trim(),
           ),
         ),
         if (taken.isNotEmpty)
@@ -145,8 +146,21 @@ class _List extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final c in m.courses)
-                CourseStateRow(c, onOffer: offer.isOffered(c)),
+              for (final (label, courses) in [
+                ('All of these', m.required),
+                (
+                  'And ${m.major.needs - m.major.required} of these',
+                  m.optional
+                ),
+              ]) ...[
+                if (m.required.isNotEmpty && courses.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(top: Spacing.sm),
+                    child: Text(label, style: context.text.labelLarge),
+                  ),
+                for (final c in courses)
+                  CourseStateRow(c, onOffer: offer.isOffered(c)),
+              ],
             ],
           ),
         ),

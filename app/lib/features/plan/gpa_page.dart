@@ -313,8 +313,9 @@ class _Lines extends ConsumerWidget {
     final projects = [
       for (final c in ref.watch(runningCoursesProvider))
         if (grades[c.key] case final range?)
-          // The rule of the CSE curriculum.
-          if (isProjectCourse(c.course.courseName) && c.key.startsWith('CSE'))
+          // A rule of the CSE and Data Science curricula.
+          if (isProjectCourse(c.course.courseName) &&
+              c.key.startsWith(RegExp('CSE|DS')))
             (c.course, range),
     ];
     return RowGroup(

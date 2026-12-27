@@ -76,10 +76,18 @@ class MapGroup {
 /// An area of electives and how far the student is with it.
 class MapMajor {
   final Major major;
-  final List<MapCourse> courses;
-  const MapMajor(this.major, this.courses);
 
-  int get taken => courses.where((c) => c.state.isTaken).length;
+  /// Those every student of the major takes, and those to choose from.
+  final List<MapCourse> required, optional;
+  const MapMajor(this.major, this.required, this.optional);
+
+  List<MapCourse> get courses => [...required, ...optional];
+
+  /// How many of the courses the major needs are taken.
+  int get taken =>
+      required.where((c) => c.state.isTaken).length +
+      math.min(optional.where((c) => c.state.isTaken).length,
+          major.needs - major.required);
 }
 
 /// A course to take next and how many required ones wait for it.
@@ -112,15 +120,17 @@ class DegreeMap {
   int get running => _all.where((c) => c.state == CourseState.running).length;
 
   /// The parts of the final project that aren't taken yet.
-  Iterable<MapCourse> get project => groups
-      .where((g) => g.name == projectGroup)
-      .expand((g) => g.courses)
-      .where((c) => !c.state.isTaken);
+  Iterable<MapCourse> get project =>
+      groups.where((g) => g.group.isProject).expand((g) => g.courses
+          .where((c) => !c.state.isTaken)
+          .take(math.max(0, g.needed - g.taken.length)));
 
   factory DegreeMap.of(Curriculum curriculum, Transcript transcript) {
     final used = <String>{};
+    final prerequisites = curriculum.prerequisites;
     final groups = [
-      for (final g in curriculum.groups) _group(g, transcript, used),
+      for (final g in curriculum.groups)
+        _group(g, prerequisites, transcript, used),
     ];
     final electives = {
       for (final g in groups)
@@ -138,7 +148,8 @@ class DegreeMap {
       final found = <String>{};
       void follow(String key) {
         for (final other in required.keys) {
-          if (!found.contains(other) && prerequisitesOf(other).contains(key)) {
+          if (!found.contains(other) &&
+              prerequisites.before(other).contains(key)) {
             found.add(other);
             follow(other);
           }
@@ -160,18 +171,21 @@ class DegreeMap {
 
     final depths = <String, int>{};
     int depth(String key) => depths[key] ??= 1 +
-        prerequisitesOf(key)
+        prerequisites
+            .before(key)
             .where(required.containsKey)
             .map(depth)
             .fold(0, math.max);
 
+    // Counted elsewhere, a course isn't an elective any more.
+    List<MapCourse> chosen(Iterable<String> codes) => [
+          for (final code in codes)
+            if (electives[code] case final course?) course,
+        ];
     List<MapMajor> majors(List<Major> of) => [
           for (final m in of)
-            MapMajor(m, [
-              for (final code in m.courses)
-                // Counted elsewhere, it isn't an elective any more.
-                if (electives[code] case final course?) course,
-            ]),
+            MapMajor(m, chosen(m.courses.take(m.required)),
+                chosen(m.courses.skip(m.required))),
         ];
 
     return DegreeMap._(
@@ -191,13 +205,13 @@ class DegreeMap {
   }
 
   /// Marks the courses it takes as [used], so that none counts twice.
-  static MapGroup _group(
-      CourseGroup group, Transcript transcript, Set<String> used) {
+  static MapGroup _group(CourseGroup group, Prerequisites prerequisites,
+      Transcript transcript, Set<String> used) {
     final courses = <MapCourse>[];
     // One course can be listed under two of its codes.
     final here = <String>{};
     for (final code in group.courses) {
-      final course = _course(code, transcript, used);
+      final course = _course(code, prerequisites, transcript, used);
       if (course == null) continue;
       if (course.state.isTaken && !here.add(course.key)) continue;
       courses.add(course);
@@ -226,8 +240,8 @@ class DegreeMap {
   }
 
   /// Null if another group has it already.
-  static MapCourse? _course(
-      String code, Transcript transcript, Set<String> used) {
+  static MapCourse? _course(String code, Prerequisites prerequisites,
+      Transcript transcript, Set<String> used) {
     final keys = codesOf(code);
     HistoryCourse? failed;
     for (final key in keys) {
@@ -240,7 +254,7 @@ class DegreeMap {
       return MapCourse(code, passed ? CourseState.done : CourseState.running,
           taken: passed ? transcript.latest(key) : transcript.running(key));
     }
-    final missing = missingBefore(keys.first, transcript);
+    final missing = prerequisites.missing(keys.first, transcript);
     return MapCourse(
       code,
       missing == null

@@ -2,7 +2,7 @@ import '../../core/domain/course_code.dart';
 
 /// Other codes of the same course: those before UIU renumbered its courses, and
 /// what other departments call it. From the equivalence tables of the CSE
-/// curricula.
+/// curricula and the course plan of Economics.
 const _alsoKnownAs = {
   'ENG 1011': ['ENG 101'],
   'ENG 1013': ['ENG 103'],
@@ -82,6 +82,37 @@ const _alsoKnownAs = {
   'CSE 4889': ['CSE 489'],
   'CSE 4891': ['CSE 491'],
   'CSE 4893': ['CSE 493'],
+  'ECO 1303': ['ECO 1304'],
+  'ECO 1304': ['ECO 1303'],
+  'ECO 1334': ['ECO 1335'],
+  'ECO 1335': ['ECO 1334'],
+  'ECO 2303': ['ECO 2307'],
+  'ECO 2307': ['ECO 2303'],
+  'ECO 1374': ['ECO 1376'],
+  'ECO 1376': ['ECO 1374'],
+  'ECO 2314': ['ECO 2316'],
+  'ECO 2316': ['ECO 2314'],
+  'ECO 2315': ['ECO 2319'],
+  'ECO 2319': ['ECO 2315'],
+  'ECO 3301': ['ECO 3305'],
+  'ECO 3305': ['ECO 3301'],
+  'ECO 3302': ['ECO 3306'],
+  'ECO 3306': ['ECO 3302'],
+  'ECO 3360': ['ECO 3362'],
+  'ECO 3362': ['ECO 3360'],
+  'ECO 3370': ['ECO 3373'],
+  'ECO 3373': ['ECO 3370'],
+  'ECO 3371': ['ECO 3374'],
+  'ECO 3374': ['ECO 3371'],
+  'ECO 3326': ['ECO 3325'],
+  'ECO 3325': ['ECO 3326'],
+  'ECO 3311': ['ECO 3313'],
+  'ECO 3313': ['ECO 3311'],
+  'FIN 2319': ['ECO 2320'],
+  'ECO 4394': ['ECO 4396', 'ECO 4397'],
+  'ECO 4396': ['ECO 4394'],
+  'ECO 4397': ['ECO 4394'],
+  'BIO 3105': ['BIO 3107'],
 };
 
 final _byKey = {

@@ -5,9 +5,10 @@ import 'package:open_campus/features/academics/course_history_model.dart';
 import 'package:open_campus/features/academics/exam_slots_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/plan/exam_clashes.dart';
+import 'package:open_campus/features/plan/curricula/cse.dart';
 import 'package:open_campus/features/plan/next_term.dart';
-import 'package:open_campus/features/plan/next_term_page.dart';
 import 'package:open_campus/features/plan/prerequisites.dart';
+import 'package:open_campus/features/plan/next_term_page.dart';
 import 'package:open_campus/features/plan/transcript.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -49,6 +50,9 @@ Transcript _transcript(List<HistoryCourse> courses,
         {String program = 'BSCSE', double? completed}) =>
     Transcript(CourseHistoryData(
         program: program, courses: courses, completedCredits: completed));
+
+MissingBefore? _missing(String code, Transcript transcript) =>
+    cseCurricula[1].prerequisites.missing(code, transcript);
 
 void main() {
   setUpAll(loadAppFonts);
@@ -205,33 +209,17 @@ void main() {
         _taken('CSE 4509', '263', 0, running: true),
         _taken('CSE 1111', '261', 2, grade: 'C'),
       ]);
-      final missing = missingBefore('CSE4531', t)!;
+      final missing = _missing('CSE4531', t)!;
       expect(missing.courses, ['CSE 3711', 'CSE 4509']);
       expect(missing.running, {'CSE 4509'});
-      expect(missingBefore('CSE2215', t), isNull);
-      expect(missingBefore('XYZ1', t), isNull);
+      expect(_missing('CSE2215', t), isNull);
+      expect(_missing('XYZ1', t), isNull);
     });
 
     test('can be a number of credits', () {
-      expect(missingBefore('CSE4000A', _transcript([], completed: 84))!.credits,
-          85);
-      expect(missingBefore('CSE4000A', _transcript([], completed: 85)), isNull);
-      expect(missingBefore('CSE4000A', _transcript([])), isNull,
-          reason: 'unknown');
-    });
-
-    test('are those of CSE only', () {
-      for (final (program, known) in [
-        ('B.Sc. in Computer Science & Engineering', true),
-        ('BSCSE', true),
-        ('B.Sc. in Data Science', false),
-        ('BSEEE', false),
-        ('BBA', false),
-      ]) {
-        expect(missingBefore('CSE1111', _transcript([], program: program)),
-            known ? isNotNull : isNull,
-            reason: program);
-      }
+      expect(_missing('CSE4000A', _transcript([], completed: 84))!.credits, 85);
+      expect(_missing('CSE4000A', _transcript([], completed: 85)), isNull);
+      expect(_missing('CSE4000A', _transcript([])), isNull, reason: 'unknown');
     });
   });
 

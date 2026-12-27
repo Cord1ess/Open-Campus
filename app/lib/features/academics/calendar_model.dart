@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/domain/programme.dart';
 import '../../core/domain/term_code.dart';
 import '../../core/json/json_read.dart';
 
@@ -293,14 +294,10 @@ class AcademicCalendarData {
         calendars: readList(j['calendars'], AcademicCalendar.fromJson),
       );
 
-  static final _graduate = RegExp(
-      r'\b(m\.?\s?sc|m\.?\s?s|e?mba|m\.?\s?b\.?\s?a|mds|masters?)\b',
-      caseSensitive: false);
-
   /// The calendars for students of [programme] ("B.Sc. in CSE"); one that isn't
   /// known is taken as undergraduate.
   List<AcademicCalendar> _of(String? programme) {
-    final graduate = _graduate.hasMatch(programme ?? '');
+    final graduate = isGraduateProgramme(programme);
     bool under(AcademicCalendar c) =>
         c.program.toLowerCase().contains('undergrad');
     if (graduate) return [...calendars.where((c) => !under(c))];
