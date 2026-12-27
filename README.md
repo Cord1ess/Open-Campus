@@ -8,11 +8,11 @@
 Classes, marks, fees and GPA for UIU students, on your phone and on the web.
 
 [**Open the app**](https://cord1ess.github.io/Open-Campus/) &nbsp;·&nbsp;
-[What's new in 2.6](#whats-new-in-26) &nbsp;·&nbsp;
+[What's new in 2.7](#whats-new-in-27) &nbsp;·&nbsp;
 [Privacy](#privacy) &nbsp;·&nbsp;
 [Report a problem](https://github.com/Cord1ess/Open-Campus/issues/new?template=problem.yml)
 
-[![Version 2.6](https://img.shields.io/badge/version-2.6-F57F20)](#whats-new-in-26)
+[![Version 2.7](https://img.shields.io/badge/version-2.7-F57F20)](#whats-new-in-27)
 [![Tests](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml/badge.svg)](https://github.com/Cord1ess/Open-Campus/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-555)](LICENSE)
 
@@ -62,7 +62,20 @@ In your browser's menu, "Add to Home screen" or "Install" makes it open like an 
 
 If the server had to restart, the first sign-in can take a minute or two.
 
-## What's new in 2.6
+## What's new in 2.7
+
+- **Degree map for eight programmes:** besides CSE now also EEE, Civil Engineering, Data Science,
+  BBA, BBA in AIS, Economics and English.
+- **Class times that follow UIU's calendar:** a Thursday that runs Saturday's classes shows those,
+  and days without classes and exam days don't show the usual ones.
+- **Room for more students at once:** up to 60 on one campus Wi-Fi can sign in at the same moment,
+  twice as many as before, and signing in is quicker while UCAM is slow.
+- **Report a problem** from the app's settings.
+- **A picture and a description** when you share the app's link.
+
+<details>
+<summary><b>What was new in 2.6</b></summary>
+<br>
 
 - **What's new on Home:** absences, results, class times, bills and notices that changed since your
   last visit on a phone, or since you opened the page in a browser.
@@ -71,18 +84,18 @@ If the server had to restart, the first sign-in can take a minute or two.
   passing, failing and withdrawing mean for your GPA, your money and the courses after it.
 - **The app's own icon on Android,** also for reminders.
 
+</details>
+
 <details>
 <summary><b>What was new in 2.5</b></summary>
 <br>
-
 
 - **Next trimester on one page:** the courses on offer with their cost, exam clashes and missing
   prerequisites. Exam times come from UIU's published routines.
 - **A GPA planner that looks ahead:** where your CGPA is heading, what retakes add and cost, and
   up to three plans side by side.
 - **What shaped your CGPA:** what each course, subject, trimester and retake did to it.
-- **Degree map:** what is done, what is open next and what waits, for eight
-  programmes and their older curricula.
+- **Degree map:** what is done, what is open next and what waits, for all three CSE curricula.
 - **The cost until graduation** at your own price, pace and waiver.
 - **New welcome and sign-in screens** for phones and computers.
 

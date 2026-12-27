@@ -80,7 +80,7 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(
     title="Open Campus API",
-    version="2.6.0",
+    version="2.7.0",
     description="Unofficial companion API for UIU's UCAM portal. " + DISCLAIMER,
     lifespan=lifespan,
     # The interactive docs are for local development only.
