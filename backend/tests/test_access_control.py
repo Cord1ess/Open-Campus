@@ -50,7 +50,7 @@ def _address(path: str, trimester: str = "261", course: str = "11") -> str:
 
 
 class _Portal:
-    """UCAM with an account for each student, told apart by the login cookie alone."""
+    """A portal with an account for each student."""
 
     def __init__(self) -> None:
         self.mixed_up = False  # answers A with B's pages

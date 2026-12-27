@@ -15,16 +15,16 @@ _DEV_SECRET_PLACEHOLDER = "CHANGE-ME-dev-only-secret-never-in-production"
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_prefix="OC_", extra="ignore")
 
-    # --- UCAM target ---
+    # --- UCAM ---
     ucam_base_url: str = "https://ucam.uiu.ac.bd"
     ucam_login_path: str = "/Security/Login.aspx"
     ucam_home_path: str = "/Security/StudentHome.aspx"
-    # A real browser UA. UCAM is a normal site; we present as a standard browser.
+    # Sent with every request.
     user_agent: str = (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
         "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
     )
-    # Read timeout (seconds) when talking to UCAM. UCAM's login can be slow.
+    # Read timeout in seconds. UCAM can be slow.
     ucam_timeout_seconds: float = 45.0
 
     # --- Our auth tokens (NOT UCAM credentials) ---

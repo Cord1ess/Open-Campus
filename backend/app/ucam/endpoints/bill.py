@@ -1,11 +1,6 @@
-"""StudentGeneralBillV2.aspx: itemized bill, totals and accepted payment methods.
+"""The bill: every entry, the totals and the ways to pay.
 
-The summary inputs (txtTotalFee, txtTotalDiscount, txtPaidAmount, txtBalance) carry
-UCAM's own computed totals, so they win over summing the grid. txtBalance is
-negative when the student is in credit.
-
-Grid gvStudentBillView columns:
-  Sl | Fee Type | Course Code | Credit | Amount | Discount | Payment | Trimester | Date | Remark
+UCAM's own totals win over adding up the entries. A negative balance is an advance.
 """
 from __future__ import annotations
 
@@ -19,8 +14,7 @@ from app.ucam.session import UcamSession
 
 _PATH = "/Bill/StudentGeneralBillV2.aspx"
 
-# Codes from the gateway buttons' ShowGatewayModal(id,'code') handlers. Display
-# only: the app links out to UCAM's own payment page.
+# Display only: paying happens on UCAM itself.
 _GATEWAY_RE = re.compile(r"ShowGatewayModal\(\s*\d+\s*,\s*'([a-z]{2})'\s*\)")
 _GATEWAY_NAMES = {
     "bk": "bKash",
@@ -57,7 +51,7 @@ def parse_bill(html: str) -> BillResponse:
             remark=_clean(r[9]),
         )
         for r in grid_rows(tree, f"{MAIN}gvStudentBillView")
-        if len(r) >= 10  # some UCAM configs append a hidden/action cell
+        if len(r) >= 10  # a row can have more cells
     ]
 
     def total(input_name: str, column: str) -> float | None:
@@ -66,7 +60,7 @@ def parse_bill(html: str) -> BillResponse:
             return shown
         return sum(getattr(item, column) or 0 for item in items)
 
-    codes = dict.fromkeys(_GATEWAY_RE.findall(html))  # unique, in page order
+    codes = dict.fromkeys(_GATEWAY_RE.findall(html))  # unique, in order
     return BillResponse(
         total_billed=total("txtTotalFee", "amount"),
         total_discount=total("txtTotalDiscount", "discount"),

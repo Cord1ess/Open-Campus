@@ -21,8 +21,7 @@ class Notice {
     this.filePath,
   });
 
-  /// UCAM dates come as "/Date(1719000000000)/"; format to a short date, else
-  /// return the raw string.
+  /// The date in short, or as it came if it can't be read.
   String get when {
     final raw = postedDate ?? '';
     final m = RegExp(r'/Date\((\d+)').firstMatch(raw);

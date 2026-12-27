@@ -1,7 +1,4 @@
-"""GetStudentResultSummary: per-semester GPA + running CGPA.
-
-{"roll": "<id>"} -> [{AcademicCalenderID, Year, TypeName, GPA, TranscriptCGPA}, ...]
-"""
+"""GPA per trimester and the running CGPA."""
 from __future__ import annotations
 
 from app.schemas.student import SemesterResult

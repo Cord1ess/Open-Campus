@@ -1,11 +1,6 @@
-"""ItemWiseDetailsMarksForStudentV2.aspx: marks, class standing and attendance dates.
+"""Marks, class standing and attendance dates of a course.
 
-The page itself only provides the dropdowns: the trimesters and, for the one that is
-selected, its courses. It opens with the latest trimester selected, and picking
-another is a postback. Everything about a course then comes from PageMethods that take
-the course's section number, one small JSON answer each.
-
-A course is only looked up if UCAM's own dropdown offered it to this student.
+A course is only looked up if UCAM itself offered it to this student.
 """
 from __future__ import annotations
 
@@ -46,16 +41,15 @@ _PATH = "/Result/ItemWiseDetailsMarksForStudentV2.aspx"
 _TRIMESTER = "ctl00$MainContainer$ddlAcaCalBatch"
 _COURSE = "ctl00$MainContainer$ddlCourse"
 
-_ABSENT_FROM_EXAM = 2  # ExamMarkTypeId
+_ABSENT_FROM_EXAM = 2
 
-# As the page's own script reads them.
 _STATUS = {"P": "present", "R": "present", "A": "absent", "L": "late"}
 
 _CLOCK_RE = re.compile(r"(\d{1,2}:\d{2})(?::\d{2})?\s*([AP]M)?", re.IGNORECASE)
 
 
 async def fetch_overview(session: UcamSession) -> MarksOverview:
-    """The trimesters with a marks view, and the courses of the one UCAM opens with."""
+    """The trimesters that have marks, and the courses of the first one shown."""
     async with session.marks.lock:
         tree = await _open(session)
         state = session.marks
@@ -101,8 +95,7 @@ async def fetch_course_details(
 
 
 async def fetch_class_times(session: UcamSession) -> list[CourseTimes]:
-    """The rooms and teachers of this trimester's courses. A course UCAM has no answer
-    for is left out."""
+    """The rooms and teachers of this trimester's courses, without those that have no answer."""
     times: list[CourseTimes] = []
     failure: UcamError | None = None
     for value, label in await _current_courses(session):
@@ -123,8 +116,7 @@ async def fetch_class_times(session: UcamSession) -> list[CourseTimes]:
 
 
 async def _current_courses(session: UcamSession) -> list[tuple[str, str]]:
-    """The courses of the trimester the home page names. The marks page opens with the
-    latest one, which may not have begun."""
+    """The courses of the current trimester. The latest one may not have begun."""
     overview = await fetch_overview(session)
     term = session.current_term
     if term is not None:
@@ -137,11 +129,11 @@ async def _current_courses(session: UcamSession) -> list[tuple[str, str]]:
     return [(course.value, course.label) for course in overview.courses]
 
 
-# --- the dropdowns ----------------------------------------------------------
+# --- what can be chosen -----------------------------------------------------
 
 
 async def _open(session: UcamSession) -> HTMLParser:
-    """Load the page afresh and note what its dropdowns offer."""
+    """Start afresh and note what this student can choose."""
     tree = parse(await fetch_page(session, _PATH, landmark="ddlAcaCalBatch"))
     if tree.css_first(f'select[name="{_TRIMESTER}"]') is None:
         raise UcamError("the marks page came without its trimester list")
@@ -151,7 +143,7 @@ async def _open(session: UcamSession) -> HTMLParser:
 
 
 def _remember(session: UcamSession, tree: HTMLParser) -> str:
-    """Keep the page's form and course list. Returns the trimester it shows."""
+    """Keep the course list. Returns the trimester it is for."""
     if tree.css_first(f'select[name="{_COURSE}"]') is None:
         raise UcamError("the marks page came without its course list")
     state = session.marks
@@ -196,7 +188,7 @@ def _check_trimester(session: UcamSession, trimester: str) -> None:
 
 
 async def _label(session: UcamSession, trimester: str, course: str) -> str:
-    """The course's name in the dropdown, which also proves it is the student's."""
+    """The course's name, which also proves it is the student's."""
     label = dict(await _courses(session, trimester)).get(course)
     if label is None or not course.isdecimal():
         raise UcamUnknownOption("No such course in that trimester.")
@@ -207,7 +199,7 @@ async def _label(session: UcamSession, trimester: str, course: str) -> str:
 
 
 async def _lookup(session: UcamSession, method: str, course: str) -> object:
-    """Call one of the page's PageMethods. They answer with JSON inside a string."""
+    """Look one thing up about a course."""
     data = await call_page_method(
         session, method, {"sectionId": int(course)},
         page=_PATH, referer=await page_url(session, _PATH))
@@ -224,7 +216,7 @@ class _Row(BaseModel):
 
 
 class _MarkRow(_Row):
-    """One mark. Number 0 of an item is its result, 1.. are the tests behind it."""
+    """One mark: the result of an item, or a test behind it."""
 
     item: str = Field(alias="ExamTemplateBasicItemName")
     item_id: int = Field(alias="ExamTemplateBasicItemId")
@@ -242,7 +234,7 @@ class _AttendanceRow(_Row):
     date: str | None = Field(alias="AttendanceDate")
     entered: str | None = Field(alias="EntryDate")
     status: str | None = Field(alias="Status")
-    punched: str | None = Field(alias="PhotoPath")  # UCAM's name for the punch time
+    punched: str | None = Field(alias="PhotoPath")
 
 
 class _CounsellingRow(_Row):
@@ -322,7 +314,7 @@ def parse_details(overview: object, attendance: object, schedule: object) -> Cou
     found = parse_rows(_Overview, [overview] if overview else [])
     about = found[0] if found else None
     details = CourseDetails(
-        # The page lists every planned class; those not held yet have no entry date.
+        # Without the classes that weren't held yet.
         classes=[
             ClassMeeting(
                 date=row.date[:10],
@@ -343,7 +335,7 @@ def parse_details(overview: object, attendance: object, schedule: object) -> Cou
         initials, designation = clean(about.initials), clean(about.designation)
         details.teacher = Teacher(
             name=name, initials=initials,
-            # UCAM repeats the initials where it knows no designation.
+            # The initials again mean that there is no designation.
             designation=designation if designation != initials else None,
             email=clean(about.email), room=room(about.room),
             counselling=[

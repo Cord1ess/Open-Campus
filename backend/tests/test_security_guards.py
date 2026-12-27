@@ -1,9 +1,5 @@
-"""Security-guard tests: SSRF host-pinning, PageMethod name injection
-guard, session-token tamper rejection, and rate-limiter bucket cleanup.
-
-All offline — no live UCAM. These lock down the guardrails that are easy to
-weaken accidentally.
-"""
+"""Guards that are easy to weaken by accident: where requests may go, which names are
+allowed, forged tokens, and the clean-up of the rate limiter. All offline."""
 from __future__ import annotations
 
 import time
@@ -46,7 +42,7 @@ def test_is_ucam_url_rejects_non_ucam(url):
     assert not is_ucam_url(url)
 
 
-# --- PageMethod name injection guard ----------------------------------
+# --- Method names ---------------------------------------------------------
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method", ["Get Student", "../secret", "Get;drop", "1Bad"])

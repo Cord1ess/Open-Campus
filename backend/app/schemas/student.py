@@ -1,15 +1,11 @@
-"""Pydantic response models for student data.
-
-PageMethod rows are mapped from UCAM's own keys via aliases. These shapes are a
-contract with the Flutter app's models.
-"""
+"""Response models for student data. The app has the same models."""
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
 
 class SemesterResult(BaseModel):
-    """One row of GetStudentResultSummary."""
+    """The result of one trimester."""
 
     academic_calendar_id: int = Field(alias="AcademicCalenderID")
     year: int = Field(alias="Year")
@@ -21,7 +17,7 @@ class SemesterResult(BaseModel):
 
 
 class CourseAttendance(BaseModel):
-    """One row of GetStudentAttendanceSummary."""
+    """The attendance of one course."""
 
     course_code: str = Field(alias="FormalCode")     # e.g. "CSE 3411"
     title: str = Field(alias="Title")
@@ -46,7 +42,7 @@ class AttendanceResponse(BaseModel):
 
 
 class Notice(BaseModel):
-    """One notice from GetNotice (d is a JSON string of these)."""
+    """One of the student's notices."""
 
     notice_id: str | None = Field(default=None, alias="NoticeId")
     title: str | None = Field(default=None, alias="NoticeTitle")
@@ -57,7 +53,7 @@ class Notice(BaseModel):
     posted_date: str | None = Field(default=None, alias="PostedDate")
     file_path: str | None = Field(default=None, alias="FilePath")
 
-    # UCAM has sent NoticeId both as text and as a number.
+    # It can be text or a number.
     model_config = {
         "populate_by_name": True, "extra": "ignore", "coerce_numbers_to_str": True}
 
@@ -66,7 +62,7 @@ class NoticesResponse(BaseModel):
     notices: list[Notice] = []
 
 
-# --- Home summary (parsed from StudentHome.aspx HTML, server-rendered) ---
+# --- Home summary ---
 
 class Term(BaseModel):
     """A semester/trimester reference, e.g. code=261, name='Spring 2026'."""
@@ -84,7 +80,7 @@ class Advisor(BaseModel):
 
 
 class ClassSession(BaseModel):
-    """One entry from the server-rendered weekly class routine table."""
+    """One class of the weekly routine."""
 
     day: str
     course_code: str
@@ -95,15 +91,14 @@ class ClassSession(BaseModel):
 
 
 class HomeSummary(BaseModel):
-    """Everything the home page needs, parsed from StudentHome.aspx in one shot:
-    identity, current/next term, quick academic + financial stats, advisor, and
-    today's/this-week's class routine."""
+    """Everything the home page needs: identity, current/next term, quick academic +
+    financial stats, advisor, and the week's class routine."""
 
     name: str | None = None
     roll: str | None = None
     photo_url: str | None = None
     program_id: int | None = None
-    # Personal bio (server-rendered on StudentHome).
+    # Personal details.
     dob: str | None = None
     blood_group: str | None = None
     phone: str | None = None
@@ -121,7 +116,7 @@ class HomeSummary(BaseModel):
     routine: list[ClassSession] = []
 
 
-# --- Course history (parsed from StudentCourseHistory.aspx) ---
+# --- Course history ---
 
 class HistoryCourse(BaseModel):
     trimester: str | None = None      # e.g. "233"
@@ -153,7 +148,7 @@ class CourseHistoryResponse(BaseModel):
     trimester_gpas: list[TrimesterGpa] = []
 
 
-# --- Bill (parsed from StudentGeneralBillV2.aspx) ---
+# --- Bill ---
 
 class BillItem(BaseModel):
     fee_type: str | None = None       # "Tuition Fee", "Student Payment", ...
@@ -168,8 +163,7 @@ class BillItem(BaseModel):
 
 
 class PaymentMethod(BaseModel):
-    """An online-payment method UCAM accepts (display only; the app deep-links to
-    UCAM's own payment page rather than handling money)."""
+    """A way to pay online. Display only: paying happens on UCAM itself."""
 
     code: str                          # "bk", "vs", "ms", "nx", "mx"
     name: str                          # "bKash", "Visa", ...
@@ -184,7 +178,7 @@ class BillResponse(BaseModel):
     payment_methods: list[PaymentMethod] = []
 
 
-# --- Pre-advising (parsed from PreAdvising.aspx) ---
+# --- Pre-advising ---
 
 class OfferedCourse(BaseModel):
     code: str | None = None
@@ -201,10 +195,10 @@ class AdvisingResponse(BaseModel):
     taken: list[OfferedCourse] = []
 
 
-# --- Item-wise marks (parsed from ItemWiseDetailsMarksForStudent.aspx) ---
+# --- Marks ---
 
 class Option(BaseModel):
-    """An entry of one of UCAM's dropdowns."""
+    """Something the student can choose."""
 
     value: str
     label: str

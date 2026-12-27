@@ -1,9 +1,7 @@
-"""A live UCAM session and the single path every authenticated request takes.
+"""A live UCAM session and the single path every request for a student takes.
 
-`ucam_request` is the only place that talks to UCAM on behalf of a logged-in
-student: it applies the per-user pacing and decides whether a response means
-"fine", "session expired" or "portal trouble", so no endpoint can mistake the
-login page for an empty data page.
+`ucam_request` spaces the requests and decides whether an answer means "fine", "session
+expired" or "portal trouble", so that no trouble is mistaken for an empty page.
 """
 from __future__ import annotations
 
@@ -47,7 +45,7 @@ class UcamStatusError(UcamError):
 
 
 class UcamUnknownOption(UcamError):
-    """The requested dropdown value isn't one UCAM offers this student."""
+    """The requested value isn't one this student can choose."""
 
 
 class UcamLoginError(UcamError):
@@ -60,13 +58,12 @@ class UcamSessionExpired(UcamError):
 
 @dataclass
 class NavState:
-    """What this session has learned about UCAM's menu (see navigator.py). Keys
-    are lower-cased page paths, with the query where a path has a second address."""
+    """The addresses this session has found (see navigator.py)."""
 
-    urls: dict[str, str] = field(default_factory=dict)  # path -> mmi-tokenized URL
-    depth: dict[str, int] = field(default_factory=dict)  # link hops from the home page
+    urls: dict[str, str] = field(default_factory=dict)
+    depth: dict[str, int] = field(default_factory=dict)
     visited: set[str] = field(default_factory=set)
-    shortcuts: set[str] = field(default_factory=set)  # in `urls`, but not proven right yet
+    shortcuts: set[str] = field(default_factory=set)  # not proven right yet
     shortcut_failed: bool = False
     missing_at: dict[str, float] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
@@ -74,30 +71,27 @@ class NavState:
 
 @dataclass
 class MarksState:
-    """What has been read from the marks page so far (see endpoints/marks.py).
-    Courses are identified by their section number."""
+    """What has been read of the marks so far (see endpoints/marks.py)."""
 
-    form: dict[str, str] | None = None  # the page's form, to post back from
-    trimesters: set[str] = field(default_factory=set)  # the values it offers
+    form: dict[str, str] | None = None
+    trimesters: set[str] = field(default_factory=set)
     courses: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
 
 @dataclass
 class UcamSession:
-    """An authenticated UCAM session for a single student.
+    """A signed-in session of a single student.
 
-    The password is NOT held: once login succeeds only the client's cookies
-    matter. `roll` is read from the authenticated landing page and is the trusted
-    identity for all data calls, never a client-supplied value.
-    """
+    The password is NOT held. `roll` is what UCAM says and is the trusted identity for
+    all requests, never a value the app sends."""
 
     client: httpx.AsyncClient
     roll: str
     landing_url: str
     closed: bool = False
 
-    # Read off the home page whenever it is fetched (see endpoints/home.py).
+    # Known once the home page was read (see endpoints/home.py).
     program_id: int | None = None
     photo_url: str | None = None
     current_term: Term | None = None
@@ -116,9 +110,8 @@ class UcamSession:
 
     @asynccontextmanager
     async def pacing(self):
-        """Hold the session's turn for one UCAM request: requests are serialized
-        and spaced at least `per_user_min_interval_seconds` apart (plus jitter),
-        however many the app fires at once."""
+        """Hold the session's turn for one request: they go out one by one, spaced at least
+        `per_user_min_interval_seconds` apart, however many the app sends at once."""
         if self._queued >= _MAX_QUEUED:
             raise UcamError("too many requests at once for one session")
         self._queued += 1
@@ -165,7 +158,7 @@ class UcamSession:
         await self.client.aclose()
 
 
-# The ID of whoever is signed in, in the header of nearly every UCAM page.
+# Whose page it is.
 _HEADER_ID_RE = re.compile(r'lbtnUserName"[^>]{0,500}>\s{0,50}(\d{6,})\b')
 
 
@@ -183,8 +176,7 @@ def looks_like_login_page(text: str) -> bool:
 
 
 def is_login_url(url: str) -> bool:
-    """True if the URL's path is the login page (not merely a 'login' substring,
-    which legitimate URLs carry in their query string)."""
+    """By the path alone: other addresses may have the word in their query."""
     return urlparse(url).path.lower().endswith("login.aspx")
 
 
@@ -195,8 +187,7 @@ def _text(resp: httpx.Response) -> str:
 
 
 async def _fetch(session: UcamSession, method: str, url: str, **kwargs):
-    """http.fetch(), once more if UCAM hung up on the kept-open connection just as it
-    was being used. Safe to repeat: these requests only ever read."""
+    """http.fetch(), once more if the connection broke. Safe to repeat: these requests only read."""
     try:
         return await http.fetch(session.client, method, url, **kwargs)
     except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):
@@ -207,15 +198,13 @@ async def _fetch(session: UcamSession, method: str, url: str, **kwargs):
 async def ucam_request(
     session: UcamSession, method: str, url: str, *, label: str | None = None, **kwargs
 ) -> httpx.Response:
-    """Send one paced request on the student's session and return a good response.
+    """Send one request on the student's session and return a good answer.
     `kwargs` go to http.fetch(). `label` names it in errors instead of the path.
 
-    Raises UcamSessionExpired ONLY on positive evidence the session is dead
-    (401/403, or the login page came back). Anything else that isn't usable is a
-    transient UcamError: calling a hiccup an expiry would throw an active user
-    into a false re-login prompt.
-    """
-    # Never put the full URL in an error (it is logged): it carries nav tokens.
+    Raises UcamSessionExpired ONLY if the session has certainly ended. Anything else
+    that isn't usable is a UcamError: calling a hiccup an expiry would make an active
+    user log in again for nothing."""
+    # Never put the full URL in an error: errors are logged.
     what = f"{method} {label or urlparse(url).path}"
     try:
         async with session.pacing():

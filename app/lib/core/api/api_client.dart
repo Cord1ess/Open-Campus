@@ -141,7 +141,7 @@ class ApiClient {
   /// Has a sleeping server wake up before it is needed.
   Future<void> warmUp() => _gate.pass();
 
-  /// Someone is about to log in: lets the server fetch UCAM's login page already.
+  /// Someone is about to log in: lets the server get ready for it.
   Future<void> prepareLogin() async {
     try {
       await _send(() => _dio.post('/auth/prepare'));
@@ -333,8 +333,7 @@ class ApiClient {
     try {
       var r = await send();
       if (auth && r.statusCode == 409 && _sessionId() == session) {
-        // UCAM sometimes serves its login page for a moment on a live session,
-        // so a 409 only counts when it happens twice.
+        // It can be a hiccup, so a 409 only counts when it happens twice.
         await Future<void>.delayed(const Duration(milliseconds: 500));
         if (_sessionId() == session) r = await send();
       }

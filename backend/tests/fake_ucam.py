@@ -1,10 +1,4 @@
-"""An in-process stand-in for the UCAM portal, served through httpx.MockTransport.
-
-It reproduces the behaviour the backend depends on: the async-postback login, the
-mmi-tokenized menu (home -> hubs -> leaf pages), empty shells for un-tokenized
-pages, bounces to the login page once a session is dead, and the marks page, which
-opens with the latest trimester and its first course selected.
-"""
+"""A made-up portal with made-up students, for the tests. Nothing leaves the process."""
 from __future__ import annotations
 
 import asyncio
@@ -28,11 +22,9 @@ PHOTO = "/Images/photo.jpg"
 
 TRUSTED = "/Security/LoggedInUserTrustedDevice.aspx"
 
-# The token of each menu entry; the pages it leads to carry the same one.
 TOKEN = "ab12"
-SCHEDULER_TOKEN = "cd34"  # its menu entry has the address of "Registration"
+SCHEDULER_TOKEN = "cd34"
 
-# Hub page -> the leaf pages it links to, in menu order.
 REGISTRATION_HUB = "/Registration/RegistrationHome.aspx"
 MENU = {
     "/Bill/BillHome.aspx": [BILL],
@@ -42,7 +34,6 @@ MENU = {
         ADVISING, HISTORY, "/Student/StudentManagementHome.aspx"],
     "/GradeSheetAdmin/GradeSheetHome.aspx": [MARKS],
 }
-# Pages the menu links to that aren't hubs, before the hubs.
 LEAVES = [TRUSTED, "/Student/TransportRegistration.aspx", "/Student/GymRegistration.aspx"]
 
 TRIMESTERS = {"261": "Spring 2026", "253": "Fall 2025"}
@@ -66,7 +57,7 @@ def _rows(rows) -> str:
 
 
 def mark_rows(*marks: tuple[str, int, float, str]) -> list[dict]:
-    """Rows of GetStudentCourseData from (item, test number, maximum, mark)."""
+    """Rows of marks from (item, test number, maximum, mark)."""
     items = list(dict.fromkeys(item for item, *_ in marks))
     return [
         {"ExamTemplateBasicItemId": items.index(item), "ExamTemplateBasicItemName": item,
@@ -96,7 +87,7 @@ def _span(name: str, text: str) -> str:
 class FakeUcam:
     def __init__(self) -> None:
         self.log: list[str] = []
-        self.dead = False  # session expired: every page bounces to the login form
+        self.dead = False  # the session has ended
         self.failing: set[str] = set()  # paths that time out ("*" = all)
         self.status: dict[str, int] = {}  # path -> forced HTTP status
         self.bodies: dict[str, str] = {}  # path -> replacement HTML
@@ -214,7 +205,7 @@ class FakeUcam:
         if path in self.menu:
             return self._page(_links([*LEAVES, *self.menu, *self.menu[path]]))
         if path == TRUSTED:
-            self.dead = True  # what following its wrong links comes to
+            self.dead = True
             return self._page("<html>your devices</html>")
         if path == HISTORY:
             return self._page(self._history())

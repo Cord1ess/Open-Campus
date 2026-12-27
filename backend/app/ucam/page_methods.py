@@ -1,4 +1,4 @@
-"""ASP.NET PageMethods: the JSON endpoints behind UCAM's pages."""
+"""Requests that are answered with data instead of a page."""
 from __future__ import annotations
 
 import json
@@ -20,8 +20,7 @@ async def call_page_method(
     session: UcamSession, method: str, payload: dict,
     *, page: str | None = None, referer: str | None = None,
 ) -> object:
-    """POST a JSON body to a PageMethod (of the home page, unless told otherwise) and
-    unwrap its {"d": ...} envelope, e.g. call_page_method(s, "GetNotice", {...})."""
+    """Send `body` to a method and return its answer."""
     if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", method):
         raise UcamError(f"Refusing to call invalid PageMethod name: {method!r}")
     resp = await ucam_request(
@@ -36,8 +35,7 @@ async def call_page_method(
             "Referer": referer or session.landing_url,
         },
     )
-    # A non-JSON 200 that isn't the login page is a blip (maintenance splash,
-    # empty body), not an expiry.
+    # Not an expiry, only a hiccup.
     if "json" not in resp.headers.get("content-type", "").lower():
         raise UcamError(f"PageMethod {method} returned non-JSON")
     try:
@@ -48,9 +46,8 @@ async def call_page_method(
 
 
 def parse_rows(model: type[Row], rows: object) -> list[Row]:
-    """Validate PageMethod rows, skipping (and logging) malformed ones so a single
-    odd row can't take down the whole list. If NO row fits, the format has changed:
-    raise rather than report an empty list."""
+    """Validate rows, skipping (and logging) malformed ones so a single odd row can't take
+    down the whole list. If NO row fits, raise rather than report an empty list."""
     if not rows:
         return []
     if not isinstance(rows, list):

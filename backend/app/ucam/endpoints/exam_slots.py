@@ -1,8 +1,7 @@
 """The exam day and slot of each course, from the routines UIU publishes.
 
-UCAM's exam page links to one published Google sheet per department. Google gives those
-as CSV without a login, so they are read once and kept in memory for every student. The
-request to Google says nothing about who asked.
+They are public Google sheets, so they are read once and kept in memory for every
+student. The request to Google says nothing about who asked.
 
 A wrong exam time is worse than none, so a sheet that isn't understood completely gives
 no courses at all: every course code in it has to be at a known day and slot.
@@ -65,7 +64,7 @@ class _NotUnderstood(ValueError):
 
 
 class _Links:
-    """The links on UCAM's page, which are the same for every student."""
+    """The links to the sheets, which are the same for every student."""
 
     def __init__(self) -> None:
         self.clear()

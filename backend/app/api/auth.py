@@ -41,7 +41,7 @@ class MeResponse(BaseModel):
 
 @router.post("/prepare", status_code=status.HTTP_204_NO_CONTENT)
 async def prepare() -> Response:
-    """Someone is at the login screen: fetch UCAM's login page already."""
+    """Someone is at the login screen: get ready for it."""
     await ucam_login.prepare()
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 

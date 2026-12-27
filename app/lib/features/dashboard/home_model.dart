@@ -1,5 +1,5 @@
-// Home summary model — mirrors the backend GET /student/home response
-// (parsed from StudentHome.aspx). Null-tolerant, like the other models.
+// Home summary model — mirrors the backend's GET /student/home response.
+// Null-tolerant, like the other models.
 
 import '../../core/json/json_read.dart';
 

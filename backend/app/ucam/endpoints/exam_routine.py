@@ -1,8 +1,4 @@
-"""ExamRoutineViewer.aspx: links to published exam routines.
-
-UIU publishes exam routines as public Google Sheets, one per program, embedded as
-iframes on this page with a text label right before each.
-"""
+"""Links to the exam routines that UIU publishes as Google Sheets, one per program."""
 from __future__ import annotations
 
 import re
@@ -19,7 +15,6 @@ _LABEL_RE = re.compile(
 
 
 async def fetch_exam_routine(session: UcamSession) -> ExamRoutineResponse:
-    # Linked from UCAM's menu without an mmi token; a direct GET works.
     resp = await ucam_request(
         session, "GET", _PATH, headers={"Referer": session.landing_url})
     return parse_exam_routine(resp.text)
@@ -40,7 +35,7 @@ def parse_exam_routine(html: str) -> ExamRoutineResponse:
         node.decompose()
 
     routines: dict[str, ExamRoutineLink] = {}
-    text: list[str] = []  # since the previous iframe: contains the next one's label
+    text: list[str] = []  # since the last link: contains the next one's label
     for node in tree.root.traverse(include_text=True) if tree.root else ():
         if node.tag == "-text":
             text.append(node.text(deep=False))
@@ -50,7 +45,7 @@ def parse_exam_routine(html: str) -> ExamRoutineResponse:
             url = _sheet_url(node.attributes.get("src"))
             if url is None or url in routines:
                 continue
-            # Start at the first routine keyword, if any, to drop unrelated page text.
+            # Start at the first routine keyword, if any, to drop unrelated text.
             m = _LABEL_RE.search(between)
             label = (m.group(0) if m else between)[:120].strip()
             routines[url] = ExamRoutineLink(label=label or "Exam Routine", url=url)

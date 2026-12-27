@@ -1,4 +1,4 @@
-"""The marks page's dropdowns and lookups."""
+"""Choosing a trimester and looking up its courses."""
 from __future__ import annotations
 
 import asyncio
@@ -27,7 +27,7 @@ LOOKUP = f"POST {MARKS}/GetStudentCourseData"
 
 @pytest.fixture
 async def walk(session, ucam):
-    """The session with the marks page already located in the menu."""
+    """A session that has found the marks already."""
     await resolve_page_url(session, MARKS)
     ucam.reset_log()
     return session

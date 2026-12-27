@@ -1,8 +1,4 @@
-"""GetNotice: the student's UCAM notices.
-
-{"program": "<programId> ", "roll": "<id>"} -> a JSON *string* holding an array of
-{Type, Program, PostedDate, PostedBy, NoticeTitle, NoticeDescription, FilePath, NoticeId}.
-"""
+"""The student's notices."""
 from __future__ import annotations
 
 import json
@@ -25,7 +21,6 @@ async def fetch_notices(session: UcamSession) -> list[Notice]:
     raw = await call_page_method(
         session,
         "GetNotice",
-        # The page's own script sends the program id with a trailing space.
         {"program": f"{program} ", "roll": session.roll},
     )
     return parse_notices(raw)

@@ -1,21 +1,4 @@
-"""Public UIU notices scraper.
-
-UIU publishes all notices as plain HTML on a PUBLIC page (no login):
-https://www.uiu.ac.bd/notice/  with pagination at /notice/page/N/. Newest first.
-
-Each notice on the LIST page is:
-    <div class="notice">
-      <div class="details">
-        <div class="date-container"><span class="date">June 30, 2026</span></div>
-        <div class="title"><a href="...">Notice title</a></div>
-      </div>
-    </div>
-
-The list page carries only title + date + link (the body/attachments live on each
-notice's own page). So this scraper returns those three fields per notice plus the
-total page count parsed from the pagination links — enough for a paginated list
-that deep-links out to the original notice.
-"""
+"""UIU's public notice board, newest first. No login."""
 from __future__ import annotations
 
 import re
@@ -37,7 +20,7 @@ def _clean(text: str) -> str:
 
 
 def parse_notices(html: str, *, page: int) -> UiuNoticesResponse:
-    """Parse one notice list page, including the total page count."""
+    """The notices of one page, and how many pages there are."""
     tree = parse(html)
     notices: list[UiuNotice] = []
     for node in tree.css("div.notice")[:_MAX_NOTICES]:
@@ -52,7 +35,6 @@ def parse_notices(html: str, *, page: int) -> UiuNoticesResponse:
         date_text = _clean(date_el.text()) if date_el is not None else None
         notices.append(UiuNotice(title=title, url=href, date_text=date_text))
 
-    # Total pages = the highest /notice/page/N link on the page (default 1).
     total = page
     for a in tree.css("a"):
         href = a.attributes.get("href") or ""
@@ -63,7 +45,7 @@ def parse_notices(html: str, *, page: int) -> UiuNoticesResponse:
 
 
 async def fetch_notices(page: int) -> UiuNoticesResponse:
-    """Fetch one page of notices: page 1 is /notice/, page N is /notice/page/N/."""
+    """Fetch one page of notices."""
     url = NOTICE_URL if page == 1 else f"{NOTICE_URL}page/{page}/"
     resp = await fetch(public_client(), "GET", url)
     resp.raise_for_status()

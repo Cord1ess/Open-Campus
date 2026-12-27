@@ -1,12 +1,4 @@
-"""Academic calendar scraper.
-
-UIU publishes its academic calendars as plain HTML tables on a PUBLIC page
-(no login): https://www.uiu.ac.bd/academics/calendar/. Each calendar is a
-``<table>`` of Date | Day | Event rows, preceded by a title like
-"Spring 2026 Trimester Undergraduate Programs [Revised]". The downloadable PDF
-is a scanned image (would need OCR), so we parse the HTML table instead — it's
-clean, structured, and always current.
-"""
+"""UIU's academic calendars, from its public website. No login."""
 from __future__ import annotations
 
 import re
@@ -84,8 +76,7 @@ def _parse_dates(text: str) -> tuple[str | None, str | None]:
 
 
 def _title_for_table(html: str, table_start: int) -> str | None:
-    """Find the calendar title by scanning the de-tagged text just before the
-    table. Titles aren't in heading elements, so we anchor to the table."""
+    """The calendar's title, from the text just before the table."""
     window = html[max(0, table_start - 900):table_start]
     window = re.sub(r"<[^>]+>", " ", window)
     window = re.sub(r"\s+", " ", window)

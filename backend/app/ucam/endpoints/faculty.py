@@ -1,7 +1,4 @@
-"""WeeklyRoutineViewer.aspx: every teacher's classes, counselling hours and rooms.
-
-The page lists all trimesters and opens with the latest one, which is often still
-empty; we only ever read the current one. Teachers and timetables come from PageMethods.
+"""Every teacher's classes, counselling hours and rooms in the current trimester.
 
 This is the same for every student, so what one student's session read is kept in memory
 for a while and given to the others. Errors are not shared: whoever needs something that
@@ -39,7 +36,7 @@ class _Cache:
         self.clear()
 
     def clear(self) -> None:
-        self.term_id = ""  # UCAM's number for the trimester of `teachers`
+        self.term_id = ""  # the trimester of `teachers`
         self.teachers: FacultyList | None = None
         self.read_at = 0.0
         self.weeks: dict[str, tuple[float, FacultyWeek]] = {}
@@ -86,8 +83,7 @@ async def _lookup(session: UcamSession, method: str, **payload: int) -> object:
 
 
 def current_trimester(html: str) -> tuple[str, str]:
-    """(UCAM's number, name) of the trimester the page's header calls the current one:
-    '263 - Fall 2026 (Semester), 263 - Fall 2026 (Trimester)'."""
+    """(number, name) of the current trimester."""
     tree = parse(html)
     current = text_by_id(tree, "ctl00_lblCurrent") or ""
     options = [o for o in select_options(tree, _TRIMESTER) if o[0].isdecimal() and o[1]]
@@ -147,7 +143,7 @@ def _slot(row: _SlotRow) -> FacultySlot:
         note, place = None, place or clean(repeated[1])
     kind = _KIND.get(row.kind or "", "other")
     start = _time(row.start)
-    # UCAM counts some classes up to the minute before they end (08:30 + 79 min).
+    # Some classes are given up to the minute before they end.
     end = start + timedelta(minutes=row.minutes)
     if end.minute % 10 == 9:
         end += timedelta(minutes=1)

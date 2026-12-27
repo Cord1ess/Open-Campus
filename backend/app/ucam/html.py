@@ -1,4 +1,4 @@
-"""Small helpers for reading UCAM's server-rendered ASP.NET pages."""
+"""Small helpers for reading pages."""
 from __future__ import annotations
 
 import re
@@ -8,18 +8,17 @@ from selectolax.parser import HTMLParser
 
 from app.ucam.session import UcamError
 
-# Client-id prefix of every control in a UCAM page's main content area.
+# What the ids used below start with.
 MAIN = "ctl00_MainContainer_"
 
-# UCAM's and UIU's largest pages have 3,000 tags, nested 32 deep. Reading takes far longer
-# the deeper they go, and everybody waits meanwhile.
+# Limits for one page. A deeply nested one takes long to read, and everybody waits meanwhile.
 _MAX_TAGS = 30_000
 _MAX_DEPTH = 100
 _TAG_RE = re.compile(r"<[a-zA-Z]")
 
 
 class UnreadablePage(UcamError):
-    """No page that UCAM or UIU would send."""
+    """Not a page that can be read safely."""
 
 
 def parse(html: str) -> HTMLParser:
@@ -71,8 +70,7 @@ def attr_by_id(tree: HTMLParser, node_id: str, attr: str) -> str | None:
 
 
 def grid_rows(tree: HTMLParser, table_id: str) -> list[list[str]]:
-    """Cell texts of a GridView's data rows (header rows use <th>, so they have no
-    <td> and are skipped)."""
+    """The texts of a table's rows, without its header."""
     table = tree.css_first(f"#{table_id}")
     if table is None:
         return []
@@ -81,7 +79,7 @@ def grid_rows(tree: HTMLParser, table_id: str) -> list[list[str]]:
 
 
 def hidden_fields(tree: HTMLParser) -> dict[str, str]:
-    """Name/value of every hidden input (ViewState et al.)."""
+    """Name and value of every hidden field."""
     return {
         name: node.attributes.get("value") or ""
         for node in tree.css("input[type=hidden]")
@@ -90,7 +88,7 @@ def hidden_fields(tree: HTMLParser) -> dict[str, str]:
 
 
 def clean(value: str | None) -> str | None:
-    """UCAM writes "-" where it has nothing."""
+    """The text, or None for an empty value or a dash."""
     text = " ".join((value or "").split())
     return text if text.strip("-") else None
 

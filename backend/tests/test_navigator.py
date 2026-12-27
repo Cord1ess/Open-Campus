@@ -1,5 +1,5 @@
-"""The menu crawl: finding a page's tokenized URL with as few requests as possible,
-and never mistaking a portal hiccup for "no such page"."""
+"""Finding a page with as few requests as possible, and never mistaking a hiccup for
+"no such page"."""
 from __future__ import annotations
 
 import asyncio
@@ -123,7 +123,6 @@ async def test_opens_only_the_hub_that_links_to_the_page(session, ucam, page, hu
 
 
 async def test_a_second_menu_entry_on_the_same_page_is_opened_too(session, ucam):
-    # "Registration" and "Scheduler" differ in their token only.
     url = await resolve_page_url(session, ROUTINES)
     assert url == f"https://ucam.uiu.ac.bd{ROUTINES}?mmi=cd34"
     assert ucam.log == [f"GET {REGISTRATION_HUB}"] * 2
@@ -141,14 +140,12 @@ async def test_concurrent_searches_share_the_crawl(session, ucam):
 async def test_missing_page_is_searched_once_then_remembered(session, ucam, monkeypatch):
     ucam.menu[BILL_HUB] = []
     assert await resolve_page_url(session, BILL) is None
-    # Nothing opened twice, but for the page that two menu entries share.
     opened = [call for call in ucam.log if call != f"GET {REGISTRATION_HUB}"]
     assert len(set(opened)) == len(opened) == len(ucam.log) - 2
     ucam.reset_log()
     assert "empty shell" in await fetch_page(session, BILL)
     assert ucam.log == [f"GET {BILL}"]
-    # Once the memory lapses the menu is searched again, and finds a page that was
-    # only missing for a while.
+    # Later it is looked for again, and found if it was only missing for a while.
     monkeypatch.setattr(navigator, "_MISSING_TTL_SECONDS", 0)
     ucam.menu[BILL_HUB] = [BILL]
     assert await resolve_page_url(session, BILL)
@@ -177,7 +174,6 @@ async def test_an_unrelated_broken_hub_does_not_matter(session, ucam):
 
 @pytest.mark.parametrize("trouble", ["timeout", "leaves UCAM"])
 async def test_an_unusable_menu_page_does_not_block_the_rest(session, ucam, trouble):
-    # The page sits in a hub that is only reached after the broken one.
     ucam.menu[ADMIN_HUB].append("/Misc/Odd.aspx")
     broken = "/COE/COEHome.aspx"
     if trouble == "timeout":
@@ -211,13 +207,11 @@ async def test_dead_session_stops_the_crawl(session, ucam):
     ucam.dead = True
     with pytest.raises(UcamSessionExpired):
         await fetch_page(session, BILL)
-    # The hub, then the home page to confirm; each bounces to the login page.
     assert [c for c in ucam.log if "Login" not in c] == [f"GET {BILL_HUB}", f"GET {HOME}"]
 
 
 @pytest.mark.usefixtures("long_way")
 async def test_searching_for_a_page_that_is_gone_opens_nothing_but_hubs(session, ucam):
-    # Opening "Trusted Devices" and following its links would end the session.
     ucam.menu[BILL_HUB] = []
     assert await resolve_page_url(session, BILL) is None
     assert all(call.endswith("Home.aspx") for call in ucam.log)

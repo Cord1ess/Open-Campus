@@ -1,9 +1,7 @@
-"""httpx client factories and the bounded fetch every outgoing request uses.
+"""The clients and the bounded fetch that every outgoing request uses.
 
-Building a TLS context parses the whole CA bundle, which blocks the event loop for
-tens of milliseconds and holds hundreds of kilobytes. The context carries no
-per-user state, so every client shares one. Clients themselves are never shared
-between students: each UCAM session owns its own cookie jar.
+Clients are never shared between students: each session has its own cookies. They only
+share the TLS settings, which are slow to build and hold nothing about anybody.
 """
 from __future__ import annotations
 
@@ -15,14 +13,13 @@ from app.config import settings
 
 _TLS_CONTEXT = httpx.create_ssl_context()
 
-# UCAM closes an idle connection after about two minutes, and opening a new one takes
-# as long as a page does. httpx would drop it after 5 seconds.
+# Opening a connection is slow, so it is kept for a while.
 _KEEP_ALIVE = httpx.Limits(max_keepalive_connections=2, keepalive_expiry=90)
 
-# UCAM and UIU pages are a few hundred kilobytes at most.
+# Far more than any real page.
 MAX_PAGE_BYTES = 5 * 1024 * 1024
 
-# A whole answer, however slowly it trickles in. UCAM's login can take 45 seconds.
+# A whole answer, however slowly it trickles in.
 MAX_SECONDS = 90
 
 _ACCEPT_HTML = (
@@ -57,8 +54,7 @@ def is_uiu_url(url: httpx.URL) -> bool:
 
 
 def with_tls(url: str | httpx.URL) -> httpx.URL:
-    """`url`, over https if it is UCAM's own plain-http address: behind a TLS proxy an
-    ASP.NET site may describe itself that way. Nothing is ever sent unencrypted."""
+    """`url`, over https if it is a plain-http address of UCAM. Nothing is sent unencrypted."""
     url = httpx.URL(url)
     secure = url.copy_with(scheme="https") if url.scheme == "http" else url
     return secure if is_ucam_url(secure) else url
@@ -123,14 +119,12 @@ async def _fetch(
 
 
 def new_ucam_client() -> httpx.AsyncClient:
-    """A client for one student's UCAM session. The headers match what the
-    configured browser User-Agent would send."""
+    """A client for one student's session, which can reach nothing but UCAM."""
     client = httpx.AsyncClient(
         base_url=settings.ucam_base_url,
         verify=_TLS_CONTEXT,
         limits=_KEEP_ALIVE,
-        # Fail fast if UCAM is unreachable, but give a slow-but-alive UCAM time to
-        # answer: its login postback can take tens of seconds under load.
+        # Fail fast if UCAM is unreachable, but give a slow answer time.
         timeout=httpx.Timeout(
             connect=10.0, read=settings.ucam_timeout_seconds, write=15.0, pool=10.0,
         ),

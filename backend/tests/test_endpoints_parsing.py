@@ -1,7 +1,4 @@
-"""Offline parsing tests using the exact JSON shapes captured from UCAM (HAR,
-2026-06-28). No live network — these guard against parser regressions and act as
-documentation of the upstream format.
-"""
+"""Offline tests for reading results and attendance, with made-up values."""
 from __future__ import annotations
 
 import pytest
@@ -11,7 +8,6 @@ from app.ucam.endpoints.notices import parse_notices
 from app.ucam.page_methods import parse_rows
 from app.ucam.session import UcamError
 
-# Real shapes from GetStudentResultSummary (values anonymized but structure exact).
 RESULTS_D = [
     {"__type": "ParentalPortal.ViewModels.StudentResultSummary",
      "AcademicCalenderID": 113, "Year": 2025, "TypeName": "Fall",

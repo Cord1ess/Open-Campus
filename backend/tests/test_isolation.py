@@ -21,8 +21,7 @@ _PAGES = ("/student/home", "/student/bill", "/student/course-history", "/auth/me
 
 
 class _Portal(FakeUcam):
-    """One portal for everyone, which goes by the login cookie alone, as UCAM does.
-    Its answers take a random while, so that the students' requests interleave."""
+    """One portal for everyone. Its answers take a random while, so that the students' requests interleave."""
 
     async def __call__(self, request: httpx.Request) -> httpx.Response:
         await asyncio.sleep(random.random() / 500)

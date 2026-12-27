@@ -1,9 +1,4 @@
-"""PreAdvising.aspx: courses offered for next-term registration + taken courses.
-
-Grid columns:
-  gvCoursePreRegistration: SL | Code | Title | Credits | Group | Offered trimester | Mandatory | Action
-  gvTakenCourse: SL | Code | Title | Credits | Grade | Group | Offered trimester
-"""
+"""The courses on offer for next trimester, and the ones already taken."""
 from __future__ import annotations
 
 from app.schemas.student import AdvisingResponse, OfferedCourse

@@ -1,11 +1,6 @@
-"""Generic ASP.NET WebForms postback driver.
+"""Changes what a page shows, by choosing something else in one of its lists.
 
-Some UCAM pages (item-wise marks) reveal data only after a __doPostBack: changing
-a dropdown posts the whole form back to the same page, which re-renders with new
-content. We echo the page's hidden fields (__VIEWSTATE, ...) and dropdown values,
-with __EVENTTARGET naming the dropdown that changed.
-
-Read-only: we only ever change view filters, never submit a state-changing control.
+Read only: nothing but such a choice is ever sent, never anything that changes a record.
 """
 from __future__ import annotations
 
@@ -24,7 +19,7 @@ def _selected_option(select: Node) -> str:
 
 
 def form_fields(tree: HTMLParser) -> dict[str, str]:
-    """The form state a browser would post back: hidden inputs + dropdowns."""
+    """The current choices on the page."""
     fields = hidden_fields(tree)
     for select in tree.css("select"):
         name = select.attributes.get("name")
@@ -34,7 +29,7 @@ def form_fields(tree: HTMLParser) -> dict[str, str]:
 
 
 def select_options(tree: HTMLParser, name: str) -> list[tuple[str, str]]:
-    """[(value, label)] of a dropdown, without its placeholder entries."""
+    """[(value, label)] of a list, without its placeholder entries."""
     select = tree.css_first(f'select[name="{name}"]')
     if select is None:
         return []
@@ -52,7 +47,7 @@ def is_placeholder(value: str) -> bool:
 async def postback(
     session: UcamSession, page_url: str, form: dict[str, str], *, control: str, value: str
 ) -> HTMLParser:
-    """Set dropdown `control` to `value`, post the form, return the new page."""
+    """Choose `value` in `control` and return the new page."""
     resp = await ucam_request(
         session,
         "POST",

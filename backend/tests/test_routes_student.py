@@ -202,7 +202,6 @@ async def test_avatar_redirect_within_ucam_is_followed(api, ucam, target):
 
 async def test_notices_use_the_students_program_and_roll(api, ucam):
     await api.get("/student/notices")
-    # UCAM's own page sends the program id with a trailing space.
     assert ucam.method_payloads == [{"program": "3 ", "roll": ROLL}]
 
 

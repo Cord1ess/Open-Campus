@@ -1,5 +1,4 @@
-"""StudentHome.aspx: identity, terms, quick stats, advisor and class routine,
-parsed from the server-rendered dashboard page."""
+"""The home page: identity, terms, quick stats, advisor and class routine."""
 from __future__ import annotations
 
 import logging
@@ -20,8 +19,8 @@ from app.ucam.session import (
     ucam_request,
 )
 
-# Login already downloads this page. The first /student/home right after it is
-# answered from that copy; every later one is fetched live.
+# The first /student/home right after a login is answered from what the login read; every
+# later one is fetched live.
 _LANDING_MAX_AGE_SECONDS = 30
 
 _MAX_PHOTO_BYTES = 2 * 1024 * 1024
@@ -29,8 +28,8 @@ _MAX_PHOTO_BYTES = 2 * 1024 * 1024
 log = logging.getLogger("open_campus.ucam")
 
 
-# Where the home page shows the student's roll. Only places that name it as such:
-# any other number on the page could belong to someone else.
+# Where the student's ID is. Only places that name it as such: any other number could
+# belong to someone else.
 _ROLL_RES = [
     re.compile(pattern, re.IGNORECASE) for pattern in (
         r'id="ctl00_MainContainer_Label1"[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}<',
@@ -54,8 +53,7 @@ def is_home(html: str) -> bool:
 
 
 def read_home(session: UcamSession, html: str) -> HomeSummary:
-    """Parse a freshly fetched home page and remember on the session what other
-    endpoints need from it: program id, photo URL, trimester and menu links.
+    """Read a fresh home page and remember on the session what other requests need from it.
 
     A page that names another student, or nobody, is never shown."""
     shown = extract_roll(html)
@@ -109,8 +107,8 @@ async def fetch_photo(session: UcamSession) -> tuple[bytes, str] | None:
 
 
 def _image_type(data: bytes) -> str | None:
-    """The media type by file signature. UCAM's own header isn't trusted: whatever
-    we label an image is served from our origin."""
+    """The media type by file signature, not by what the answer says: whatever we label an
+    image is served from our origin."""
     if data.startswith(b"\xff\xd8\xff"):
         return "image/jpeg"
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
@@ -123,9 +121,7 @@ def _image_type(data: bytes) -> str | None:
 
 
 def _parse_terms(label: str | None) -> list[Term]:
-    """Parse a term label like
-        '261 - Spring 2026 (Semester), 261 - Spring 2026 (Trimester)'
-    into one Term per code, collapsing the (Semester)/(Trimester) duplicates."""
+    """One Term per code from a label that can name the same one twice."""
     terms: dict[str, Term] = {}
     for piece in (label or "").split(","):
         piece = piece.strip()
@@ -148,9 +144,7 @@ _TIME_RE = re.compile(r"^(\d{1,2}:\d{2}\s*[AP]M)\s*-\s*(\d{1,2}:\d{2}\s*[AP]M)$"
 
 
 def _parse_routine(tree: HTMLParser) -> list[ClassSession]:
-    """Parse the Class_Schedule table, whose rows are either a day header (a single
-    cell naming a weekday) or a class: 'CSE 3411 (A)' and '08:30 AM-09:50 AM', with the
-    course's name as the row's tooltip."""
+    """The week's classes, by day."""
     table = tree.css_first(f"#{MAIN}Class_Schedule")
     if table is None:
         return []

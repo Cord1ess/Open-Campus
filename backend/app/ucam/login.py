@@ -1,19 +1,7 @@
-"""UCAM login.
+"""Signs a student in.
 
-It is an ASP.NET AJAX async (UpdatePanel) postback, not a plain form POST:
-
-  1. GET  /Security/Login.aspx
-       -> session cookies + the hidden ViewState fields
-  2. POST /Security/Login.aspx with those fields, the credentials and the async
-     markers (ScriptManager field, __ASYNCPOST=true, __EVENTTARGET/__EVENTARGUMENT)
-       -> text/plain in the pipe-delimited async format; on success it carries a
-          pageRedirect to StudentHome.aspx
-  3. GET  the redirect target
-       -> the authenticated landing page, which we read the student's roll from
-
-Step 1 needs nothing from the student, so prepare() can do it while they are typing.
-
-The password is used only here and never stored.
+The password is used only here and never stored. What is needed before it can be
+used holds nothing about a student, so prepare() gets that while they are typing.
 """
 from __future__ import annotations
 
@@ -47,21 +35,16 @@ _LOGIN_BUTTON_VALUE = "LOG IN"
 _DEFAULT_SCRIPT_MANAGER = "scMgtMas"
 _DEFAULT_UPDATE_PANEL = "upMain"
 
-# Shorter than UCAM keeps the connection open, so a prepared login can still use it.
+# After that a prepared form is not used any more.
 _PREPARED_SECONDS = 80
 
 
 def _find_scriptmanager_field(html: str) -> str | None:
-    """The ScriptManager field's NAME, from the first argument of
-    Sys.WebForms.PageRequestManager._initialize('scMgtMas', ...)."""
     m = re.search(r"PageRequestManager\._initialize\(\s*'([^']+)'", html)
     return m.group(1) if m else None
 
 
 def _find_update_panel(html: str) -> str:
-    """The id of the UpdatePanel that owns the login postback: 'upMain' if the page
-    has it, else the innermost (last) panel of the PageRequestManager init array,
-    else the first id starting with 'up'."""
     if f'id="{_DEFAULT_UPDATE_PANEL}"' in html:
         return _DEFAULT_UPDATE_PANEL
     init = html.partition("PageRequestManager._initialize(")[2][:2000]
@@ -77,9 +60,7 @@ def _find_update_panel(html: str) -> str:
 
 
 def _parse_async_redirect(text: str) -> str | None:
-    """The target of the 'pageRedirect' record in an async-postback response, e.g.
-    '123|pageRedirect||%2fSecurity%2fStudentHome.aspx%3fmmi%3d...|' (UCAM
-    percent-encodes it). None if absent: bad credentials re-render the panel."""
+    """Where a successful login leads, or None."""
     m = re.search(r"\|pageRedirect\|\|([^|]+)\|", text) or re.search(
         r"pageRedirect\|\|?([^|]+)\|", text
     )
@@ -90,17 +71,15 @@ def _parse_async_redirect(text: str) -> str | None:
 
 
 def _is_form_answer(text: str) -> bool:
-    """Whether an async postback was answered as such, e.g. with the form and its
-    message for wrong credentials ('1|#||4|5091|updatePanel|upMain|...'). A
-    maintenance page isn't, and neither is '0|error|500|...|': the password may have
-    been right."""
+    """Whether this is a real answer to the login. If not, the password may have been right,
+    so it must not count as wrong."""
     record = re.match(r"\s*\d+\|[^|<]+\|", text)
     return record is not None and "|error|" not in text
 
 
 @dataclass
 class _LoginForm:
-    """An unused login page and the client (cookies, connection) that fetched it."""
+    """An unused form and the client that fetched it."""
 
     client: httpx.AsyncClient
     html: str
@@ -174,8 +153,7 @@ async def _take_prepared() -> _LoginForm | None:
 async def login(student_id: str, password: str) -> UcamSession:
     """Log in and return the live session.
 
-    Raises UcamLoginError on bad credentials, UcamError on transport or layout
-    problems."""
+    Raises UcamLoginError on bad credentials, UcamError on any other trouble."""
     try:
         if form := await _take_prepared():
             try:
@@ -183,7 +161,7 @@ async def login(student_id: str, password: str) -> UcamSession:
             except (httpx.NetworkError, httpx.ProtocolError, httpx.HTTPStatusError) as exc:
                 log.info("login: prepared form failed (%s); starting over", type(exc).__name__)
         return await _submit(await _open_form(), student_id, password)
-    # ValueError: a malformed redirect target or link on the page.
+    # ValueError: a malformed address.
     except (httpx.HTTPError, httpx.InvalidURL, ValueError) as exc:
         raise UcamError(f"login request failed: {type(exc).__name__}") from exc
 
@@ -242,13 +220,12 @@ async def _authenticate(form: _LoginForm, student_id: str, password: str) -> Uca
     if "mmi=" not in landing_url:
         log.warning("login: landing URL has no mmi token; PageMethods may fail")
 
-    # The roll is the trusted identity for every data call. If the authenticated
-    # page doesn't show it, refuse: falling back to the typed id would trust
-    # client-supplied input.
+    # The ID that UCAM shows is the trusted identity for every request. Without it, refuse:
+    # the typed one is only what somebody claims.
     roll = home.extract_roll(landing.text)
     if roll is None:
         raise UcamError("no roll on the landing page; UCAM's layout may have changed")
-    # UCAM must have opened the account that was asked for.
+    # It must be the account that was asked for.
     if student_id.isdecimal() and student_id.lstrip("0") != roll.lstrip("0"):
         raise UcamError("the landing page belongs to another student")
 

@@ -1,8 +1,4 @@
-"""GetStudentAttendanceSummary: per-course attendance.
-
-{"roll": "<id>"} -> [{FormalCode, Title, SectionName, AbsentCount, PresentCount,
-TotalClassHeld, RemainClass}, ...]
-"""
+"""Attendance per course."""
 from __future__ import annotations
 
 from app.schemas.student import CourseAttendance

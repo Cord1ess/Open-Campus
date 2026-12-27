@@ -79,7 +79,7 @@ _MC = "ctl00_MainContainer_"
 
 
 def _totals(billed="", discount="", paid="", balance="") -> str:
-    """The server-rendered summary input boxes (UCAM's own computed totals)."""
+    """The totals that UCAM gives itself."""
     def inp(name, val):
         return f'<input id="{_MC}{name}" type="text" value="{val}">'
     return (inp("txtTotalFee", billed) + inp("txtTotalDiscount", discount)
@@ -101,8 +101,7 @@ def test_parse_bill_prefers_authoritative_totals_over_grid_sum():
 
 
 def test_parse_bill_falls_back_to_grid_when_totals_absent():
-    # No txt* fields (older/JS-only render) -> sum the grid, balance stays None
-    # so the route fills it from the home page.
+    # Without totals, add up the entries. The balance stays None, so the route fills it in.
     html = _grid(_row(["1", "Tuition Fee", "X", "3", "19,500", "0", "0",
                        "t", "d", ""]))
     bill = parse_bill(html)
@@ -111,7 +110,7 @@ def test_parse_bill_falls_back_to_grid_when_totals_absent():
 
 
 def test_parse_bill_tolerates_extra_trailing_columns():
-    # Some accounts/config append a hidden action cell — read the first 10.
+    # A row can have more cells: read the first 10.
     html = _grid(
         "<tr>"
         + "".join(f"<td>{c}</td>" for c in
@@ -153,14 +152,14 @@ def test_parse_bill_discount_only_row():
 
 
 def test_parse_bill_extracts_payment_gateways():
-    # The gateway buttons call ShowGatewayModal(id,'code'); we surface the codes.
+    # The ways to pay.
     html = _totals(balance="0") + _grid("") + (
         '<img onclick="ShowGatewayModal(4,\'bk\')">'
         '<img onclick="ShowGatewayModal(1,\'vs\')">'
         '<img onclick="ShowGatewayModal(2,\'ms\')">'
         '<img onclick="ShowGatewayModal(3,\'nx\')">'
         '<img onclick="ShowGatewayModal(5,\'mx\')">'
-        # duplicate (the radio button) must not double-count
+        # a duplicate must not count twice
         '<input onclick="ShowGatewayModal(4,\'bk\');">'
     )
     methods = parse_bill(html).payment_methods

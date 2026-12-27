@@ -34,7 +34,7 @@ from app.ucam.http import close_public_client
 from app.ucam.login import discard_prepared
 
 logging.basicConfig(level=logging.DEBUG if settings.debug else logging.INFO)
-# httpx logs every request URL at INFO, and UCAM's URLs carry students' nav tokens.
+# httpx logs every request URL at INFO, and those can be private.
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 private_logs.install()

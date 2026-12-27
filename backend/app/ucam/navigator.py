@@ -1,22 +1,7 @@
-"""UCAM page navigator: resolves an .aspx page to its live, mmi-tokenized URL.
+"""Finds the address of a page for a session, with as few requests as possible.
 
-UCAM pages are reached with an `mmi=<hex>` token in the query string; a bare GET
-of e.g. /Student/StudentCourseHistory.aspx returns an empty shell. The tokens are
-handed out by the menu links: the home page links to section hubs (BillHome,
-RegistrationHome, ...) and each hub links to its leaf pages. So we find a page by
-opening hubs breadth-first, remembering per session every link seen and every page
-visited, which means no menu page is fetched twice.
-
-Two menu entries can share one hub page and differ in the token alone ("Registration"
-and "Scheduler" do), each listing its own pages. The home page has them both.
-
-A leaf page carries its hub's token, so the pages in _SHORTCUTS are opened without
-visiting their hub first. If UCAM turns such an address down the page is found the long
-way, and after a few times in a row (a wrong token also ends the session) shortcuts are
-left alone for a while.
-
-Only hubs are opened. Other pages repeat their hub's links at best, and the links on
-"Trusted Devices" all carry one wrong token, with which UCAM ends the session.
+What has been found is remembered for as long as the session lives. Only pages that lead
+to others are opened on the way: following any other link can end the session.
 """
 from __future__ import annotations
 
@@ -38,27 +23,24 @@ from app.ucam.session import (
 
 log = logging.getLogger("open_campus.ucam")
 
-# href="...SomePage.aspx?mmi=abc123": internal links carrying a nav token.
 _LINK_RE = re.compile(r'href="([^"]*\.aspx\?mmi=[0-9a-fA-F]+)"', re.IGNORECASE)
 
-# Pages up to this many links away from the home page are opened while searching.
+# How far to search.
 _MAX_DEPTH = 2
 
-# How long to remember that the menu doesn't offer a page, before looking again.
+# How long to remember that a page wasn't found.
 _MISSING_TTL_SECONDS = 5 * 60
 
-# With this many menu pages not answering, the portal is down: stop searching.
+# With this many pages not answering, the portal is down: stop searching.
 _MAX_UNREACHABLE = 2
 
-# Every page of UCAM's menu that links to others is named like this.
 _HUB_ENDING = "home.aspx"
 
-# Section of a page -> section of the hub that links to it, where they differ.
+# Where to look first.
 _HUB_SECTION = {
     "student": "registration", "scheduler": "registration", "result": "gradesheetadmin"}
 
-# Page -> the hub it belongs to. Not the weekly routine: its hub's address is in the
-# menu twice, and only the links on it tell which token is the right one.
+# Pages whose address can be told without a search. If it turns out wrong, search after all.
 _REGISTRATION = "/registration/registrationhome.aspx"
 _SHORTCUTS = {
     "/bill/studentgeneralbillv2.aspx": "/bill/billhome.aspx",
@@ -94,8 +76,7 @@ def _is_hub(key: str) -> bool:
 
 
 def record_links(session: UcamSession, html: str, page_url: str, *, depth: int = 0) -> None:
-    """Remember the menu links on a page (`depth` = its hops from the home page)
-    and mark the page as visited."""
+    """Remember the links on a page and mark it as visited."""
     _record(session, html, page_url, key=_path(page_url), depth=depth)
 
 
@@ -109,7 +90,7 @@ def _record(session: UcamSession, html: str, page_url: str, *, key: str, depth: 
             continue
         found = _path(url)
         if depth == 0 and _is_hub(found) and nav.urls.get(found, url) != url:
-            found += f"?{urlparse(url).query}"  # another menu entry on the same page
+            found += f"?{urlparse(url).query}"  # a second address of the same page
         nav.urls.setdefault(found, url)
         nav.depth.setdefault(found, depth + 1)
 
@@ -124,10 +105,10 @@ async def _visit_home(session: UcamSession) -> None:
 
 
 async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
-    """The live URL for `page_path`, or None if the menu doesn't offer it.
+    """The address of `page_path`, or None if there is none for this student.
 
-    Raises if the search couldn't be completed, so a portal hiccup is never
-    mistaken for "no such page"."""
+    Raises if the search couldn't be completed, so a hiccup is never mistaken for
+    "no such page"."""
     target = page_path.lower()
     nav = session.nav
     async with nav.lock:
@@ -135,8 +116,7 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
         if missing_at is not None and time.monotonic() - missing_at < _MISSING_TTL_SECONDS:
             return None
         if missing_at is not None:
-            # Look again from scratch: a page may have been temporarily without its
-            # links (a maintenance notice) when it was visited.
+            # Look again from scratch: the page may only have been missing for a while.
             del nav.missing_at[target]
             nav.visited.clear()
         if target not in nav.urls and not nav.visited:
@@ -164,18 +144,17 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
                     raise failure
                 nav.missing_at[target] = time.monotonic()
                 return None
-            # Nearest first; within a level, the hub of the page's section first.
+            # Nearest first.
             path = min(candidates, key=lambda p: (nav.depth[p], _section(p) != section))
             try:
                 await _visit(session, path, nav.urls[path], depth=nav.depth[path])
             except UcamSessionExpired:
-                # Either the session died, or this student may not open this one
-                # page. The home page tells which: it raises if the session is dead.
+                # Either the session has ended, or only this page can't be opened. The home page
+                # tells which: it raises if the session has ended.
                 if not session_confirmed:
                     await _visit_home(session)
                     session_confirmed = True
-                # UCAM also shows its login page now and then for no reason, so once
-                # is not enough.
+                # Once may be a hiccup.
                 (nav.visited if path in bounced else bounced).add(path)
             except UcamStatusError as exc:
                 log.warning("menu page unavailable: %s", exc)
@@ -198,8 +177,7 @@ async def resolve_page_url(session: UcamSession, page_path: str) -> str | None:
 
 
 async def page_url(session: UcamSession, page_path: str) -> str:
-    """The URL to use for `page_path`. If the menu doesn't offer the page, this is
-    the bare URL, which UCAM answers with an empty shell."""
+    """The address to use for `page_path`, also where none was found."""
     return await resolve_page_url(session, page_path) or urljoin(
         settings.ucam_base_url, page_path
     )
@@ -208,10 +186,9 @@ async def page_url(session: UcamSession, page_path: str) -> str:
 async def fetch_page(
     session: UcamSession, page_path: str, *, landmark: str = ""
 ) -> str:
-    """Fetch a UCAM data page's HTML through its live mmi-tokenized URL.
+    """Fetch a page.
 
-    `landmark` is part of every such page. Where the menu offers the page but the
-    answer lacks it (a maintenance notice, a redirect), that is an error: the app
+    `landmark` is part of every such page. An answer without it is an error: the app
     would keep the empty answer in place of what it has."""
     global _shortcut_failures, _shortcut_failed_at
     nav, target = session.nav, page_path.lower()
@@ -221,7 +198,7 @@ async def fetch_page(
     try:
         html = await _fetch_page(session, url, landmark)
     except (UcamSessionExpired, UcamStatusError, _WrongPage) as exc:
-        # The address may have been wrong. The long way tells.
+        # The address may have been wrong. The search tells.
         refused = isinstance(exc, UcamSessionExpired) or (
             isinstance(exc, UcamStatusError) and exc.status_code < 500)
         if refused and not (session.closed or nav.shortcut_failed):

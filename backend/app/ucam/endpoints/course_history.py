@@ -1,9 +1,4 @@
-"""StudentCourseHistory.aspx: full course history + per-trimester GPA.
-
-Grid columns:
-  gvRegisteredCourse: Trimester | Course ID | Course Name | Credit | Grade | Point | Status
-  gvResult: Trimester | Credit(Prob) | TermGPA(Prob) | CGPA(Prob) | Credit(Tx) | GPA(Tx) | CGPA(Tx)
-"""
+"""The full course history and the GPA of each trimester."""
 from __future__ import annotations
 
 from app.schemas.student import CourseHistoryResponse, HistoryCourse, TrimesterGpa
@@ -39,7 +34,7 @@ def parse_course_history(html: str) -> CourseHistoryResponse:
             is_running=running,
         ))
 
-    # Columns 4-6 are the transcript figures, the official GPA/CGPA.
+    # The official GPA and CGPA.
     gpas = [
         TrimesterGpa(
             trimester=r[0] or None, credit=number(r[4]), gpa=number(r[5]), cgpa=number(r[6]),

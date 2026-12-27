@@ -1,6 +1,6 @@
 // Data models mirroring the backend's student JSON responses.
 //
-// Parsers are null-tolerant: real UCAM data has edge cases the sample HAR didn't
+// Parsers are null-tolerant: real data has edge cases
 // (e.g. an in-progress semester with no GPA yet), so missing/null fields default
 // rather than throw.
 

@@ -46,14 +46,13 @@ from app.ucam.endpoints import (
 
 router = APIRouter(prefix="/student", tags=["student"])
 
-# A dropdown value from UCAM, always taken from an earlier response of ours.
+# A value from an earlier response of ours.
 OptionValue = Annotated[str, Query(min_length=1, max_length=64)]
 
 
 @router.get("/avatar")
 async def get_avatar(session: CurrentSession) -> Response:
-    """Proxy the student's profile photo: it sits behind the UCAM session on
-    another origin, so the app can't fetch it directly."""
+    """The student's profile photo, which the app can't fetch itself."""
     photo = await head_start.fetch(session, "photo")
     if photo is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, detail="No profile photo.")
@@ -61,7 +60,7 @@ async def get_avatar(session: CurrentSession) -> Response:
     return Response(content, media_type=media_type)
 
 
-# The PageMethod models carry UCAM's key names as aliases, hence
+# Some models have aliases that are not for the app, hence
 # response_model_by_alias=False on the routes that return them.
 
 
@@ -126,8 +125,7 @@ async def get_mark_details(
 
 @router.get("/class-times", response_model=list[CourseTimes])
 async def get_class_times(session: CurrentSession):
-    """The rooms and teachers of this trimester's classes, which the routine on the
-    home page doesn't give."""
+    """The rooms and teachers of this trimester's classes."""
     return await marks.fetch_class_times(session)
 
 

@@ -1,6 +1,4 @@
-"""Offline tests for the UCAM login helpers: hidden-field scraping, ScriptManager
-discovery, async-redirect parsing, and roll extraction. No live network.
-"""
+"""Offline tests for the login helpers."""
 from __future__ import annotations
 
 import pytest
@@ -41,7 +39,6 @@ def test_find_scriptmanager_field():
 
 
 def test_find_update_panel_falls_back_to_default():
-    # No panel markers at all -> verified default.
     assert _find_update_panel("<html></html>") == "upMain"
 
 
@@ -54,7 +51,6 @@ def test_find_update_panel_from_the_init_array():
 def test_is_login_url_precise():
     assert is_login_url("/Security/Login.aspx") is True
     assert is_login_url("https://ucam.uiu.ac.bd/Security/Login.aspx?x=1") is True
-    # A legit post-login URL containing 'login' as a query value must NOT match.
     assert is_login_url("/Security/StudentHome.aspx?ReturnUrl=/Login") is False
     assert is_login_url("/Security/StudentHome.aspx") is False
 
@@ -65,7 +61,6 @@ def test_looks_like_login_page():
 
 
 def test_parse_async_redirect_url_encoded():
-    # The live response gives the redirect percent-ENCODED; it must be decoded.
     enc = "123|pageRedirect||%2fSecurity%2fStudentHome.aspx%3fmmi%3dabc123|"
     assert _parse_async_redirect(enc) == "/Security/StudentHome.aspx?mmi=abc123"
 

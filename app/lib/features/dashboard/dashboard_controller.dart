@@ -82,7 +82,7 @@ class ResourceController<T> extends StateNotifier<ResourceState<T>> {
   final T Function(Map<String, dynamic>) parse;
 
   /// How long a copy counts as fresh. Within this window opening the app or a
-  /// tab doesn't touch the network, which keeps scrape load off UCAM;
+  /// tab doesn't touch the network, which spares UCAM the requests;
   /// pull-to-refresh (force) always does.
   final Duration freshFor;
 
