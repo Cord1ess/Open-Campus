@@ -27,4 +27,6 @@ EXPOSE 8000
 
 # Honor the platform's $PORT if provided (Render/Fly/etc.), default 8000.
 # One worker: sessions and rate limits live in this process's memory.
-CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]
+# Idle connections stay open longer than the proxy in front keeps them. Otherwise one
+# can close just as the proxy sends a request, which then fails.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1 --timeout-keep-alive 120"]

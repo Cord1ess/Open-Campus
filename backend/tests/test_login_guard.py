@@ -77,7 +77,7 @@ async def test_a_rush_of_valid_logins_from_one_address_is_served(ucam, anon, mon
     assert {r.status_code for r in results} == {200}
 
 
-@pytest.mark.parametrize("hops, served", [(1, 30), (0, 100)])
+@pytest.mark.parametrize("hops, served", [(1, 60), (0, 100)])
 async def test_only_so_many_logins_can_wait(ucam, anon, monkeypatch, hops, served):
     monkeypatch.setattr(settings, "trusted_proxy_hops", hops)
     monkeypatch.setattr(login_guard, "_slots", asyncio.Semaphore(8))

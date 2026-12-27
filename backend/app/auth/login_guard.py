@@ -24,15 +24,17 @@ from app.ucam.session import UcamLoginError
 account_limiter = SlidingWindowLimiter(max_events=5, window_seconds=300)
 address_limiter = SlidingWindowLimiter(max_events=100, window_seconds=300)
 
-# Logins in progress against UCAM at any time, across all users.
-MAX_CONCURRENT_LOGINS = 8
+# Logins in progress against UCAM at any time, across all users. Even if UCAM takes
+# seconds to answer, that is about as many as this server's processor can serve.
+MAX_CONCURRENT_LOGINS = 12
 _MAX_WAIT_SECONDS = 30
 _slots = asyncio.Semaphore(MAX_CONCURRENT_LOGINS)
 
 # Those and the ones waiting for a slot. More could not be served in time and would only
 # use up memory.
 _MAX_LOGINS = 100
-_MAX_LOGINS_PER_ADDRESS = 30  # so that one client can't take all the places
+# So that one client can't take all the places. A whole campus can share one address.
+_MAX_LOGINS_PER_ADDRESS = 60
 _logins: Counter[str] = Counter()  # by address
 
 _ID_RE = re.compile(r"[A-Za-z0-9._@-]{1,64}")

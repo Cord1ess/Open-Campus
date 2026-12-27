@@ -158,5 +158,11 @@ After deploy, confirm `https://<your-service>.onrender.com/health` returns
 > there are the "Keep backend warm" workflow and the app itself, which wakes the server as
 > soon as it opens and holds its other requests until it answers.
 
+**What it can take.** Measured on one computer against a made-up portal, with a tenth of a
+processor as on Render's free plan: about 1.5 students a second can open the app, each within
+some 6 seconds. In a rush, those who would wait longer than 30 seconds are asked to try again.
+500 signed-in students take about 180 MB of memory. The processor is the limit, so a plan with
+more of it helps first.
+
 Runs as a single process (sessions + rate-limit are in-memory). For multiple
 instances, move `session_store` and `rate_limit` to Redis.
