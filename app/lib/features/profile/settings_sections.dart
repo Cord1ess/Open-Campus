@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -212,7 +213,9 @@ class _StorageSectionState extends ConsumerState<StorageSection> {
         ListRow(
           icon: AppIcons.storage,
           title: summary,
-          subtitle: 'So the app opens at once. The server keeps nothing.',
+          subtitle: kIsWeb
+              ? 'In this tab only. The server keeps nothing.'
+              : 'So the app opens at once. The server keeps nothing.',
           subtitleLines: 2,
           trailing: TextButton(
             onPressed: empty || _clearing ? null : _clear,

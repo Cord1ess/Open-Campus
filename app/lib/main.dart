@@ -9,6 +9,7 @@ import 'core/theme/browser_theme_color.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/academics/calendar_reminders.dart';
 import 'features/auth/auth_controller.dart';
+import 'features/auth/idle_sign_out.dart';
 import 'features/auth/session_expired_overlay.dart';
 import 'features/auth/login_screen.dart';
 import 'features/common/splash_screen.dart';
@@ -143,7 +144,10 @@ class _RootState extends ConsumerState<_Root> {
     ref.listen(authControllerProvider, _onAuthChanged);
     // Alive for the whole session, so reminders follow calendar changes even if
     // the calendar page is never opened.
-    if (auth is AuthSignedIn) ref.listen(calendarRemindersProvider, (_, __) {});
+    if (auth is AuthSignedIn) {
+      ref.listen(calendarRemindersProvider, (_, __) {});
+      ref.listen(idleSignOutProvider, (_, __) {});
+    }
 
     final Widget child;
     String key;

@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'key_value_store.dart';
 
 /// On-device last-view cache: the last successful payload per resource and when
-/// it was fetched, so the app opens instantly and still works offline. The
-/// server stores nothing.
+/// it was fetched, so the app opens instantly and still works offline (in a browser
+/// only until the page is reloaded). The server stores nothing.
 ///
 /// Student data is kept apart from shared public data (catalog, calendar), see
 /// [openStudentStore]. Every entry is stamped with the account it belongs to, which
@@ -73,10 +73,7 @@ class LocalCache {
   Future<bool> resume(String account) async {
     _account = account;
     final store = await openStudentStore();
-    if (kIsWeb) {
-      // Earlier versions kept it where it outlives the tab.
-      await _remove(await openPreferences(), _isOfStudent);
-    }
+    await _removeEarlier();
     return store.keys
         .where((k) => k.startsWith(_studentPrefix))
         .any((k) => _isOwn(store.read(k) ?? ''));
@@ -125,7 +122,14 @@ class LocalCache {
   static Future<void> _clearStudentEntries({bool keepOwner = false}) async {
     bool test(String k) => _isOfStudent(k) && !(keepOwner && k == _ownerKey);
     await _remove(await openStudentStore(), test);
-    if (kIsWeb) await _remove(await openPreferences(), _isOfStudent);
+    await _removeEarlier();
+  }
+
+  /// Earlier versions wrote student data to the browser's storages.
+  static Future<void> _removeEarlier() async {
+    if (!kIsWeb) return;
+    await _remove(await openPreferences(), _isOfStudent);
+    if (openTabStore() case final tab?) await _remove(tab, _isOfStudent);
   }
 
   static bool _isOfStudent(String k) =>

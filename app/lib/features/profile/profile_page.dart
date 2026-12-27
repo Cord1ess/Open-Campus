@@ -67,7 +67,7 @@ class ProfilePage extends ConsumerWidget {
     const privacy = InfoNote(
       icon: AppIcons.privacy,
       text: 'Your password is never saved. Our servers keep no copy of your '
-          'data; the app saves your last view on this device only, and logging '
+          'data; the app keeps your last view on this device only, and logging '
           'out clears it.',
     );
 

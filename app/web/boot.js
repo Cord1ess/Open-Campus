@@ -1,6 +1,45 @@
 // Page boot helpers. Kept in a file of its own so the published page can run under
 // a Content-Security-Policy without 'unsafe-inline' scripts.
 (function () {
+  // What the app keeps in sessionStorage must go when the student leaves. But browsers
+  // bring it back with a tab that is reopened, by whoever sits there next. So it only
+  // stays through a reload, or in a tab that the browser unloaded to save memory. This
+  // runs before the app does.
+  (function () {
+    var KEY = 'oc_left', RELOAD = 30000, UNLOADED = 15 * 60000;
+    var store, over = false;
+    try { store = window.sessionStorage; } catch (e) { return; }
+
+    function mark(how) {
+      if (over) return;
+      try { store.setItem(KEY, how + ':' + Date.now()); } catch (e) { store.clear(); }
+    }
+
+    var left = (store.getItem(KEY) || '').split(':'), ago = Date.now() - left[1];
+    var visit = performance.getEntriesByType('navigation')[0];
+    var reloaded = ago < 2000 || (ago < RELOAD && visit && visit.type === 'reload');
+    // Safari on a phone doesn't tell that it unloaded the tab.
+    var unloaded = left[0] === 'hidden' && ago < UNLOADED &&
+      (document.wasDiscarded || matchMedia('(pointer: coarse)').matches);
+    if (reloaded || unloaded) store.removeItem(KEY); else store.clear();
+
+    if (document.visibilityState === 'hidden') mark('hidden');
+    document.addEventListener('visibilitychange', function () {
+      if (document.visibilityState === 'hidden') mark('hidden');
+      else store.removeItem(KEY);
+    });
+    window.addEventListener('pagehide', function () { mark('closed'); });
+
+    // Back to the page with everything still in memory: start over.
+    window.addEventListener('pageshow', function (event) {
+      if (!event.persisted) return;
+      document.documentElement.hidden = true;
+      over = true;
+      store.clear();
+      location.reload();
+    });
+  })();
+
   var workers = navigator.serviceWorker;
   var scope = document.baseURI;
 

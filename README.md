@@ -72,7 +72,8 @@ If the server had to restart, the first sign-in can take a minute or two.
 - **Teachers' counselling hours** compared with your own week.
 - **Faster:** the app opens from your device, and the server reads your pages ahead of time.
 - **Safer:** the app can't save your UCAM password any more. In a browser, your data goes when you
-  close the tab. Nothing of one student is left for the next on a shared device.
+  close the tab or leave it alone for 15 minutes. Nothing of one student is left for the next on a
+  shared device.
 
 ## Privacy
 
@@ -81,7 +82,8 @@ If the server had to restart, the first sign-in can take a minute or two.
 | **Your password** | Sent to our server once, to sign in to UCAM, and then dropped. Neither the server nor the app saves it. |
 | **Your data** | Read from UCAM when you ask for it. The server has no database and writes none of it to disk. |
 | **Your session** | Kept in the server's memory until you log out, or for about an hour. |
-| **On your device** | The last view of your pages, so that the app opens at once. Logging out deletes it. In a browser, so does closing the tab. |
+| **On your device** | On a phone, the last view of your pages, so that the app opens at once. Logging out deletes it. A browser saves none of them; there, closing the tab or 15 minutes without using it also sign you out. |
+| **The server's log** | Says that a page was asked for and whether it worked. No names, IDs, addresses, courses or marks. |
 | **Other students** | Every sign-in has its own separate UCAM session, and the server reads who you are from UCAM, never from the app. |
 
 Signing in means your password passes through our server. If you'd rather not rely on our word,

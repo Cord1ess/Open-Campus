@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../features/auth/auth_controller.dart';
@@ -9,6 +10,10 @@ import 'cache/local_cache.dart';
 final tokenStorageProvider = Provider((_) => TokenStorage());
 
 final localCacheProvider = Provider((_) => LocalCache());
+
+/// Whether the next person can simply go on using the app. A browser may be on
+/// anybody's computer; a phone has its own lock.
+final sharedDeviceProvider = Provider((_) => kIsWeb);
 
 /// The current token, in memory. Set by the auth controller, which also keeps
 /// it in secure storage.

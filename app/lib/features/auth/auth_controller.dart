@@ -42,6 +42,8 @@ class AuthController extends StateNotifier<AuthState> {
   final Ref _ref;
 
   static const _endedMessage = 'Your session ended. Please log in again.';
+  static const _idleMessage =
+      'You were logged out because nobody used the app for a while.';
 
   Future<void>? _signingOut;
 
@@ -117,8 +119,12 @@ class AuthController extends StateNotifier<AuthState> {
   }
 
   /// The user's own "Log out".
-  Future<void> logout() async {
-    await _signOut();
+  Future<void> logout() => _leave();
+
+  /// Signs out and removes every trace of the student, their ID and calendar reminders
+  /// included.
+  Future<void> _leave({String? message}) async {
+    await _signOut(message: message);
     await _quietly(_ref.read(localCacheProvider).clearStudentData);
     await _quietly(_clearReminders);
   }
@@ -126,9 +132,14 @@ class AuthController extends StateNotifier<AuthState> {
   Future<void> _clearReminders() =>
       _ref.read(calendarRemindersProvider.notifier).clear();
 
-  /// The server no longer knows our session, or UCAM ended it. The calendar
+  /// The server no longer knows our session, or UCAM ended it. On a phone the calendar
   /// reminders stay for when the same student comes back, see [_begin].
-  Future<void> sessionEnded() => _signOut(message: _endedMessage);
+  Future<void> sessionEnded() => _ref.read(sharedDeviceProvider)
+      ? _leave(message: _endedMessage)
+      : _signOut(message: _endedMessage);
+
+  /// Nobody has used the app for a while, see [idleSignOutProvider].
+  Future<void> leftAlone() => _leave(message: _idleMessage);
 
   /// Signs out locally first, so it is instant and works offline; the server is
   /// told in the background. The student's data is wiped from this device.

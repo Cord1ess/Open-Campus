@@ -7,8 +7,8 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 /// Keychain on iOS, Keystore on Android.
 ///
 /// Browsers have no such place. There it goes to sessionStorage, which survives
-/// a reload but not closing the tab, and isn't shared with other sites' tabs on
-/// the same origin.
+/// a reload and isn't shared with other tabs. `web/boot.js` empties it when a closed
+/// tab is reopened.
 class TokenStorage {
   static const _key = 'oc_token';
   final _storage = const FlutterSecureStorage(

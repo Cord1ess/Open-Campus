@@ -4,8 +4,8 @@ import 'key_value_store.dart';
 
 KeyValueStore? openTabStore() => const _TabStore();
 
-/// The browser's sessionStorage: survives a reload but not closing the tab, and no
-/// other tab can read it.
+/// The browser's sessionStorage: survives a reload, and no other tab can read it.
+/// `web/boot.js` empties it when a closed tab is reopened.
 class _TabStore implements KeyValueStore {
   const _TabStore();
 
