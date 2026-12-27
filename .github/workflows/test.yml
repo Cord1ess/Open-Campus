@@ -8,7 +8,8 @@ name: Tests
 
 on:
   push:
-    branches: [main]
+    # main only takes commits that have passed, so they go to `next` first.
+    branches: [main, next]
   pull_request:
   workflow_call: # so deploy-web.yml can require it
 

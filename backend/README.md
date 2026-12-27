@@ -168,7 +168,8 @@ web build.
 4. **Health check path:** `/health`.
 5. **Auto-Deploy:** *On Commit*. The website is only published once `/health` names the
    version in `app/main.py`, so with *After CI Checks Pass* the two would wait for each
-   other and the website would go live first. Run the tests before you push. Deploy.
+   other and the website would go live first. `main` only takes commits whose tests have
+   passed on the `next` branch, so nothing untested is deployed. Deploy.
 
 After deploy, confirm `https://<your-service>.onrender.com/health` returns
 `{"status":"ok","version":"…"}`. That URL is what the app is built against

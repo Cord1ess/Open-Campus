@@ -179,8 +179,8 @@ cd backend && python -m pytest
 cd app && flutter analyze && flutter test
 ```
 
-They run against a made-up portal and never contact UCAM. GitHub runs all of them on every push
-and pull request.
+They run against a made-up portal and never contact UCAM. GitHub runs all of them on every pull
+request and on every push to `next`, and `main` only takes commits that have passed.
 
 ## Contributing
 
