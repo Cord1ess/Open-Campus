@@ -161,8 +161,8 @@ class _EstimateState extends ConsumerState<_Estimate> {
               title: c.title,
               extra: [
                 bdt(cost),
-                if (before == 1) 'first retake, half price',
-                if (before > 1) 'retake, full price',
+                if (before == 1) 'second time, half price',
+                if (before > 1) 'taken $before times, full price',
               ].join(' · '),
             ),
           ),

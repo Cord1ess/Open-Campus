@@ -12,7 +12,7 @@ class Transcript {
   final CourseHistoryData history;
   final Map<String, HistoryCourse> _counted = {};
 
-  /// The trimesters ([termCode]) in which each course was graded.
+  /// The trimesters ([termCode]) in which each course was graded or withdrawn.
   final Map<String, List<int>> _attempts = {};
   final Set<String> _running = {};
   int _newestTerm = -1;
@@ -28,13 +28,19 @@ class Transcript {
       c.point != null &&
       (c.grade == null || _letters.contains(c.grade!.trim().toUpperCase()));
 
+  /// Withdrawn after it was paid for: no grade, but UIU counts it as a time taken.
+  static bool _isWithdrawn(HistoryCourse c) =>
+      c.grade?.trim().toUpperCase() == 'W';
+
   Transcript(this.history) {
     for (final c in history.courses) {
       final code = normalizeCourseCode(c.courseCode ?? '');
       final term = termCode(c.trimester);
       if (term > _newestTerm) _newestTerm = term;
       if (c.isRunning) _running.add(code);
-      if (code.isEmpty || c.isRunning || !_isGraded(c)) continue;
+      if (code.isEmpty || c.isRunning) continue;
+      if (_isWithdrawn(c)) (_attempts[code] ??= []).add(term);
+      if (!_isGraded(c)) continue;
       if ((c.credit ?? 0) <= 0) continue;
       (_attempts[code] ??= []).add(term);
       final before = _counted[code];
@@ -61,8 +67,9 @@ class Transcript {
   double get _failed =>
       counted.fold(0, (sum, c) => c.point! > 0 ? sum : sum + c.credit!);
 
-  /// How often a course, by its normalized code, was graded so far, or before
-  /// the trimester [before] ([termCode]).
+  /// How often a course, by its normalized code, was taken so far, or before the
+  /// trimester [before] ([termCode]). It decides the price, so a withdrawn course
+  /// counts and a running one doesn't.
   int attempts(String code, {int? before}) => (_attempts[code] ?? const [])
       .where((term) => before == null || term < before)
       .length;

@@ -355,8 +355,9 @@ class _Retakes extends ConsumerWidget {
           padding:
               const EdgeInsets.fromLTRB(Spacing.xs, Spacing.sm, Spacing.xs, 0),
           child: Text(
-              'The new grade replaces the old one. The first retake of a course '
-              'is half price.',
+              'The new grade replaces the old one. The second time you take a '
+              'course is half price, later ones are full price. A withdrawal '
+              'counts as a time.',
               style: context.text.bodySmall),
         ),
       ],

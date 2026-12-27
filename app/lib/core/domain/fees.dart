@@ -2,8 +2,10 @@
 // against real bills.
 //
 //   • A trimester costs credits × per-credit fee + a fixed trimester fee.
-//   • A course's first retake is half price. Waivers cover neither retakes nor
-//     thesis, project and internship courses, and never the trimester fee.
+//   • A course is half price the second time and full price after that. One that
+//     was withdrawn was paid for and counts as a time. Waivers cover neither
+//     retakes nor thesis, project and internship courses, and never the trimester
+//     fee.
 //   • By three dates, at least 40 %, 70 % and 100 % of the tuition after waivers
 //     have to be paid; the trimester fee can wait for the last one. Missing a date
 //     costs ৳500.

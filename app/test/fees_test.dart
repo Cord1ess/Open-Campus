@@ -245,7 +245,27 @@ void main() {
       final t = Transcript(CourseHistoryData(
           courses: [_course('CSE 1', '251', 3, 4), dropped], cgpa: 4));
       expect(t.cgpaWith(const []), 4);
-      expect(t.attempts('CSE1'), 1);
+    });
+
+    test('counts a withdrawn course for its price, not for the CGPA', () {
+      HistoryCourse withdrawn(String term) => HistoryCourse(
+          courseCode: 'CSE 9',
+          trimester: term,
+          credit: 3,
+          grade: 'W',
+          point: 0);
+      Transcript of(List<HistoryCourse> more) => Transcript(CourseHistoryData(
+          courses: [_course('CSE 1', '251', 3, 4), ...more], cgpa: 4));
+
+      final once = of([withdrawn('252')]);
+      expect(once.attempts('CSE9'), 1, reason: 'the next time is half price');
+      expect(once.attempts('CSE9', before: 252), 0);
+      expect(once.cgpaWith(const []), 4);
+      expect(once.counted.map((c) => c.courseCode), ['CSE 1']);
+      expect(once.isOfNow('CSE9'), isFalse);
+
+      final twice = of([withdrawn('252'), _course('CSE 9', '253', 3, 4)]);
+      expect(twice.attempts('CSE9'), 2, reason: 'then full price again');
     });
 
     test('of a transfer student starts with the first grade', () {
