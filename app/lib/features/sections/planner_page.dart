@@ -107,6 +107,14 @@ class _PlannerPageState extends ConsumerState<PlannerPage> {
               icon: const Icon(AppIcons.suggest, size: 20),
               label: const Text('Suggest a week'),
             ),
+          if (plan.missing.isNotEmpty)
+            InfoNote(
+              tone: StatusTone.warning,
+              title: 'No sections for ${listed(plan.missing)}',
+              text: 'The list of sections is '
+                  '${catalog.trimester == null ? 'older' : 'of ${catalog.trimester}'}'
+                  ', so this week isn’t complete.',
+            ),
           PlannerCourses(catalog),
           Text(
             'This only plans. Take your seats on UCAM; the numbers here are the '

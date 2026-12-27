@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/auth/session_state.dart';
+import '../academics/advising_model.dart';
 import '../dashboard/dashboard_controller.dart';
 import 'section_catalog_model.dart';
 import 'simulator_engine.dart';
@@ -24,9 +25,15 @@ class PlannerWishes {
   });
 }
 
+/// A course someone wants sections of.
+typedef WantedCourse = ({String code, String? title});
+
 /// A week being put together: the courses wanted and the section picked of each.
 class Plan {
   final List<CatalogCourse> courses;
+
+  /// The names of courses that were wanted too, but have no sections in the list.
+  final List<String> missing;
 
   /// By course code.
   final Map<String, CatalogSection> picks;
@@ -38,6 +45,7 @@ class Plan {
   final int shown;
   const Plan({
     this.courses = const [],
+    this.missing = const [],
     this.picks = const {},
     this.wishes = const PlannerWishes(),
     this.suggestions = const [],
@@ -84,11 +92,10 @@ final plannerProvider = StateNotifierProvider<Planner, Plan>((ref) {
   void seed() {
     final catalog = ref.read(sectionCatalogProvider).dataOrNull;
     final advising = ref.read(advisingProvider).dataOrNull;
-    if (catalog == null || advising == null) return;
-    planner.seed([
-      for (final c in advising.taken)
-        if (c.code case final code?)
-          if (catalog.courseByCode(code) case final course?) course,
+    if (catalog == null) return;
+    planner.seed(catalog, [
+      for (final c in advising?.taken ?? const <OfferedCourse>[])
+        if (c.code case final code?) (code: code, title: c.title),
     ]);
   }
 
@@ -104,14 +111,44 @@ class Planner extends StateNotifier<Plan> {
   /// Once the student changed the list, it is theirs.
   bool _touched = false;
 
-  void seed(List<CatalogCourse> courses) {
+  /// What [want] asked for before the list of sections was there.
+  List<WantedCourse>? _wanted;
+
+  /// Starts with [courses], unless there is a list already.
+  void seed(SectionCatalogData catalog, List<WantedCourse> courses) {
+    if (_wanted case final wanted?) return want(wanted, catalog);
     if (_touched || courses.isEmpty) return;
+    want(courses, catalog);
+  }
+
+  /// Makes [courses] the list. Sections already picked for one of them stay.
+  void want(List<WantedCourse> courses, SectionCatalogData? catalog) {
     _touched = true;
-    state = Plan(courses: courses);
+    _wanted = catalog == null ? courses : null;
+    if (catalog == null) return;
+    final found = <String, CatalogCourse>{};
+    final missing = <String>[];
+    for (final (:code, :title) in courses) {
+      final course = catalog.courseByCode(code);
+      if (course == null) {
+        missing.add(title ?? code);
+      } else {
+        found[course.formalCode] = course;
+      }
+    }
+    _set(
+      courses: found.values.toList(),
+      missing: missing,
+      picks: {
+        for (final e in state.picks.entries)
+          if (found.containsKey(e.key)) e.key: e.value,
+      },
+    );
   }
 
   void _set({
     List<CatalogCourse>? courses,
+    List<String>? missing,
     Map<String, CatalogSection>? picks,
     PlannerWishes? wishes,
     List<ScheduleCandidate> suggestions = const [],
@@ -120,6 +157,7 @@ class Planner extends StateNotifier<Plan> {
     _touched = true;
     state = Plan(
       courses: courses ?? state.courses,
+      missing: missing ?? state.missing,
       picks: picks ?? state.picks,
       wishes: wishes ?? state.wishes,
       suggestions: suggestions,

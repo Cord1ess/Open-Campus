@@ -5,7 +5,7 @@ import 'package:open_campus/features/academics/calendar_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
 import 'package:open_campus/features/home/home_page.dart';
-import 'package:open_campus/features/plan/advising_page.dart';
+import 'package:open_campus/features/plan/next_term_page.dart';
 import 'package:open_campus/shared/now.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -32,7 +32,7 @@ void main() {
 
   testWidgets('pre-advising says when it could not load', (tester) async {
     late FailedResource<AdvisingData> advising;
-    await pumpPage(tester, const AdvisingPage(), overrides: [
+    await pumpPage(tester, const NextTermPage(), overrides: [
       advisingProvider.overrideWith((ref) => advising = FailedResource(ref)),
     ]);
     expect(find.text('The server is down.'), findsOneWidget);

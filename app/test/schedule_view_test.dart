@@ -44,6 +44,10 @@ final _b = _course('EEE 2', {
   'B': [('Saturday', '10:00', '11:20')],
 });
 
+final _list = SectionCatalogData(courses: [_a, _b]);
+List<WantedCourse> _wanted(List<String> codes) =>
+    [for (final c in codes) (code: c, title: 'Title of $c')];
+
 /// The academic calendar while UIU's site is down.
 class _Failed extends FixedResource<AcademicCalendarData> {
   _Failed(Ref ref) : super(ref, const AcademicCalendarData(calendars: [])) {
@@ -57,18 +61,18 @@ void main() {
 
   group('the planner', () {
     test('starts with the chosen courses until the student changes them', () {
-      final planner = Planner()..seed([_a]);
+      final planner = Planner()..seed(_list, _wanted(['CSE 1']));
       expect(planner.state.courses, [_a]);
       planner
         ..toggleCourse(_b)
         ..toggleCourse(_a)
-        ..seed([_a]);
+        ..seed(_list, _wanted(['CSE 1']));
       expect(planner.state.courses, [_b]);
     });
 
     test('picks a section, drops it again and points out clashes', () {
       final planner = Planner()
-        ..seed([_a, _b])
+        ..seed(_list, _wanted(['CSE 1', 'EEE 2']))
         ..pick(_a, _a.sections.single)
         ..pick(_b, _b.sections.first);
       expect(planner.state.clashing, [_a, _b]);
@@ -84,8 +88,28 @@ void main() {
       expect(planner.state.picks, isEmpty);
     });
 
+    test('takes over a list and names what has no sections', () {
+      final planner = Planner()
+        ..seed(_list, _wanted(['CSE 1', 'EEE 2']))
+        ..pick(_a, _a.sections.single)
+        ..pick(_b, _b.sections.last)
+        ..want(_wanted(['cse1', 'CSE 9']), _list);
+      expect(planner.state.courses, [_a]);
+      expect(planner.state.picks.keys, ['CSE 1']);
+      expect(planner.state.missing, ['Title of CSE 9']);
+      planner.pick(_a, _a.sections.single);
+      expect(planner.state.missing, hasLength(1));
+    });
+
+    test('takes over a list once the sections are there', () {
+      final planner = Planner()..want(_wanted(['EEE 2']), null);
+      expect(planner.state.courses, isEmpty);
+      planner.seed(_list, _wanted(['CSE 1']));
+      expect(planner.state.courses, [_b]);
+    });
+
     test('suggests weeks that fit, until the student picks for themselves', () {
-      final planner = Planner()..seed([_a, _b]);
+      final planner = Planner()..seed(_list, _wanted(['CSE 1', 'EEE 2']));
       expect(planner.suggest(const PlannerWishes()), isTrue);
       expect(planner.state.picks['EEE 2'], _b.sections.last);
       expect(planner.state.clashing, isEmpty);

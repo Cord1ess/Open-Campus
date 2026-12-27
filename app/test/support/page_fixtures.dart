@@ -13,6 +13,7 @@ import 'package:open_campus/features/academics/advising_model.dart';
 import 'package:open_campus/features/academics/calendar_model.dart';
 import 'package:open_campus/features/academics/course_history_model.dart';
 import 'package:open_campus/features/academics/exam_routine_model.dart';
+import 'package:open_campus/features/academics/exam_slots_model.dart';
 import 'package:open_campus/features/academics/marks_model.dart';
 import 'package:open_campus/features/academics/uiu_notices_model.dart';
 import 'package:open_campus/features/auth/auth_controller.dart';
@@ -27,7 +28,8 @@ import 'package:open_campus/features/courses/courses_page.dart';
 import 'package:open_campus/features/faculty/faculty_page.dart';
 import 'package:open_campus/features/faculty/teacher_page.dart';
 import 'package:open_campus/features/home/notices_page.dart';
-import 'package:open_campus/features/plan/advising_page.dart';
+import 'package:open_campus/features/plan/next_term.dart';
+import 'package:open_campus/features/plan/next_term_page.dart';
 import 'package:open_campus/features/plan/gpa_page.dart';
 import 'package:open_campus/features/plan/tuition_page.dart';
 import 'package:open_campus/features/schedule/schedule_state.dart';
@@ -411,6 +413,51 @@ final _advising = AdvisingData.fromJson({
   ],
 });
 
+/// Of the next trimester, and one that still is of the last.
+final examSlotsFixture = ExamSlotsData.fromJson({
+  'sheets': [
+    {
+      'label': 'Exam Routine BSCSE & BSDS Summer 2026',
+      'url': 'https://example.edu/routine',
+      'trimester': 'Summer 2026',
+      'read_at': '2026-05-20T08:00:00+00:00',
+      'times': [
+        {'start': 540, 'end': 660},
+        {'start': 705, 'end': 825},
+        {'start': 870, 'end': 990},
+      ],
+      'courses': [
+        for (final (code, day, slot, onlyFinal) in const [
+          ('CSE 3421', 5, 3, false),
+          ('EEE 2113', 5, 3, false),
+          ('PHY 2105', 5, 1, true),
+          ('MATH 2205', 2, 3, false),
+        ])
+          {
+            'code': code,
+            'slots': [
+              {'day': day, 'slot': slot}
+            ],
+            'only_final': onlyFinal,
+          },
+      ],
+    },
+    {
+      'label': 'Exam Routine BA in English Spring 2026',
+      'url': 'https://example.edu/english',
+      'trimester': 'Spring 2026',
+      'courses': [
+        {
+          'code': 'ENG 1013',
+          'slots': [
+            {'day': 1, 'slot': 2}
+          ],
+        },
+      ],
+    },
+  ],
+});
+
 final _details = detailsFixture();
 
 CourseDetails detailsFixture({int held = 24, int absent = 3}) {
@@ -496,6 +543,7 @@ List<Override> testOverrides() => [
               },
             ],
           })),
+      examSlotsProvider.overrideWith((ref) async => examSlotsFixture),
       uiuNoticesProvider
           .overrideWith((ref, page) async => UiuNoticesData.fromJson({
                 'page': page,
@@ -624,6 +672,13 @@ void _planWeek(WidgetRef ref) {
   planner.suggest(const PlannerWishes());
 }
 
+/// Courses whose exams are on one day, two of them at the same time.
+void _pickCourses(WidgetRef ref) {
+  for (final code in const ['EEE2113', 'PHY2105', 'ENG1013']) {
+    ref.togglePicked(ref.read(nextTermProvider).courses[code]!);
+  }
+}
+
 /// Every screen of the app, by a short name.
 final pages = <String, Widget Function()>{
   'home': () => const AppShell(),
@@ -652,7 +707,8 @@ final pages = <String, Widget Function()>{
       const InShell(ShellTab.plan, prepare: _planWeek, page: PlannerPage()),
   'gpa': () => const InShell(ShellTab.plan, page: GpaPage()),
   'tuition': () => const InShell(ShellTab.plan, page: TuitionPage()),
-  'advising': () => const InShell(ShellTab.plan, page: AdvisingPage()),
+  'next term': () =>
+      const InShell(ShellTab.plan, prepare: _pickCourses, page: NextTermPage()),
   'notices': () => const InShell(ShellTab.home, page: NoticesPage()),
   'profile': () => const InShell(ShellTab.home, page: ProfilePage()),
   'login': () => const LoginScreen(),

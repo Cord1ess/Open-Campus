@@ -12,6 +12,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:open_campus/features/academics/advising_model.dart';
+import 'package:open_campus/features/academics/exam_slots_model.dart';
 import 'package:open_campus/features/academics/marks_model.dart';
 import 'package:open_campus/features/dashboard/dashboard_controller.dart';
 import 'package:open_campus/features/dashboard/home_model.dart';
@@ -78,6 +80,8 @@ List<Override> _showcase() => [
           FixedResource(ref, calendarFixture(term: 'Fall 2026', today: _now))),
       homeProvider.overrideWith((ref) => FixedResource(ref, _student)),
       attendanceProvider.overrideWith((ref) => FixedResource(ref, _classes)),
+      advisingProvider.overrideWith((ref) => FixedResource(ref, _offer)),
+      examSlotsProvider.overrideWith((ref) async => _exams),
       billProvider.overrideWith((ref) => FixedResource(
           ref,
           billFixture(
@@ -132,6 +136,62 @@ List<Override> _showcase() => [
             ],
           })),
     ];
+
+/// Code, title, exam day and slot.
+const _nextCourses = [
+  ('CSE 3711', 'Computer Networks', 4, 3),
+  ('CSE 4325', 'Microprocessors and Microcontrollers', 2, 2),
+  ('ECO 4101', 'Economics', 6, 1),
+  ('EEE 2113', 'Electrical Circuits', 6, 3),
+  ('CSE 4531', 'Computer Security', 6, 3),
+  ('CSE 4509', 'Operating Systems', 1, 1),
+  ('SOC 2101', 'Society, Technology and Engineering', 1, 3),
+  ('CSE 2233', 'Theory of Computation', 7, 2),
+  ('BIO 3105', 'Biology for Engineers', 3, 3),
+];
+
+final _offer = AdvisingData.fromJson({
+  for (final (list, courses) in [
+    ('taken', _nextCourses.take(3)),
+    ('offered', _nextCourses),
+  ])
+    list: [
+      for (final (code, title, _, _) in courses)
+        {'code': code, 'title': title, 'credit': 3},
+    ],
+});
+
+final _exams = ExamSlotsData.fromJson({
+  'sheets': [
+    {
+      'label': 'Exam Routine BSCSE & BSDS Spring 2027',
+      'url': 'https://example.edu/routine',
+      'trimester': 'Spring 2027',
+      'read_at': '2026-12-22T08:00:00+00:00',
+      'times': [
+        {'start': 540, 'end': 660},
+        {'start': 705, 'end': 825},
+        {'start': 870, 'end': 990},
+      ],
+      'courses': [
+        for (final (code, _, day, slot) in _nextCourses)
+          {
+            'code': code,
+            'slots': [
+              {'day': day, 'slot': slot}
+            ],
+            'only_final': code == 'CSE 4531',
+          },
+        {
+          'code': 'PHY 2105',
+          'slots': [
+            {'day': 7, 'slot': 3}
+          ],
+        },
+      ],
+    },
+  ],
+});
 
 const _courses = [
   (

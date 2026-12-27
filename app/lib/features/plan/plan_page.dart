@@ -8,8 +8,8 @@ import '../dashboard/home_model.dart';
 import '../faculty/teacher_list.dart';
 import '../profile/profile_button.dart';
 import '../sections/planner_page.dart';
-import 'advising_page.dart';
 import 'gpa_page.dart';
+import 'next_term_page.dart';
 import 'tuition_page.dart';
 
 /// Everything for the trimester to come: choosing courses and sections, and what
@@ -49,9 +49,9 @@ class PlanPage extends ConsumerWidget {
       children: [
         ListRow(
           leading: const ShapeIcon(AppIcons.advising, size: 44),
-          title: 'Pre-advising',
-          subtitle: 'Courses on offer next trimester',
-          onTap: () => context.push(const AdvisingPage()),
+          title: 'Next trimester',
+          subtitle: 'Courses on offer, exam clashes and cost',
+          onTap: () => context.push(const NextTermPage()),
         ),
         ListRow(
           leading: const ShapeIcon(AppIcons.gpaTool, size: 44),

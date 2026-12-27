@@ -39,7 +39,7 @@ It is free, open source and made by students. It is **not** an official UIU app.
 | **Schedule** | Your week with course name, section and room, the final-year project included. UIU's dates and exams. Pick a teacher to see when their counselling hours fit between your classes. |
 | **Courses** | One page per course: marks so far, the grade they lead to and what each grade still takes, your rank, and every absence with what it costs. |
 | **Finance** | How much to pay, and by when. It follows UIU's 40 / 70 / 100 % dates and takes off what you already paid. |
-| **Plan** | **GPA planner:** your CGPA after this trimester, what your goal takes and which retakes help most.<br>**Tuition estimate:** next trimester at your own price per credit, with retakes and your waiver.<br>**Schedule planner:** try out sections, see clashes, or let it suggest a week. |
+| **Plan** | **Next trimester:** pick from the courses on offer and see credits, cost, exam clashes and missing prerequisites (CSE).<br>**GPA planner:** your CGPA after this trimester, what your goal takes and which retakes help most.<br>**Tuition estimate:** next trimester at your own price per credit, with retakes and your waiver.<br>**Schedule planner:** try out sections, see clashes, or let it suggest a week. |
 
 You don't type your grades or fees in. They come from UCAM.
 

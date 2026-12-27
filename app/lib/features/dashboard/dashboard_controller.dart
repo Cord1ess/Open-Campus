@@ -10,6 +10,7 @@ import '../academics/advising_model.dart';
 import '../academics/calendar_model.dart';
 import '../academics/course_history_model.dart';
 import '../academics/exam_routine_model.dart';
+import '../academics/exam_slots_model.dart';
 import '../academics/marks_model.dart';
 import '../academics/uiu_notices_model.dart';
 import '../faculty/faculty_model.dart';
@@ -337,6 +338,12 @@ final examRoutineProvider = studentFuture((ref) => _get(
     ref,
     '/student/exam-routine',
     (j) => ExamRoutineData.fromJson(j as Map<String, dynamic>)));
+
+/// What those sheets say: the exam day and slot of each course.
+final examSlotsProvider = studentFuture((ref) => _get(
+    ref,
+    '/student/exam-slots',
+    (j) => ExamSlotsData.fromJson(j as Map<String, dynamic>)));
 
 /// Public UIU notices, by page number.
 final uiuNoticesProvider = FutureProvider.family<UiuNoticesData, int>(

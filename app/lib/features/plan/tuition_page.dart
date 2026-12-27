@@ -1,12 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../core/domain/course_code.dart';
 import '../../core/domain/fees.dart';
 import '../../core/domain/term_code.dart';
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
-import '../academics/advising_model.dart';
 import '../common/course_colors.dart';
 import '../common/course_names.dart';
 import '../dashboard/dashboard_controller.dart';
@@ -15,7 +13,7 @@ import '../finance/bill_model.dart';
 import '../finance/fee_sum.dart';
 import '../finance/finance_page.dart';
 import '../finance/payment_plan.dart';
-import 'transcript.dart';
+import 'next_term.dart';
 
 /// What the next trimester will cost: the student's own courses and prices, all
 /// from UCAM, so that there is nothing to fill in.
@@ -56,124 +54,46 @@ class _Estimate extends ConsumerStatefulWidget {
 }
 
 class _EstimateState extends ConsumerState<_Estimate> {
-  /// By normalized code. Null until the student changes what they chose in
-  /// pre-advising.
-  Set<String>? _picked;
-
   /// Used while UCAM has no courses to choose from.
   double? _credits;
-  double? _waiver;
-
-  static String _key(OfferedCourse c) => normalizeCourseCode(c.code ?? '');
-
-  /// The share of the tuition waived this trimester, or in the one before: UIU
-  /// enters waivers weeks after the fees.
-  double _usualWaiver(Transcript? transcript) {
-    for (final f in widget.bill.fees.take(2)) {
-      if (f.waived <= 0) continue;
-      final titles = ref.read(courseTitlesProvider);
-      // First retakes are known by their discount.
-      bool uncovered(String key) =>
-          isProjectCourse(titles[key]) ||
-          (transcript?.attempts(key, before: termCode(f.term)) ?? 0) > 1;
-      final rest = [
-        for (final MapEntry(key: code, value: c) in f.courses.entries)
-          if (uncovered(normalizeCourseCode(code))) c
-      ].fold(0.0, (sum, c) => sum + c);
-      final covered =
-          f.tuition - 2 * f.retakeDiscount - rest * (f.perCredit ?? 0);
-      if (covered <= 0) continue;
-      final share = f.waived / covered;
-      return waiverShares
-          .reduce((a, b) => (share - b).abs() < (share - a).abs() ? b : a);
-    }
-    return 0;
-  }
 
   @override
   Widget build(BuildContext context) {
     final fees = widget.bill.pricedFees;
-    final perCredit = fees?.perCredit ?? usualPerCredit;
-    final trimesterFee =
-        (fees?.trimesterFee ?? 0) > 0 ? fees!.trimesterFee : usualTrimesterFee;
+    final (:perCredit, :trimesterFee) = pricesOf(widget.bill);
     final advising = ref.watch(advisingProvider);
-    final offer = advising.dataOrNull ?? const AdvisingData();
-    final transcript = switch (ref.watch(courseHistoryProvider).dataOrNull) {
-      final history? => Transcript(history),
-      null => null,
-    };
-
-    // Until pre-advising opens, UCAM lists this trimester's courses as taken.
-    final mine = {
-      for (final c in offer.taken)
-        if (_key(c).isNotEmpty && !(transcript?.isOfNow(_key(c)) ?? false))
-          _key(c)
-    };
-    final courses = {
-      for (final c in offer.taken)
-        if (mine.contains(_key(c))) _key(c): c,
-      for (final c in offer.offered)
-        if (_key(c).isNotEmpty && !(transcript?.isRunning(_key(c)) ?? false))
-          _key(c): c,
-    };
-    final picked = _picked ?? mine;
-    final waiver = _waiver ?? _usualWaiver(transcript);
+    final next = ref.watch(nextTermProvider);
+    final waiver = ref.watch(waiverProvider);
     final credits =
         _credits ?? ((fees?.credits ?? 0) > 0 ? fees!.credits : 12.0);
+    final chosen = next.isOpen
+        ? ref.watch(nextCostProvider)
+        : FeeEstimate.of([FeeCourse(credits)],
+            perCredit: perCredit, trimesterFee: trimesterFee, waiver: waiver);
 
-    int attempts(String key) => transcript?.attempts(key) ?? 0;
-    final estimate = FeeEstimate.of(
-      [
-        if (courses.isEmpty)
-          FeeCourse(credits)
-        else
-          for (final key in picked)
-            if (courses[key] case final c?)
-              FeeCourse(
-                c.credit ?? 0,
-                firstRetake: attempts(key) == 1,
-                waivable: attempts(key) == 0 && !isProjectCourse(c.title),
+    final picked = {for (final c in ref.watch(pickedCoursesProvider)) c.key};
+    Widget row(PlannedCourse c) => MergeSemantics(
+          child: Semantics(
+            checked: picked.contains(c.key),
+            child: RowFrame(
+              onTap: () => ref.togglePicked(c),
+              trailing: CheckMark(
+                  on: picked.contains(c.key),
+                  colors: ref.courseColors(context, c.code)),
+              child: CourseName(
+                code: c.code,
+                title: c.title,
+                extra: [
+                  bdt(c.cost(perCredit)),
+                  if (c.priceNote case final note?) note,
+                ].join(' · '),
               ),
-      ],
-      perCredit: perCredit,
-      trimesterFee: trimesterFee,
-      waiver: waiver,
-    );
-    final chosen = courses.isNotEmpty && picked.isEmpty ? null : estimate;
-
-    void toggle(String key) => setState(() => _picked =
-        picked.contains(key) ? ({...picked}..remove(key)) : {...picked, key});
-
-    Widget row(String key) {
-      final c = courses[key]!;
-      final before = attempts(key);
-      final cost = perCredit * (c.credit ?? 0) * (before == 1 ? 0.5 : 1);
-      return MergeSemantics(
-        child: Semantics(
-          checked: picked.contains(key),
-          child: RowFrame(
-            onTap: () => toggle(key),
-            trailing: CheckMark(
-                on: picked.contains(key),
-                colors: ref.courseColors(context, c.code!)),
-            child: CourseName(
-              code: c.code!,
-              title: c.title,
-              extra: [
-                bdt(cost),
-                if (before == 1) 'second time, half price',
-                if (before > 1) 'taken $before times, full price',
-              ].join(' · '),
             ),
           ),
-        ),
-      );
-    }
-
-    final others = [
-      for (final key in courses.keys)
-        if (!mine.contains(key)) key
-    ];
+        );
+    final mine = next.from(CourseSource.chosen);
+    final others = next.from(CourseSource.offered);
+    final again = next.from(CourseSource.retake);
 
     final total = Reveal(child: _Total(chosen));
     final details = chosen == null
@@ -193,7 +113,7 @@ class _EstimateState extends ConsumerState<_Estimate> {
           if (!wide) total,
           if (advising is ResLoading)
             const LoadingState(label: 'Loading your courses…')
-          else if (courses.isEmpty)
+          else if (!next.isOpen)
             Reveal(
               index: 1,
               child: RowGroup(
@@ -210,7 +130,7 @@ class _EstimateState extends ConsumerState<_Estimate> {
                 index: 1,
                 child: RowGroup(
                   title: 'You chose in pre-advising',
-                  children: [for (final key in mine) row(key)],
+                  children: [for (final c in mine) row(c)],
                 ),
               ),
             if (others.isNotEmpty)
@@ -218,7 +138,15 @@ class _EstimateState extends ConsumerState<_Estimate> {
                 index: 2,
                 child: RowGroup(
                   title: mine.isEmpty ? 'Tap what you’ll take' : 'Add a course',
-                  children: [for (final key in others) row(key)],
+                  children: [for (final c in others) row(c)],
+                ),
+              ),
+            if (again.isNotEmpty)
+              Reveal(
+                index: 3,
+                child: RowGroup(
+                  title: 'Take again',
+                  children: [for (final c in again) row(c)],
                 ),
               ),
           ],
@@ -231,7 +159,8 @@ class _EstimateState extends ConsumerState<_Estimate> {
                 children: [
                   SegmentedControl<double>(
                     value: waiver,
-                    onChanged: (v) => setState(() => _waiver = v),
+                    onChanged: (v) =>
+                        ref.read(chosenWaiverProvider.notifier).state = v,
                     options: [
                       for (final w in waiverShares)
                         SegmentOption(
@@ -264,9 +193,6 @@ class _EstimateState extends ConsumerState<_Estimate> {
     );
   }
 }
-
-/// The tuition waivers UIU gives.
-const waiverShares = [0.0, 0.2, 0.25, 0.5, 1.0];
 
 class _Total extends StatelessWidget {
   /// Null until a course is chosen.

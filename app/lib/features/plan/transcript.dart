@@ -14,6 +14,7 @@ class Transcript {
 
   /// The trimesters ([termCode]) in which each course was graded or withdrawn.
   final Map<String, List<int>> _attempts = {};
+  final Map<String, HistoryCourse> _withdrawn = {};
   final Set<String> _running = {};
   int _newestTerm = -1;
 
@@ -39,7 +40,10 @@ class Transcript {
       if (term > _newestTerm) _newestTerm = term;
       if (c.isRunning) _running.add(code);
       if (code.isEmpty || c.isRunning) continue;
-      if (_isWithdrawn(c)) (_attempts[code] ??= []).add(term);
+      if (_isWithdrawn(c)) {
+        (_attempts[code] ??= []).add(term);
+        _withdrawn[code] = c;
+      }
       if (!_isGraded(c)) continue;
       if ((c.credit ?? 0) <= 0) continue;
       (_attempts[code] ??= []).add(term);
@@ -76,6 +80,15 @@ class Transcript {
 
   /// Whether a course, by its normalized code, is taken this trimester.
   bool isRunning(String code) => _running.contains(code);
+
+  /// Whether the latest grade of a course, by its normalized code, is a pass.
+  bool hasPassed(String code) => (_counted[code]?.point ?? 0) > 0;
+
+  /// The courses that were withdrawn and never graded.
+  Iterable<HistoryCourse> get withdrawn => [
+        for (final e in _withdrawn.entries)
+          if (!_counted.containsKey(e.key)) e.value,
+      ];
 
   /// Whether a course is of this trimester or was just passed, so that its
   /// registration can't be for the next one.
