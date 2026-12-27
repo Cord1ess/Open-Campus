@@ -16,6 +16,7 @@
     }
 
     var left = (store.getItem(KEY) || '').split(':'), ago = Date.now() - left[1];
+    if (ago < 0) ago = NaN; // the clock was set back: nobody knows how long
     var visit = performance.getEntriesByType('navigation')[0];
     var reloaded = ago < 2000 || (ago < RELOAD && visit && visit.type === 'reload');
     // Safari on a phone doesn't tell that it unloaded the tab.
