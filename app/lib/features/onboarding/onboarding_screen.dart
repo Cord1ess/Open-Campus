@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import '../../core/theme/app_theme.dart';
 import '../../shared/widgets.dart';
+import '../common/app_preview.dart';
+import '../common/launch_layout.dart';
 
-/// First-run walkthrough: a centred card with three pages (How it works, Data
-/// privacy, Features), each with a simple illustration. Follows the
-/// user's theme.
+/// First-run walkthrough: what the app shows, where that comes from and what
+/// happens to it, and what else it does. Each step is a picture on the stage
+/// with a few words in the card, and the login screen carries on from there.
 class OnboardingScreen extends StatefulWidget {
   final VoidCallback onDone;
   const OnboardingScreen({super.key, required this.onDone});
@@ -14,17 +16,67 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
+typedef _Step = ({
+  StatusTone tone,
+  Widget Function(Size size) picture,
+  String title,
+  String body,
+});
+
+Widget _day(Size size) => DayPreview(size);
+
+final _steps = <_Step>[
+  (
+    tone: StatusTone.accent,
+    picture: _day,
+    title: 'UCAM, made clear',
+    body: 'Open Campus is a cleaner window into your UCAM portal: your '
+        'results, attendance, routine and dues, clearly organised. It is an '
+        'independent, unofficial app.',
+  ),
+  (
+    tone: StatusTone.info,
+    picture: PathPreview.new,
+    title: 'Your data stays yours',
+    body: 'You sign in with your own UCAM account. Everything is fetched live '
+        'from it, and our servers keep none of it. Your password is never '
+        'saved.',
+  ),
+  (
+    tone: StatusTone.accent,
+    picture: WeekPreview.new,
+    title: 'Everything in one place',
+    body: 'See your week and your teachers’ counselling hours on one '
+        'calendar, follow your marks, and plan the next trimester.',
+  ),
+];
+
 class _OnboardingScreenState extends State<OnboardingScreen> {
   final _controller = PageController();
   int _index = 0;
 
-  static const _count = 3;
+  /// The step the pictures are sliding to; what they pass on the way is not one.
+  int? _target;
 
-  void _next() {
-    if (_index < _count - 1) {
-      _controller.nextPage(duration: Motion.spatialTime, curve: Motion.settle);
+  bool get _last => _index == _steps.length - 1;
+
+  void _go(int index) {
+    if (index >= _steps.length) return widget.onDone();
+    if (index < 0) return;
+    // The words follow at once; the pictures slide after them. Without a stage
+    // there is nothing to slide.
+    setState(() => _index = index);
+    if (!_controller.hasClients) return;
+    if (reduceMotion(context)) {
+      _controller.jumpToPage(index);
     } else {
-      widget.onDone();
+      _target = index;
+      _controller
+          .animateToPage(index,
+              duration: Motion.spatialTime, curve: Motion.settle)
+          .whenComplete(() {
+        if (_target == index) _target = null;
+      });
     }
   }
 
@@ -34,222 +86,127 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     super.dispose();
   }
 
-  /// The pages, as tall as the longest one needs at the current text size.
-  Widget _pages() {
-    final cards = [
-      const _Card(
-        illustration: _HowItWorksArt(),
-        title: 'How it works',
-        body: 'Open Campus is a cleaner window into your UCAM portal. You sign '
-            'in with your own account; it fetches your results, attendance, '
-            'routine and dues live and shows them clearly organised.',
-      ),
-      const _Card(
-        illustration: _PrivacyArt(),
-        title: 'Your data stays yours',
-        body: 'Everything is fetched live from your own account, and our '
-            'servers keep none of it. Your password is never saved.',
-      ),
-      const _Card(
-        illustration: _FeaturesArt(),
-        title: 'Everything in one place',
-        body: 'See your week and your teachers’ counselling hours on one '
-            'calendar, follow your marks, and plan the next trimester.',
-      ),
-    ];
-    return Stack(
-      children: [
-        const SizedBox(height: 340),
-        for (final c in cards)
-          Visibility(
-            visible: false,
-            maintainSize: true,
-            maintainAnimation: true,
-            maintainState: true,
-            child: _Card(title: c.title, body: c.body),
-          ),
-        Positioned.fill(
-          child: PageView(
-            controller: _controller,
-            onPageChanged: (i) => setState(() => _index = i),
-            children: cards,
-          ),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final last = _index == _count - 1;
-    return Scaffold(
-      backgroundColor: context.palette.canvas,
-      body: SafeArea(
-        child: Center(
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.all(Spacing.xl),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 460),
-              child: Reveal(
-                child: Panel(
-                  padding: const EdgeInsets.all(Spacing.xl),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Row(
-                        children: [
-                          Text('${_index + 1} of $_count',
-                              style: context.text.labelMedium?.copyWith(
-                                  color: context.scheme.onSurfaceVariant)),
-                          const Spacer(),
-                          if (!last)
-                            TextButton(
-                                onPressed: widget.onDone,
-                                child: const Text('Skip')),
-                        ],
-                      ),
-                      _pages(),
-                      const SizedBox(height: Spacing.lg),
-                      _Dots(count: _count, index: _index),
-                      const SizedBox(height: Spacing.xl),
-                      FilledButton(
-                        onPressed: _next,
-                        child: Text(last ? 'Get started' : 'Next'),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// A single onboarding page: illustration, title, body.
-class _Card extends StatelessWidget {
-  final Widget? illustration;
-  final String title;
-  final String body;
-  const _Card({
-    this.illustration,
-    required this.title,
-    required this.body,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: Spacing.xs),
-      child: Column(
+    final wide = LaunchLayout.isWide(context);
+    return LaunchLayout(
+      tone: _steps[_index].tone,
+      step: _index,
+      stage: (context, size) => PageView(
+        // Stays at the step when the phone is turned.
+        key: const PageStorageKey('onboarding'),
+        controller: _controller,
+        onPageChanged: (i) {
+          if (_target == null) setState(() => _index = i);
+        },
         children: [
-          SizedBox(height: 150, child: Center(child: illustration)),
-          const SizedBox(height: Spacing.xl),
-          Text(title,
-              textAlign: TextAlign.center, style: context.text.titleLarge),
-          const SizedBox(height: Spacing.sm),
-          Text(body,
-              textAlign: TextAlign.center,
-              style: context.text.bodyMedium
-                  ?.copyWith(color: context.scheme.onSurfaceVariant)),
+          for (final s in _steps)
+            Padding(
+              padding: EdgeInsets.all(size.shortestSide < 300
+                  ? Spacing.md
+                  : size.shortestSide < 480
+                      ? Spacing.xl
+                      : size.shortestSide < 900
+                          ? Spacing.xxl
+                          : 48),
+              child:
+                  LayoutBuilder(builder: (context, c) => s.picture(c.biggest)),
+            ),
         ],
       ),
-    );
-  }
-}
-
-/// Phone, server, UCAM: the way the data takes.
-class _HowItWorksArt extends StatelessWidget {
-  const _HowItWorksArt();
-
-  @override
-  Widget build(BuildContext context) {
-    final line =
-        Container(width: 28, height: 3, color: context.scheme.outlineVariant);
-    return FittedBox(
-      fit: BoxFit.scaleDown,
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const ShapeIcon(AppIcons.device, size: 72),
-          line,
-          const ShapeIcon(AppIcons.server, tone: StatusTone.neutral, size: 72),
-          line,
-          const ShapeIcon(AppIcons.courses, tone: StatusTone.info, size: 72),
-        ],
+      action: SizedBox(
+        height: 48,
+        // Keeps the bar as it is on the last step.
+        child: _last
+            ? null
+            : TextButton(onPressed: widget.onDone, child: const Text('Skip')),
       ),
+      body: _words(context, wide),
+      footer: _controls(wide),
     );
   }
-}
 
-class _PrivacyArt extends StatelessWidget {
-  const _PrivacyArt();
-
-  @override
-  Widget build(BuildContext context) =>
-      const ShapeIcon(AppIcons.privacy, size: 128);
-}
-
-/// A few days of a week with classes, and one with a teacher.
-class _FeaturesArt extends StatelessWidget {
-  const _FeaturesArt();
-
-  @override
-  Widget build(BuildContext context) {
-    final p = context.palette;
-    final teacher = p.tone(StatusTone.info);
-    // Column: blocks as (top, height, colour).
-    final days = [
-      [
-        (0.0, 44.0, p.courses[0].container),
-        (72.0, 44.0, p.courses[1].container)
-      ],
-      [(28.0, 60.0, p.courses[2].container)],
-      [(0.0, 44.0, p.courses[0].container), (56.0, 34.0, teacher.container)],
-      [(40.0, 44.0, p.courses[1].container)],
-    ];
-    return SizedBox(
-      width: 232,
-      height: 124,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, day) in days.indexed) ...[
-            if (i > 0) const SizedBox(width: Spacing.xs),
-            Expanded(
-              child: Reveal(
-                index: i,
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: p.canvas,
-                    borderRadius: BorderRadius.circular(Radii.md),
-                  ),
-                  child: Stack(
-                    children: [
-                      for (final (top, height, color) in day)
-                        Positioned(
-                          left: 3,
-                          right: 3,
-                          top: top + 4,
-                          height: height,
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              color: color,
-                              borderRadius: BorderRadius.circular(Radii.sm),
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
+  /// The words of the step, with room for the longest ones.
+  Widget _words(BuildContext context, bool wide) {
+    Widget words(_Step s) => Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Semantics(
+              header: true,
+              child: Text(s.title, style: context.text.headlineMedium),
             ),
+            const SizedBox(height: Spacing.sm),
+            Text(s.body,
+                style: context.text.bodyLarge
+                    ?.copyWith(color: context.scheme.onSurfaceVariant)),
           ],
+        );
+    return GestureDetector(
+      // The words can be swiped like the picture.
+      onHorizontalDragEnd: (d) {
+        final v = d.primaryVelocity ?? 0;
+        if (v < -200 && !_last) _go(_index + 1);
+        if (v > 200) _go(_index - 1);
+      },
+      behavior: HitTestBehavior.opaque,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              _Dots(count: _steps.length, index: _index),
+              const SizedBox(width: Spacing.md),
+              Text('${_index + 1} of ${_steps.length}',
+                  style: context.text.labelMedium
+                      ?.copyWith(color: context.scheme.onSurfaceVariant)),
+            ],
+          ),
+          const SizedBox(height: Spacing.lg),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 560),
+            child: Stack(
+              children: [
+                for (final s in _steps)
+                  Visibility(
+                    visible: false,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: words(s),
+                  ),
+                Semantics(
+                  liveRegion: true,
+                  child: Reveal(
+                    key: ValueKey(_index),
+                    child: words(_steps[_index]),
+                  ),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
+    );
+  }
+
+  /// A button across the card on a phone, where a thumb is; one of its own size
+  /// where a mouse is, with a way back.
+  Widget _controls(bool wide) {
+    final next = FilledButton(
+      onPressed: () => _go(_index + 1),
+      style: FilledButton.styleFrom(minimumSize: const Size(120, 52)),
+      child: Text(_last ? 'Get started' : 'Next'),
+    );
+    if (!wide && Breakpoints.isCompact(context)) return next;
+    return Row(
+      children: [
+        next,
+        const SizedBox(width: Spacing.sm),
+        if (_index > 0)
+          TextButton(
+              onPressed: () => _go(_index - 1), child: const Text('Back')),
+      ],
     );
   }
 }
@@ -263,14 +220,14 @@ class _Dots extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = context.scheme;
     return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+      mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < count; i++)
           AnimatedContainer(
             duration: Motion.spatialFastTime,
             curve: Motion.spatialFast,
-            margin: const EdgeInsets.symmetric(horizontal: Spacing.xs),
-            width: i == index ? 22 : 8,
+            margin: const EdgeInsets.only(right: Spacing.xs),
+            width: i == index ? 28 : 8,
             height: 8,
             decoration: BoxDecoration(
               color: i == index ? scheme.primary : scheme.outlineVariant,
