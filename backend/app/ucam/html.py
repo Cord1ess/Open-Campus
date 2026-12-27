@@ -23,20 +23,27 @@ class UnreadablePage(UcamError):
 
 def parse(html: str) -> HTMLParser:
     """The page, unless it is made up in a way that would keep the server busy."""
-    if sum(1 for _ in _TAG_RE.finditer(html)) > _MAX_TAGS:
+    # Counting "<" is much cheaper, and enough for every ordinary page.
+    if html.count("<") > _MAX_TAGS and len(_TAG_RE.findall(html)) > _MAX_TAGS:
         raise UnreadablePage("too many tags on the page")
     tree = HTMLParser(html)
+    _check_depth(tree)
+    return tree
+
+
+def _check_depth(tree: HTMLParser) -> None:
+    # Each step makes a new object, so none is asked for twice.
     node, depth = tree.root, 0
     while node is not None:
-        if node.child is not None:
-            node, depth = node.child, depth + 1
+        if (child := node.child) is not None:
+            node, depth = child, depth + 1
             if depth > _MAX_DEPTH:
                 raise UnreadablePage("the page is nested too deeply")
             continue
-        while node is not None and node.next is None:
+        while node is not None and (after := node.next) is None:
             node, depth = node.parent, depth - 1
-        node = node.next if node is not None else None
-    return tree
+        if node is not None:
+            node = after
 
 
 _NUMBER_RE = re.compile(r"-?\d[\d,]*(?:\.\d+)?")

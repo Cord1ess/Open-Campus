@@ -10,6 +10,7 @@ from app.ucam.endpoints import academic_calendar, bill, faculty, home, marks, no
 from app.ucam.endpoints.exam_routine import parse_exam_routine
 from app.ucam.endpoints.home import extract_roll
 from app.ucam.html import UnreadablePage, room, web_url
+from app.ucam.html import parse as parse_page
 from app.ucam.login import _find_update_panel, _parse_async_redirect
 from app.ucam.navigator import _LINK_RE
 
@@ -55,6 +56,15 @@ def test_a_page_built_to_hang_the_server_is_refused_quickly(html):
         with pytest.raises(UnreadablePage):
             parse(html)
     assert time.perf_counter() - started < 1.5
+
+
+def test_text_with_many_angle_brackets_is_not_taken_for_tags():
+    assert parse_page("<p>" + "1 < 2 " * 40_000 + "</p>").css_first("p") is not None
+
+
+def test_a_program_id_that_is_no_number_is_left_out():
+    html = f'<input id="{home.MAIN}hdnProgramId" value="²">'
+    assert home.parse_home(html).program_id is None
 
 
 def test_the_worst_page_that_is_still_read_is_read_quickly():

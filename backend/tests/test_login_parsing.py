@@ -71,11 +71,12 @@ def test_parse_async_redirect_none_when_absent():
 
 @pytest.mark.parametrize("html", [
     '<span id="ctl00_MainContainer_Label1">0112330000</span>',
+    '<SPAN ID="ctl00_maincontainer_label1">0112330000</SPAN>',
     "<a href=\"javascript:__doPostBack('ctl00$lbtnUserName','')\">0112330000</a>",
     "<script>var roll = '0112330000';</script>",
     "<script>f({roll: '0112330000'})</script>",
 ])
-def testextract_roll(html):
+def test_extract_roll(html):
     assert extract_roll(html) == "0112330000"
 
 
@@ -84,5 +85,5 @@ def testextract_roll(html):
     # A number that isn't labelled as this student's roll proves nothing.
     "<span>Advisor's student: 0112330000 - Fall 2025</span>",
 ])
-def testextract_roll_refuses_to_guess(html):
+def test_extract_roll_refuses_to_guess(html):
     assert extract_roll(html) is None

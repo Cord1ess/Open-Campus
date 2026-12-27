@@ -29,9 +29,10 @@ log = logging.getLogger("open_campus.ucam")
 
 
 # Where the student's ID is. Only places that name it as such: any other number could
-# belong to someone else.
+# belong to someone else. Looking for one in any case takes 15 times as long, so that is
+# only done where it isn't written exactly like this.
 _ROLL_RES = [
-    re.compile(pattern, re.IGNORECASE) for pattern in (
+    (re.compile(pattern), re.compile(pattern, re.IGNORECASE)) for pattern in (
         r'id="ctl00_MainContainer_Label1"[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}<',
         r"lbtnUserName[^>]{0,200}>\s{0,50}(\d{6,})\s{0,50}</a>",
         r"var\s{1,50}roll\s{0,50}=\s{0,50}['\"](\d{6,})['\"]",
@@ -41,8 +42,8 @@ _ROLL_RES = [
 
 
 def extract_roll(home_html: str) -> str | None:
-    for pattern in _ROLL_RES:
-        if m := pattern.search(home_html):
+    for exact, any_case in _ROLL_RES:
+        if m := exact.search(home_html) or any_case.search(home_html):
             return m.group(1)
     return None
 
@@ -189,7 +190,7 @@ def parse_home(html: str) -> HomeSummary:
         roll=text("Label1"),
         photo_url=web_url(
             settings.ucam_base_url, attr_by_id(tree, f"{MAIN}SI_Image", "src")),
-        program_id=int(program_id) if program_id and program_id.isdigit() else None,
+        program_id=int(program_id) if program_id and program_id.isdecimal() else None,
         dob=text("SI_DOB"),
         blood_group=text("SI_BloodGroup"),
         phone=text("SI_Phone"),
